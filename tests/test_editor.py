@@ -157,7 +157,9 @@ class Render(unittest.TestCase):
         json.dump({"src": self.src, "segments": [[0, 1.25], [1.25, 3]]}, open(c, "w"))
         res = self.check(self.src, c)
         r = self.by_name(res)
-        self.assertTrue(r["size 1080x1920"] and r["h264 High"] and r["bt709"] and r["cuts at audio dips"])
+        detail = {n: d for n, _, d in res}
+        for k in ("size 1080x1920", "h264 High", "bt709", "cuts at audio dips"):
+            self.assertTrue(r[k], f"{k}: {detail[k]}")
         # ablation 4 Dec: notes misstated length and cut counts; the check reports both exactly
         detail = {n: d for n, _, d in res}
         self.assertEqual(detail["duration (quote this, not an estimate)"], "3.00 s")
