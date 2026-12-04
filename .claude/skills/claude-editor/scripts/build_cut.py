@@ -1,5 +1,12 @@
-import json, subprocess, sys
+import json, os, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from check_brief import validate
 cfg=json.load(open(sys.argv[1])); W=cfg["work"]
+_errs,_warns=validate(cfg, json.load(open(sys.argv[2])) if len(sys.argv)>2 else None, base=os.path.dirname(os.path.abspath(sys.argv[1])))
+for _w in _warns: print("WARN",_w)
+if _errs:
+    for _e in _errs: print("ERROR",_e)
+    sys.exit("check_brief failed: fix the config/brief, nothing rendered")
 words=json.load(open(cfg["words"]))
 segs=cfg["segments"]
 # remap words that fall inside kept segments
