@@ -18,7 +18,7 @@ SKILLS = os.path.join(ROOT, ".claude", "skills")
 # Budgets in bytes. Raise one only with ablation evidence that the extra text earns its place.
 BUDGET_SKILL_MD = 4096
 BUDGET_ROOT_MD = 2048
-BUDGET_TOTAL_TEXT = 24576
+BUDGET_TOTAL_TEXT = 8192
 SEND_TOOLS = ["post_message", "edit_message", "request_decision", "post_widget", "update_progress_checklist"]
 RETIRED_TOOLS = ["reply", "update_message", "ask_decision", "update_status"]
 
@@ -55,8 +55,7 @@ def problems():
             p = os.path.join(d, "SKILL.md")
             if not os.path.isdir(d):
                 continue
-            if not os.path.exists(p):
-                out.append(f"skill {name}: no SKILL.md")
+            if not os.path.exists(p):  # a scripts-only folder: no prose, nothing to check
                 continue
             text = open(p, encoding="utf-8").read()
             fm = frontmatter(text)

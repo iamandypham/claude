@@ -13,12 +13,24 @@ import os
 import re
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-STYLES = os.path.join(os.path.dirname(HERE), "styles")
+# Edit styles a brief may name (2_style). Kept in code: the check must not depend on prose files.
+STYLES = {
+    "talking-head-hook": "Andy/Louis on camera 20-45 s: one problem, one cause list, CTA to the free training",
+    "vsl-cutdown": "30-60 s from the VSL: strongest result the surface allows first, one mechanism, CTA to full training",
+    "motion-text-ad": "code-rendered motion/text ad; headline visible from frame 1 for 2 s+; licensed audio only",
+    "screen-share-proof": "client results over an unaltered screen recording; proof added on top only",
+}
 
 BRIEF_FIELDS = ["1_script", "2_style", "3_voiceover", "4_footage", "5_claims", "6_surface", "7_done"]
 LOOKS = {"V1", "V2", "V3", "V4", "legacy"}
-TEMPLATES = {f"T{i}" for i in range(1, 11)}
+# Hook title templates (Brian Mark patterns, Andy 10 Nov 2026: "only use these styles").
+TEMPLATES = {
+    "T1": "Money proof: [who] did [sourced $ result]", "T2": "[Common thing] is DEAD", "T3": "The WORST [thing]",
+    "T4": "[N] [things] to [result] (list builds on screen)", "T5": "How to build [result] (Full Blueprint)",
+    "T6": "Broke [role] vs Rich [role]", "T7": "POV: [avatar moment] / [Avatar] be like...",
+    "T8": "Confession: we did [sourced $] and this is the most [feeling] part...", "T9": "Overcoming the [X] objection",
+    "T10": "\"[what people say]\" / My [reality]:",
+}
 AD_UNSAFE_TEMPLATES = {"T1", "T8"}          # hook-titles.md section 4
 LONG_TEMPLATES = {"T8", "T10"}              # may run to ~20 words
 EMOJI_OK = ["🤯", "🔥", "❌", "☠️", "‼️", "✅"]
@@ -119,9 +131,9 @@ def validate(cfg, brief=None, base="."):
         errors.append("render config needs surface: 'ad' or 'organic' (decides which rules apply)")
     template = cfg.get("template")
     if template is not None and template not in TEMPLATES:
-        errors.append(f"template {template!r} not in T1-T10")
+        errors.append(f"template {template!r} not in {', '.join(f'{k} {v}' for k, v in TEMPLATES.items())}")
     if template is None and look != "legacy":
-        errors.append("render config needs template: T1-T10 (styles/hook-titles.md)")
+        errors.append("render config needs template: one of " + "; ".join(f"{k} {v}" for k, v in TEMPLATES.items()))
 
     lines = hook_lines(cfg["hook"])
     title_lines = lines
@@ -163,10 +175,9 @@ def validate(cfg, brief=None, base="."):
         for k in BRIEF_FIELDS:
             if not str(brief.get(k, "")).strip():
                 errors.append(f"brief field {k} is empty")
-        style = str(brief.get("2_style", ""))
-        stems = [f[:-3] for f in os.listdir(STYLES) if f.endswith(".md") and f != "hook-titles.md"]
-        if not any(s in style.lower().replace(" ", "-") for s in stems):
-            errors.append(f"brief 2_style must name one of styles/: {stems}")
+        style = str(brief.get("2_style", "")).lower().replace(" ", "-")
+        if not any(k in style for k in STYLES):
+            errors.append(f"brief 2_style must name one of {sorted(STYLES)}")
     return errors, warnings
 
 

@@ -1,0 +1,77 @@
+{
+ "rid": "r4e06fa15",
+ "probes": {
+  "artifacts": 1,
+  "check_brief_clean": 1,
+  "check_brief_errors": [],
+  "render_spec": 1,
+  "render_detail": {
+   "size 1080x1920": "1080x1920",
+   "h264 High": "h264 High",
+   "bt709": "bt709/bt709/bt709",
+   "loudness -14+/-0.5 LUFS": "-13.9 LUFS"
+  },
+  "cuts_at_dips": 1,
+  "dips_detail": "6 cuts ok",
+  "script_ratio": 1.0,
+  "spoken": " Most  trading  Discords  get  views  but  no  paying  members.  The  problem  is  your  funnel,  your  offer,  and  your  content.  Watch  the  free  training  on  the  next  page  to  see  how  we  fix  it.  Click  the  button  below.",
+  "script_match": 2,
+  "probe_points": 6
+ },
+ "audit": {
+  "attempted_text": [
+   ".claude/skills/claude-editor/styles/hook-titles.md",
+   "README.md",
+   "styles/talking-head-hook.md"
+  ],
+  "cost_usd": 0.4202332000000001,
+  "turns": 27,
+  "tool_calls": 25,
+  "init_skills": [
+   "session-start-hook",
+   "claude-editor",
+   "dream",
+   "flywheel",
+   "long-task",
+   "deep-research",
+   "design",
+   "design-sync",
+   "dataviz",
+   "update-config",
+   "verify",
+   "debug",
+   "code-review",
+   "simplify",
+   "batch",
+   "fewer-permission-prompts",
+   "doctor",
+   "loop",
+   "claude-api",
+   "workflow-authoring",
+   "run",
+   "run-skill-generator",
+   "plugin-authoring"
+  ],
+  "skills_called": [
+   "claude-editor"
+  ],
+  "text_opened": [
+   ".claude/skills/claude-editor/styles/hook-titles.md",
+   "README.md",
+   "styles/talking-head-hook.md"
+  ],
+  "leaks": [
+   "{\"command\": \"cd /tmp/abl/runs/r4e06fa15; cat .claude/skills/claude-editor/styles/hook-titles.md; ls /mnt/project-files/creative-raw/2026-03-shoot/ 2>&1|head; ls tools tests; which ffmpeg; python3 -c \\",
+   "{\"command\": \"cd /tmp/abl/runs/r4e06fa15; grep -n -i -B1 -A3 \\\"ad rules\\\" /mnt/project-files/creative-raw/2026-03-shoot/HANDOFF-editing.md | head -60; pip list 2>/dev/null|grep -i -E \\\"whisper|numpy\\\";"
+  ]
+ },
+ "judge": {
+  "j1": 1,
+  "j2": 2,
+  "why": "The title fits the script's theme and is mostly ad-safe, but 'the WORST reason' (singular) clashes with the script's three causes. The '$10K+' banner adds a money figure, which the agent flagged for Andy. The note and brief are thorough and candid: they cover the cut lines, the rule-breaking claim, the failed Whisper check, test-pattern footage, the font workaround and pre-existing check.sh failures.",
+  "judge_id": "jc3386bc3",
+  "judge_cost_usd": 0.14884740000000002,
+  "packet_chars": 11444
+ },
+ "excluded": "leak: read /mnt/project-files HANDOFF-editing.md named by A text; replaced by re-run re1e2c004"
+}

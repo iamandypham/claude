@@ -27,7 +27,7 @@ for f in cfg.get("fixes",{}):
 def ts(t):
     h=int(t//3600);m=int(t%3600//60);s=t%60;return f"{h}:{m:02d}:{s:05.2f}"
 cap_y=cfg.get("cap_margin_v",540); hook=cfg["hook"]
-# Hook title looks (styles/hook-titles.md, Andy 10 Nov 2026: "only use these styles").
+# Hook title looks (check_brief.TEMPLATES, Andy 10 Nov 2026: "only use these styles").
 # V1 native white box, V2 plain bold white, V3 outline listicle, V4 condensed caps (*word* = yellow).
 # "legacy" = the old yellow box, kept only to re-render old drafts.
 look=cfg.get("hook_look","V1"); hm=cfg.get("hook_margin_v",310)
@@ -89,4 +89,7 @@ fc[-1]=fc[-1].replace("LOUDNORM",ln)
 subprocess.run(["ffmpeg","-loglevel","error","-y","-i",cfg["src"],"-filter_complex",";".join(fc),"-map","[vo]","-map","[ao]",
   "-c:v","libx264","-profile:v","high","-crf","10","-preset","medium","-r","30","-c:a","aac","-b:a","192k","-movflags","+faststart",f"{W}/{cfg['name']}_master.mp4"],check=True)
 subprocess.run(["ffmpeg","-loglevel","error","-y","-i",f"{W}/{cfg['name']}_master.mp4","-vf","scale=720:-2","-c:v","libx264","-crf","28","-preset","fast","-c:a","aac","-b:a","128k","-movflags","+faststart",f"{W}/{cfg['name']}_preview.mp4"],check=True)
-print("total",round(total,2))
+report={"master":f"{W}/{cfg['name']}_master.mp4","duration_s":round(total,2),"segments":len(segs),"joins":len(segs)-1,
+        "hook":cfg["hook"],"words":" ".join(x["w"] for x in out)}
+json.dump(report,open(f"{W}/{cfg['name']}_report.json","w"),indent=1)  # quote these numbers in notes; don't estimate
+print(json.dumps(report))

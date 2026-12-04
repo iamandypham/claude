@@ -85,6 +85,9 @@ def run(master, config=None, words=None):
     results.append(("h264 High", s["codec_name"] == "h264" and s.get("profile") == "High", f"{s['codec_name']} {s.get('profile')}"))
     bt = all(s.get(k) == "bt709" for k in ("color_primaries", "color_transfer", "color_space"))
     results.append(("bt709", bt, f"{s.get('color_primaries')}/{s.get('color_transfer')}/{s.get('color_space')}"))
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", master],
+                               capture_output=True, text=True).stdout.strip() or 0)
+    results.append(("duration (quote this, not an estimate)", dur > 0, f"{dur:.2f} s"))
     i = lufs(master)
     results.append(("loudness -14+/-0.5 LUFS", i is not None and abs(i - LUFS_TARGET) <= LUFS_TOL, f"{i} LUFS"))
     if config:
@@ -94,7 +97,7 @@ def run(master, config=None, words=None):
         ss = probe(src)
         results.append(("no upscale", ss["width"] >= 1080 and ss["height"] >= 1920, f"source {ss['width']}x{ss['height']}"))
         bad = check_dips(src, cfg["segments"])
-        results.append(("cuts at audio dips", not bad, "; ".join(bad) or f"{len(cut_points(cfg['segments']))} cuts ok"))
+        results.append(("cuts at audio dips", not bad, "; ".join(bad) or f"{len(cfg['segments']) - 1} joins ({len(cut_points(cfg['segments']))} cut points) ok"))
     if words:
         short = [w for w in json.load(open(words)) if w["e"] - w["s"] < MIN_WORD_S]
         results.append(("no clipped words (<60 ms)", not short, ", ".join(f"{w['w']}@{w['s']}" for w in short) or "ok"))

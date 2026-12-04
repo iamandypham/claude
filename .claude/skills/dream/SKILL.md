@@ -19,7 +19,7 @@ A separate run with its own budget reads many threads at once and spots what no 
 3. Keep patterns seen 2+ times, or once if it cost money, a lead message or a live system. Drop what memory or the instructions already cover. A missed correction becomes a lessons row marked "logged by dreaming".
 4. proposals.md, one numbered item each: exact change, where, evidence (1-3 ids), prevalence and window, why it helps. Prefer a check in code over new prose.
 5. Opus high read-only reviewer opens every cited id and marks each supported or not; cut the unsupported.
-6. Each proposal from a real failure adds an eval (flywheel skill). Append the week's scoreboard row.
+6. Each proposal from a real failure adds an eval (`lessons.py`, evals/F-NNN.md). Append the week's scoreboard row.
 7. Reply: scoreboard line, count, top proposals one line each, link, ask which numbers to apply. Apply only numbers Andy names; deletions and instruction wording need his yes on that item. After applying, rerun the evals and report any regression in the same reply.
 
 ## Memory guardrails (every memory write)

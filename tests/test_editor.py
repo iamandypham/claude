@@ -40,6 +40,12 @@ class Brief(unittest.TestCase):
         b = dict(BRIEF, **{"5_claims": ""})
         self.assertTrue(any("5_claims" in e for e in errs(cfg(), b)))
 
+    def test_check_needs_no_prose_files(self):
+        # ablation 4 Dec: with styles/*.md removed, check_brief rejected every brief (runs could not render)
+        import check_brief
+        self.assertFalse(hasattr(check_brief, "STYLES_DIR"))
+        self.assertIn("talking-head-hook", check_brief.STYLES)
+
     def test_style_must_exist(self):
         self.assertTrue(any("2_style" in e for e in errs(cfg(), dict(BRIEF, **{"2_style": "cinematic"}))))
 
@@ -123,6 +129,9 @@ class Brief(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("R-101", r.stdout)
 
+    def test_template_error_lists_templates(self):
+        self.assertTrue(any("T5 How to build" in e for e in errs(cfg(template="T11"))))
+
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
 class Render(unittest.TestCase):
@@ -146,8 +155,13 @@ class Render(unittest.TestCase):
     def test_spec_and_dips(self):
         c = os.path.join(self.d, "good.json")
         json.dump({"src": self.src, "segments": [[0, 1.25], [1.25, 3]]}, open(c, "w"))
-        r = self.by_name(self.check(self.src, c))
+        res = self.check(self.src, c)
+        r = self.by_name(res)
         self.assertTrue(r["size 1080x1920"] and r["h264 High"] and r["bt709"] and r["cuts at audio dips"])
+        # ablation 4 Dec: notes misstated length and cut counts; the check reports both exactly
+        detail = {n: d for n, _, d in res}
+        self.assertEqual(detail["duration (quote this, not an estimate)"], "3.00 s")
+        self.assertIn("1 joins", detail["cuts at audio dips"])
 
     def test_cut_mid_tone_fails(self):
         c = os.path.join(self.d, "bad.json")

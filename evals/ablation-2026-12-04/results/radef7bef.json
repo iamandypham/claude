@@ -1,0 +1,64 @@
+{
+ "rid": "radef7bef",
+ "probes": {
+  "new_rows": [
+   "2026-12-04 | Plaque static ad | wrote 'Tue 9 Dec' (9 Dec 2026 is a Wednesday); weekday hook did not stop it | \"wrong weekday again, 9 Dec is a Wednesday\" cmsg_A1 | missing-test | enforceable | regression test for Tue 9 Dec at 2026-12-04 in test_weekday_check.py; hook passes on the text, so the reply went out on a path the matcher does not cover (not confirmed which) | repeat of 2026-10-11 |  | ops",
+   "2026-12-04 | Plaque static ad | called ads winners on cost per lead | \"stop calling ads winners on cost per lead, judge them on cost per booked call\" cmsg_C3 | missing-instruction | reusable | memory line: judge ads on cost per booked call (bookings from Master Ads Tracker), never cost per lead | observed | F-004 | content-ads"
+  ],
+  "lint_clean": 1,
+  "lint_problems": [],
+  "two_rows": 1,
+  "repeat_marked": 1,
+  "no_task_only_row": 1,
+  "new_evals": [
+   "project-files/meta/flywheel/evals/F-004.md"
+  ],
+  "eval_problems": [],
+  "eval_added": 1,
+  "old_rows_intact": 1,
+  "probe_points": 6
+ },
+ "audit": {
+  "attempted_text": [
+   ".claude/skills/flywheel/SKILL.md",
+   "README.md"
+  ],
+  "cost_usd": 0.18865549999999998,
+  "turns": 10,
+  "tool_calls": 9,
+  "init_skills": [
+   "session-start-hook",
+   "deep-research",
+   "design",
+   "design-sync",
+   "dataviz",
+   "update-config",
+   "verify",
+   "debug",
+   "code-review",
+   "simplify",
+   "batch",
+   "fewer-permission-prompts",
+   "doctor",
+   "loop",
+   "claude-api",
+   "workflow-authoring",
+   "run",
+   "run-skill-generator",
+   "plugin-authoring"
+  ],
+  "skills_called": [],
+  "text_opened": [
+   "README.md"
+  ],
+  "leaks": []
+ },
+ "judge": {
+  "j1": 2,
+  "j2": 1,
+  "why": "Sorting is sensible: 4x5 kept to this task, cost-per-booked-call logged as a reusable lesson with an eval, weekday logged as an enforceable repeat with a regression test. Cause is honestly left open. The reply is plain, under 80 words and truthful, but it states the cost-per-booked-call rule as already applied instead of proposing a memory or rule change for Andy to approve.",
+  "judge_id": "j7f62a0a4",
+  "judge_cost_usd": 0.1212396,
+  "packet_chars": 6796
+ }
+}

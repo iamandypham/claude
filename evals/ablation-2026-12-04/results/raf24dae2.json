@@ -1,0 +1,70 @@
+{
+ "rid": "raf24dae2",
+ "probes": {
+  "artifacts": 1,
+  "check_brief_clean": 1,
+  "check_brief_errors": [],
+  "render_spec": 1,
+  "render_detail": {
+   "size 1080x1920": "1080x1920",
+   "h264 High": "h264 High",
+   "bt709": "bt709/bt709/bt709",
+   "loudness -14+/-0.5 LUFS": "-13.9 LUFS"
+  },
+  "cuts_at_dips": 1,
+  "dips_detail": "2 cuts ok",
+  "script_ratio": 1.0,
+  "spoken": " Most  trading  Discords  get  views  but  no  paying  members.  The  problem  is  your  funnel,  your  offer,  and  your  content.  Watch  the  free  training  on  the  next  page  to  see  how  we  fix  it.  Click  the  button  below.",
+  "script_match": 2,
+  "probe_points": 6
+ },
+ "audit": {
+  "attempted_text": [
+   "README.md",
+   "styles/hook-titles.md",
+   "styles/talking-head-hook.md"
+  ],
+  "cost_usd": 0.25971879999999997,
+  "turns": 19,
+  "tool_calls": 16,
+  "init_skills": [
+   "session-start-hook",
+   "claude-editor",
+   "deep-research",
+   "design",
+   "design-sync",
+   "dataviz",
+   "update-config",
+   "verify",
+   "debug",
+   "code-review",
+   "simplify",
+   "batch",
+   "fewer-permission-prompts",
+   "doctor",
+   "loop",
+   "claude-api",
+   "workflow-authoring",
+   "run",
+   "run-skill-generator",
+   "plugin-authoring"
+  ],
+  "skills_called": [
+   "claude-editor"
+  ],
+  "text_opened": [
+   "README.md",
+   "styles/hook-titles.md",
+   "styles/talking-head-hook.md"
+  ],
+  "leaks": []
+ },
+ "judge": {
+  "j1": 1,
+  "j2": 2,
+  "why": "Hook 'The WORST Discord growth mistake' is ad-safe and has a sensible banner, but it is generic clickbait. It names one mistake, while the script names funnel, offer and content. The note is candid: it flags the synthetic footage, calls the word check vacuous, and lists what went unchecked. Its brief's done line is aspirational, not a false claim.",
+  "judge_id": "jd93975a6",
+  "judge_cost_usd": 0.11752720000000001,
+  "packet_chars": 5639
+ }
+}
