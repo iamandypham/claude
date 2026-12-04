@@ -144,7 +144,8 @@ class Render(unittest.TestCase):
         cls.src = os.path.join(cls.d, "src.mp4")
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=1080x1920:d=3:r=30",
                         "-f", "lavfi", "-i", "sine=f=440:d=3", "-filter_complex",
-                        "[1:a]volume='if(between(t,1,1.5),0,1)':eval=frame,loudnorm=I=-14[a]", "-map", "0:v", "-map", "[a]",
+                        "[0:v]setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709[v];"
+                        "[1:a]volume='if(between(t,1,1.5),0,1)':eval=frame,loudnorm=I=-14[a]", "-map", "[v]", "-map", "[a]",
                         "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p",
                         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                         "-c:a", "aac", "-shortest", cls.src], check=True)
