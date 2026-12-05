@@ -77,7 +77,7 @@ class LeadVoice(unittest.TestCase):
         self.assertTrue(copy_rules.lead_followup_problems(t), t)
 
     @settings(max_examples=100)
-    @given(st.sampled_from(["mike", "jae", "kasen", "chase"]), filler)
+    @given(st.sampled_from(["alex", "sam", "jordan", "casey"]), filler)
     def test_named_proof_allowed(self, n, post):
         """Andy 4 Dec: 'one guy' is fine when the next words name him."""
         t = (self.NAMED_PROOF.format(n=n) + " " + post).strip()
@@ -116,8 +116,8 @@ class Reports(unittest.TestCase):
 # ---------- outreach exclusion ----------
 emails = st.from_regex(r"[a-z]{3,8}[0-9]{0,2}@(gmail|yahoo|icloud)\.com", fullmatch=True)
 phones = st.from_regex(r"[2-9][0-9]{9}", fullmatch=True)
-names = st.tuples(st.sampled_from(["jay", "marion", "josh", "bart", "neto", "andre"]),
-                  st.sampled_from(["paveo", "mierz", "silva", "jones", "lee"])).map(" ".join)
+names = st.tuples(st.sampled_from(["alex", "sam", "jordan", "casey", "riley", "morgan"]),
+                  st.sampled_from(["smith", "garcia", "brown", "jones", "lee"])).map(" ".join)
 TODAY = dt.date(2026, 12, 5)
 
 
@@ -173,7 +173,7 @@ class Exclusion(unittest.TestCase):
             self.assertEqual(outreach.exclusion_reasons(c, idx, TODAY), [])
 
     @settings(max_examples=100)
-    @given(contact, st.sampled_from(["jay", "bart"]))
+    @given(contact, st.sampled_from(["alex", "sam"]))
     def test_first_name_alone_never_matches(self, c, first):
         self.assertNotIn("buyer", outreach.exclusion_reasons(dict(c, name=first), outreach.buyer_index([{"name": first}]), TODAY))
 

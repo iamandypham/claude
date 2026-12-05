@@ -6,7 +6,7 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 
 `python3 tests/mutation_check.py` undoes each n8n fix in a copy of its Code node and confirms a test fails (17/17 caught, 5 Dec).
 
-## n8n fixes (exact Code-node copies in tests/fixtures/n8n/, live n8n untouched)
+## n8n fixes (Code nodes copied by script into tests/fixtures/n8n/, redacted for this public repo: comments dropped, emails, phones and ids replaced; sha256 of the live source kept; live n8n untouched)
 
 | Fix | Workflow (version) | Test |
 |---|---|---|

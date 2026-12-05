@@ -1,4 +1,4 @@
-"""Property tests for fixes that live in n8n Code nodes (exact copies in tests/fixtures/n8n/<id>.json).
+"""Property tests for fixes that live in n8n Code nodes (script copies, redacted, in tests/fixtures/n8n/<id>.json).
 
   BbUcL7H2AYZJ4x4W  Nathan speed-to-lead texts   STL-RESCHED (no text on reschedules), STL-HOURS (8 AM-9 PM ET), STL-DEDUPE (30 min)
   Z5NleLuQPXqP7jm7  IG/FB comment auto-delete    KW-PROTECT (ManyChat keywords kept), HIDE-NEEDS-PERMISSION, DRY-RUN-NO-DELETE

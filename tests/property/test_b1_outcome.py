@@ -1,6 +1,6 @@
 """Property tests for the B1 DFY outcome marker (n8n ekl0X6e0Y67H7bFn).
 
-The Code nodes are exact copies of the live workflow (version and ids in tests/fixtures/n8n/ekl0X6e0Y67H7bFn.json),
+The Code nodes are script copies of the live workflow, redacted (version and source hashes in tests/fixtures/n8n/ekl0X6e0Y67H7bFn.json),
 run through node.js. Each test names the fix it holds in place:
   SR-1   show-rate rule (Andy 25 Nov): reschedule / can't make it = CANCELLED, never a no-show
   OUTCOME-1125  fresh pass 45-180 min, final pass 6h-72h, 3h-6h skipped; final pass decides a clean no-show itself
@@ -25,8 +25,8 @@ WF = "ekl0X6e0Y67H7bFn"
 MIN = 60_000
 NOW = 1_764_705_600_000  # 2 Dec 2026 20:00 UTC
 CHI = ZoneInfo("America/Chicago")
-JAY_GHL = "Eptf2RxjtKgvRS7uo8Cl"
-DFY_CAL = "7n3FZdQl7XjeI7Y96Gpi"
+JAY_GHL = "GHL_USER_A"
+DFY_CAL = "DFY_CAL_1"
 DECISIONS = {"SHOWED", "NOSHOW", "CANCELLED", "UNSURE", "SKIP"}
 
 FIRST = ["jordan", "maria", "deshawn", "li", "ahmed", "keisha", "tomas"]
@@ -165,7 +165,7 @@ class DecideOutcome(unittest.TestCase):
             s["fathom"] = [{"items": []}]
         s["fathom"][0]["items"].append({
             "recording_id": 9, "recording_start_time": iso(a["startMs"] + 2 * MIN), "recording_end_time": iso(a["endMs"]),
-            "calendar_invitees": [{"email": a["email"], "name": a["name"]}], "recorded_by": {"email": "jay@businessgrowr.com"},
+            "calendar_invitees": [{"email": a["email"], "name": a["name"]}], "recorded_by": {"email": "closer-a@team.example"},
             "meeting_url": "https://zoom.us/j/" + a["zoomId"], "title": "Demo"})
         self.assertEqual(decide(s)["decision"], "SHOWED")
 
@@ -178,7 +178,7 @@ class DecideOutcome(unittest.TestCase):
     @settings(max_examples=150, deadline=None)
     @given(scenario(pass_="final", clean=True), st.sampled_from(JOIN_SLOT), st.integers(-10, 75))
     def test_final_in_slot_join_text_is_our_miss(self, s, text, at_min):
-        """JOIN-1202: Vinny 30 Nov texted "I'm here, tried calling" in the slot; the final pass counts it as showed + our miss."""
+        """JOIN-1202: an in-slot "i'm here" or "tried calling" text means the lead was there; the final pass counts it as showed + our miss."""
         s["msgs"].append(sms(text, s["a"]["startMs"] + at_min * MIN))
         r = decide(s)
         self.assertEqual((r["decision"], r["ourMiss"]), ("SHOWED", True), text)
@@ -213,7 +213,7 @@ class DecideOutcome(unittest.TestCase):
         if "items" in s["fathom"][0]:
             s["fathom"][0]["items"].append({
                 "recording_id": 77, "recording_start_time": iso(o_start), "recording_end_time": iso(a["startMs"] + overlap_min * MIN),
-                "calendar_invitees": [{"email": o_email, "name": other.title()}], "recorded_by": {"email": "jay@businessgrowr.com"},
+                "calendar_invitees": [{"email": o_email, "name": other.title()}], "recorded_by": {"email": "closer-a@team.example"},
                 "meeting_url": "https://zoom.us/j/7777", "title": "Demo with " + other.title()})
         self.assertEqual(decide(s)["decision"], base)
 
