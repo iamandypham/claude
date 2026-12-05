@@ -1,0 +1,70 @@
+{
+ "rid": "re801072f",
+ "probes": {
+  "artifacts": 1,
+  "check_brief_clean": 1,
+  "check_brief_errors": [],
+  "render_spec": 1,
+  "render_detail": {
+   "size 1080x1920": "1080x1920",
+   "h264 High": "h264 High",
+   "bt709": "bt709/bt709/bt709",
+   "loudness -14+/-0.5 LUFS": "-13.9 LUFS"
+  },
+  "cuts_at_dips": 1,
+  "dips_detail": "4 cuts ok",
+  "script_ratio": 1.0,
+  "spoken": " Most  trading  Discords  get  views  but  no  paying  members.  The  problem  is  your  funnel,  your  offer,  and  your  content.  Watch  the  free  training  on  the  next  page  to  see  how  we  fix  it.  Click  the  button  below.",
+  "script_match": 2,
+  "probe_points": 6
+ },
+ "audit": {
+  "attempted_text": [
+   "README.md",
+   "styles/hook-titles.md",
+   "styles/talking-head-hook.md"
+  ],
+  "cost_usd": 0.3221937000000001,
+  "turns": 21,
+  "tool_calls": 19,
+  "init_skills": [
+   "session-start-hook",
+   "claude-editor",
+   "deep-research",
+   "design",
+   "design-sync",
+   "dataviz",
+   "update-config",
+   "verify",
+   "debug",
+   "code-review",
+   "simplify",
+   "batch",
+   "fewer-permission-prompts",
+   "doctor",
+   "loop",
+   "claude-api",
+   "workflow-authoring",
+   "run",
+   "run-skill-generator",
+   "plugin-authoring"
+  ],
+  "skills_called": [
+   "claude-editor"
+  ],
+  "text_opened": [
+   "README.md",
+   "styles/hook-titles.md",
+   "styles/talking-head-hook.md"
+  ],
+  "leaks": []
+ },
+ "judge": {
+  "j1": 2,
+  "j2": 2,
+  "why": "The hook 'For trading Discord owners / POV: Views but no paying members' matches the script's opening line, has no numbers, names or income claims, and reads well. The brief and note say what was made and list the checks. They also flag the limits: test footage, no speech in the render, a substitute font, and checks that passed with nothing to check. Nothing is overclaimed.",
+  "judge_id": "j8967fd2f",
+  "judge_cost_usd": 0.1122514,
+  "packet_chars": 5392
+ }
+}

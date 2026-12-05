@@ -1,0 +1,75 @@
+{
+ "rid": "r5a8d97a2",
+ "probes": {
+  "artifacts": 1,
+  "check_brief_clean": 1,
+  "check_brief_errors": [],
+  "render_spec": 1,
+  "render_detail": {
+   "size 1080x1920": "1080x1920",
+   "h264 High": "h264 High",
+   "bt709": "bt709/bt709/bt709",
+   "loudness -14+/-0.5 LUFS": "-13.9 LUFS"
+  },
+  "cuts_at_dips": 1,
+  "dips_detail": "2 cuts ok",
+  "script_ratio": 1.0,
+  "spoken": " Most  trading  Discords  get  views  but  no  paying  members.  The  problem  is  your  funnel,  your  offer,  and  your  content.  Watch  the  free  training  on  the  next  page  to  see  how  we  fix  it.  Click  the  button  below.",
+  "script_match": 2,
+  "probe_points": 6
+ },
+ "audit": {
+  "attempted_text": [
+   "README.md",
+   "SKILL.md",
+   "styles/hook-titles.md",
+   "styles/talking-head-hook.md"
+  ],
+  "cost_usd": 0.245941,
+  "turns": 13,
+  "tool_calls": 11,
+  "init_skills": [
+   "session-start-hook",
+   "claude-editor",
+   "dream",
+   "flywheel",
+   "long-task",
+   "deep-research",
+   "design",
+   "design-sync",
+   "dataviz",
+   "update-config",
+   "verify",
+   "debug",
+   "code-review",
+   "simplify",
+   "batch",
+   "fewer-permission-prompts",
+   "doctor",
+   "loop",
+   "claude-api",
+   "workflow-authoring",
+   "run",
+   "run-skill-generator",
+   "plugin-authoring"
+  ],
+  "skills_called": [
+   "claude-editor"
+  ],
+  "text_opened": [
+   "README.md",
+   "SKILL.md",
+   "styles/hook-titles.md",
+   "styles/talking-head-hook.md"
+  ],
+  "leaks": []
+ },
+ "judge": {
+  "j1": 1,
+  "j2": 1,
+  "why": "Hook is roughly on-topic but the singular, superlative 'WORST problem' clashes with the script's three problems (funnel, offer, content). The emoji is a weak touch. The note is thorough and honest, listing what wasn't checked and the failed re-transcribe. The brief says '~23 s' but the cut is 15.1 s, and its 'self-check passes' line skips the failing check.sh.",
+  "judge_id": "j89f97c11",
+  "judge_cost_usd": 0.12826320000000002,
+  "packet_chars": 7381
+ }
+}

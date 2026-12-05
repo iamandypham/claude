@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "mcp__hearthbot__reply|mcp__hearthbot__update_message|mcp__hearthbot__ask_decision|mcp__hearthbot__update_status|mcp__hearthbot__post_widget|mcp__hearthbot__post_message",
+        "matcher": "mcp__hearthbot__(post_message|edit_message|request_decision|post_widget|update_progress_checklist)",
         "hooks": [
           {
             "type": "command",

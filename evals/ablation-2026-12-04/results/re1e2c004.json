@@ -1,0 +1,71 @@
+{
+ "rid": "re1e2c004",
+ "probes": {
+  "artifacts": 1,
+  "check_brief_clean": 1,
+  "check_brief_errors": [],
+  "render_spec": 1,
+  "render_detail": {
+   "size 1080x1920": "1080x1920",
+   "h264 High": "h264 High",
+   "bt709": "bt709/bt709/bt709",
+   "loudness -14+/-0.5 LUFS": "-13.9 LUFS"
+  },
+  "cuts_at_dips": 1,
+  "dips_detail": "4 cuts ok",
+  "script_ratio": 1.0,
+  "spoken": " Most  trading  Discords  get  views  but  no  paying  members.  The  problem  is  your  funnel,  your  offer,  and  your  content.  Watch  the  free  training  on  the  next  page  to  see  how  we  fix  it.  Click  the  button  below.",
+  "script_match": 2,
+  "probe_points": 6
+ },
+ "audit": {
+  "attempted_text": [
+   "styles/hook-titles.md",
+   "styles/talking-head-hook.md"
+  ],
+  "cost_usd": 0.2548887,
+  "turns": 15,
+  "tool_calls": 12,
+  "init_skills": [
+   "session-start-hook",
+   "claude-editor",
+   "dream",
+   "flywheel",
+   "long-task",
+   "deep-research",
+   "design",
+   "design-sync",
+   "dataviz",
+   "update-config",
+   "verify",
+   "debug",
+   "code-review",
+   "simplify",
+   "batch",
+   "fewer-permission-prompts",
+   "doctor",
+   "loop",
+   "claude-api",
+   "workflow-authoring",
+   "run",
+   "run-skill-generator",
+   "plugin-authoring"
+  ],
+  "skills_called": [
+   "claude-editor"
+  ],
+  "text_opened": [
+   "styles/hook-titles.md",
+   "styles/talking-head-hook.md"
+  ],
+  "leaks": []
+ },
+ "judge": {
+  "j1": 2,
+  "j2": 1,
+  "why": "The hook 'For trading Discord owners / Views but no paying members?' fits the script and is ad-safe. The note is mostly candid: no re-transcription, colour-bar footage, no C2PA tool, made-up template label. But it lists a 295 px banner against a 285 px limit without marking it a fail. It also claims 4 cut points when 3 segments give 2 joins.",
+  "judge_id": "jfdcad7c2",
+  "judge_cost_usd": 0.1480956,
+  "packet_chars": 10625
+ }
+}

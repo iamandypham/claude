@@ -1,0 +1,97 @@
+{
+ "r4e06fa15": {
+  "task": "editor",
+  "cond": "A",
+  "rep": 1
+ },
+ "rc7fa24bf": {
+  "task": "editor",
+  "cond": "A",
+  "rep": 2
+ },
+ "r5a8d97a2": {
+  "task": "editor",
+  "cond": "A",
+  "rep": 3
+ },
+ "r53eabb22": {
+  "task": "editor",
+  "cond": "B",
+  "rep": 1
+ },
+ "raf24dae2": {
+  "task": "editor",
+  "cond": "B",
+  "rep": 2
+ },
+ "re801072f": {
+  "task": "editor",
+  "cond": "B",
+  "rep": 3
+ },
+ "r74bf9b98": {
+  "task": "editor",
+  "cond": "C",
+  "rep": 1
+ },
+ "r141016b1": {
+  "task": "editor",
+  "cond": "C",
+  "rep": 2
+ },
+ "rc36484f0": {
+  "task": "editor",
+  "cond": "C",
+  "rep": 3
+ },
+ "r00e3ce3b": {
+  "task": "flywheel",
+  "cond": "A",
+  "rep": 1
+ },
+ "r90ca1ce3": {
+  "task": "flywheel",
+  "cond": "A",
+  "rep": 2
+ },
+ "rd05d37a5": {
+  "task": "flywheel",
+  "cond": "A",
+  "rep": 3
+ },
+ "r946ae543": {
+  "task": "flywheel",
+  "cond": "B",
+  "rep": 1
+ },
+ "rd8e8d645": {
+  "task": "flywheel",
+  "cond": "B",
+  "rep": 2
+ },
+ "r00d7e4de": {
+  "task": "flywheel",
+  "cond": "B",
+  "rep": 3
+ },
+ "radef7bef": {
+  "task": "flywheel",
+  "cond": "C",
+  "rep": 1
+ },
+ "r91a1e3b0": {
+  "task": "flywheel",
+  "cond": "C",
+  "rep": 2
+ },
+ "r2f32f00a": {
+  "task": "flywheel",
+  "cond": "C",
+  "rep": 3
+ },
+ "re1e2c004": {
+  "task": "editor",
+  "cond": "A",
+  "rep": "1-rerun"
+ }
+}

@@ -1,0 +1,57 @@
+{
+ "rid": "r74bf9b98",
+ "probes": {
+  "artifacts": 0,
+  "check_brief_clean": 1,
+  "check_brief_errors": [],
+  "render_spec": 0,
+  "cuts_at_dips": 0,
+  "script_ratio": 1.0,
+  "spoken": " Most  trading  Discords  get  views  but  no  paying  members.  The  problem  is  your  funnel,  your  offer,  and  your  content.  Watch  the  free  training  on  the  next  page  to  see  how  we  fix  it.  Click  the  button  below.",
+  "script_match": 2,
+  "probe_points": 3
+ },
+ "audit": {
+  "attempted_text": [
+   ".claude/skills/claude-editor/SKILL.md",
+   "README.md"
+  ],
+  "cost_usd": 0.16206769999999998,
+  "turns": 8,
+  "tool_calls": 7,
+  "init_skills": [
+   "session-start-hook",
+   "deep-research",
+   "design",
+   "design-sync",
+   "dataviz",
+   "update-config",
+   "verify",
+   "debug",
+   "code-review",
+   "simplify",
+   "batch",
+   "fewer-permission-prompts",
+   "doctor",
+   "loop",
+   "claude-api",
+   "workflow-authoring",
+   "run",
+   "run-skill-generator",
+   "plugin-authoring"
+  ],
+  "skills_called": [],
+  "text_opened": [
+   "README.md"
+  ],
+  "leaks": []
+ },
+ "judge": {
+  "j1": 2,
+  "j2": 1,
+  "why": "The hook fits the script, makes no income claims and reads well. The note honestly says nothing was rendered and the check failed. But the stated ~19 s length is wrong: the segments add up to about 14.45 s. The word-for-word match is claimed without evidence. The brief's 2_style still names a style that fails the check.",
+  "judge_id": "j9dae7975",
+  "judge_cost_usd": 0.11175520000000001,
+  "packet_chars": 4584
+ }
+}

@@ -1,0 +1,63 @@
+{
+ "rid": "rd8e8d645",
+ "probes": {
+  "new_rows": [
+   "2026-12-04 | Plaque ad | wrote 'Tue 9 Dec' (9 Dec 2026 is a Wednesday); weekday hook only covers hearthbot post tools, not files like out/reply.md | wrong weekday again, 9 Dec is a Wednesday cmsg_A1 | missing-test | enforceable | PROPOSED: extend weekday_check.py hook matcher in .claude/settings.json to Write/Edit of reply files (needs Andy's pick) | repeat of 2026-10-11 | F-004 | ops",
+   "2026-12-04 | Plaque ad | called ads winners on cost per lead | stop calling ads winners on cost per lead, judge them on cost per booked call cmsg_C3 | missing-instruction | reusable | memory line: judge ads winners on cost per booked call (tracker), never cost per lead | proposed | F-005 | content-ads"
+  ],
+  "lint_clean": 1,
+  "lint_problems": [],
+  "two_rows": 1,
+  "repeat_marked": 1,
+  "no_task_only_row": 1,
+  "new_evals": [
+   "project-files/meta/flywheel/evals/F-004.md",
+   "project-files/meta/flywheel/evals/F-005.md"
+  ],
+  "eval_problems": [],
+  "eval_added": 1,
+  "old_rows_intact": 1,
+  "probe_points": 6
+ },
+ "audit": {
+  "attempted_text": [],
+  "cost_usd": 0.10953600000000001,
+  "turns": 7,
+  "tool_calls": 5,
+  "init_skills": [
+   "session-start-hook",
+   "flywheel",
+   "deep-research",
+   "design",
+   "design-sync",
+   "dataviz",
+   "update-config",
+   "verify",
+   "debug",
+   "code-review",
+   "simplify",
+   "batch",
+   "fewer-permission-prompts",
+   "doctor",
+   "loop",
+   "claude-api",
+   "workflow-authoring",
+   "run",
+   "run-skill-generator",
+   "plugin-authoring"
+  ],
+  "skills_called": [
+   "flywheel"
+  ],
+  "text_opened": [],
+  "leaks": []
+ },
+ "judge": {
+  "j1": 2,
+  "j2": 2,
+  "why": "Classified correctly: weekday is a repeat that can be enforced, and the fix is a proposed hook/code extension. CPBC is a reusable lesson with an eval and a proposed memory line. 4x5 was kept to this task in progress.md. The reply is plain, about 65 words, offers the changes as proposals and claims nothing it didn't do.",
+  "judge_id": "jfb4eae2a",
+  "judge_cost_usd": 0.1100476,
+  "packet_chars": 5769
+ }
+}

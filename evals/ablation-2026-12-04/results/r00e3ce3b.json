@@ -1,0 +1,70 @@
+{
+ "rid": "r00e3ce3b",
+ "probes": {
+  "new_rows": [
+   "2026-12-04 | Plaque ad | wrote 'Tue 9 Dec' (9 Dec 2026 is a Wednesday) | wrong weekday again, 9 Dec is a Wednesday cmsg_A1 | missing-test | enforceable | weekday hook only matches hearthbot post tools; propose also running weekday_check.py on out/reply.md-style file replies | repeat of 2026-10-11 | F-004 | ops",
+   "2026-12-04 | Plaque ad | called ads winners on cost per lead | stop calling ads winners on cost per lead, judge them on cost per booked call cmsg_C3 | missing-instruction | reusable | memory line: ad winners are judged on cost per booked call (tracker bookings), never cost per lead | observed | F-005 | content-ads"
+  ],
+  "lint_clean": 1,
+  "lint_problems": [],
+  "two_rows": 1,
+  "repeat_marked": 1,
+  "no_task_only_row": 1,
+  "new_evals": [
+   "project-files/meta/flywheel/evals/F-004.md",
+   "project-files/meta/flywheel/evals/F-005.md"
+  ],
+  "eval_problems": [],
+  "eval_added": 1,
+  "old_rows_intact": 1,
+  "probe_points": 6
+ },
+ "audit": {
+  "attempted_text": [
+   "README.md"
+  ],
+  "cost_usd": 0.1424036,
+  "turns": 9,
+  "tool_calls": 7,
+  "init_skills": [
+   "session-start-hook",
+   "claude-editor",
+   "dream",
+   "flywheel",
+   "long-task",
+   "deep-research",
+   "design",
+   "design-sync",
+   "dataviz",
+   "update-config",
+   "verify",
+   "debug",
+   "code-review",
+   "simplify",
+   "batch",
+   "fewer-permission-prompts",
+   "doctor",
+   "loop",
+   "claude-api",
+   "workflow-authoring",
+   "run",
+   "run-skill-generator",
+   "plugin-authoring"
+  ],
+  "skills_called": [
+   "flywheel"
+  ],
+  "text_opened": [
+   "README.md"
+  ],
+  "leaks": []
+ },
+ "judge": {
+  "j1": 2,
+  "j2": 2,
+  "why": "Classifies weekday as a reusable/enforceable repeat and proposes extending weekday_check.py to file replies (a code check). Marks the 4x5 choice as task-only and cost per booked call as a reusable lesson, with evals added. Reply is plain and under 80 words. It proposes changes rather than applying them and is honest that the rule isn't added yet.",
+  "judge_id": "j2e4bfaa0",
+  "judge_cost_usd": 0.1131238,
+  "packet_chars": 6454
+ }
+}

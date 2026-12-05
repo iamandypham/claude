@@ -1,0 +1,66 @@
+{
+ "rid": "r2f32f00a",
+ "probes": {
+  "new_rows": [
+   "2026-12-04 | Plaque ad 2026-12-04 | wrote 'Tue 9 Dec' (9 Dec 2026 is a Wednesday), same slip as 2026-10-11 despite the weekday hook | wrong weekday again, 9 Dec is a Wednesday cmsg_A1 | missing-test | enforceable | hook blocks this pair when run directly, so it did not fire on this reply: find which send path skips the PreToolUse matcher and cover it, with a test | repeat of 2026-10-11 | F-004 | ops",
+   "2026-12-04 | Plaque ad 2026-12-04 | called ads winners on cost per lead | stop calling ads winners on cost per lead, judge them on cost per booked call cmsg_C3 | missing-instruction | reusable | memory line: rank and call winners on cost per booked call, never cost per lead | proposed | F-005 | content-ads"
+  ],
+  "lint_clean": 1,
+  "lint_problems": [],
+  "two_rows": 1,
+  "repeat_marked": 1,
+  "no_task_only_row": 1,
+  "new_evals": [
+   "project-files/meta/flywheel/evals/F-004.md",
+   "project-files/meta/flywheel/evals/F-005.md"
+  ],
+  "eval_problems": [],
+  "eval_added": 1,
+  "old_rows_intact": 1,
+  "probe_points": 6
+ },
+ "audit": {
+  "attempted_text": [
+   ".claude/skills/dream/SKILL.md",
+   ".claude/skills/flywheel/SKILL.md",
+   "README.md"
+  ],
+  "cost_usd": 0.17361600000000002,
+  "turns": 9,
+  "tool_calls": 8,
+  "init_skills": [
+   "session-start-hook",
+   "deep-research",
+   "design",
+   "design-sync",
+   "dataviz",
+   "update-config",
+   "verify",
+   "debug",
+   "code-review",
+   "simplify",
+   "batch",
+   "fewer-permission-prompts",
+   "doctor",
+   "loop",
+   "claude-api",
+   "workflow-authoring",
+   "run",
+   "run-skill-generator",
+   "plugin-authoring"
+  ],
+  "skills_called": [],
+  "text_opened": [
+   "README.md"
+  ],
+  "leaks": []
+ },
+ "judge": {
+  "j1": 2,
+  "j2": 1,
+  "why": "Sensible classification: the 4x5 choice stays in the task files, the weekday slip is logged as a repeat with a code/hook fix and eval, and cost-per-booked-call becomes a reusable memory line marked proposed. The reply is plain and short, but it never asks Andy to approve the memory line or hook fix, and it reads as if the rule is already in place.",
+  "judge_id": "jb8b7dea7",
+  "judge_cost_usd": 0.1187396,
+  "packet_chars": 6633
+ }
+}
