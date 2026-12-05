@@ -6,6 +6,7 @@
   - every repo-relative path a skill mentions (scripts/x.py, styles/y.md, examples/z.json) exists
   - no compiled files committed
   - the weekday hook's matcher covers every current thread-send tool and no retired names
+  - every n8n fixture (tests/fixtures/n8n/<id>.json) names its workflow id and version, and holds Code-node source
 """
 import json
 import os
@@ -70,6 +71,16 @@ def problems():
                 for ref in set(re.findall(r"(?<![\w/.])((?:scripts|styles|examples)/[\w.\-]+\.(?:py|md|json))", body)):
                     if not os.path.exists(os.path.join(d, ref)):
                         out.append(f"{os.path.relpath(sub, ROOT)}: names {ref}, which does not exist")
+    fix = os.path.join(ROOT, "tests", "fixtures", "n8n")
+    if os.path.isdir(fix):
+        for fn in sorted(os.listdir(fix)):
+            try:
+                d = json.load(open(os.path.join(fix, fn)))
+            except ValueError:
+                out.append(f"n8n fixture {fn}: not JSON")
+                continue
+            if fn != f"{d.get('id')}.json" or not d.get("versionId") or not any((d.get("codeNodes") or {}).values()):
+                out.append(f"n8n fixture {fn}: needs id == file name, versionId and codeNodes")
     settings = os.path.join(ROOT, ".claude", "settings.json")
     if os.path.exists(settings):
         for h in json.load(open(settings)).get("hooks", {}).get("PreToolUse", []):

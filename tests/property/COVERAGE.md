@@ -1,0 +1,71 @@
+# Past fixes and the property tests that hold them
+
+Source: every row of the lessons logs (380 rows: lessons-archive-2026-10.md + lessons.md, to 5 Dec 2026) and the
+failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/meta/property-tests-2026-12-05/inventory-lessons.md`.
+78 rows were deterministic logic; they merge into the rules below. The other 302 are judgment or behaviour (see the end).
+
+`python3 tests/mutation_check.py` undoes each n8n fix in a copy of its Code node and confirms a test fails (17/17 caught, 5 Dec).
+
+## n8n fixes (exact Code-node copies in tests/fixtures/n8n/, live n8n untouched)
+
+| Fix | Workflow (version) | Test |
+|---|---|---|
+| SR-1 reschedule / can't make it = cancelled, never no-show | B1 outcome marker ekl0X6e0Y67H7bFn (b0e930b4) | test_b1_outcome: never_noshow_with_doubt, reschedule_is_cancelled |
+| OUTCOME-1125 fresh 45-180 min, final 6h-72h, final decides clean no-shows | same | CollectAppointments.test_windows, final_clean_noshow |
+| JOIN-1202 "i'm here / tried calling" in slot = showed + our miss | same | final_in_slot_join_text_is_our_miss |
+| MOVED-1203 move text, rebooking or upcoming booking never auto no-show | same | never_noshow_with_doubt, upcoming_booking_guard |
+| MOVED-1203 v5b naive Chicago times (ms included) parse to the real instant | same | ChicagoTimes |
+| OVERLAP-1129 another lead's overrun recording ignored | same | other_leads_overrun_does_not_change_decision |
+| FAILSAFE Fathom/Callix unreadable never auto no-show | same | never_noshow_with_doubt |
+| Setter STL: no text on reschedules; 8 AM-9 PM ET; 30-min dedupe by contact or phone | Nathan STL BbUcL7H2AYZJ4x4W (486d101b) | test_n8n_fixes.NathanTexts |
+| ManyChat keywords kept (short comments); "this offer is garbage" still deleted; hide needs permission; dry run never deletes | Comment auto-delete Z5NleLuQPXqP7jm7 (14cfa6f0) | CommentDeleter |
+| Calendly window: smallest of 48..168 h with 8 open slots; base date rules kept | Dynamic window 3a440u77x6M5moZd (1bfb2f4f) | BookingWindow |
+| Closers.io review: Monday covers Sat+Sun; each held sales call once | 4sFV0isV8GHMypzI (46946262) | CloserReview |
+
+## Memory rules now in code (.claude/skills/house-rules/scripts/)
+
+| Rule (source) | Code | Test (test_house_rules / test_weekday_hook) |
+|---|---|---|
+| Weekday next to a date matches the calendar (F-001, F-011) | hooks/weekday_check.py | WeekdayHook |
+| Times to Andy in ET, never UTC/Z (F-002) | times.et_label, copy_rules.report_problems | Reports |
+| Rebooking window 7 days, not 30 (F-006) | times.is_rebooking | Windows.test_rebook_7_days |
+| 7-day read starts the day after launch | times.review_window | Windows |
+| Fathom follow-up stale after 48 h | times.followup_stale | Windows |
+| Account CPBC = all bookings / all spend (F-039) | ads_math.account_cpbc | AdMath |
+| Scale under $300, break-even $454; kill lines $1,500 / $700 at 0 bookings | ads_math.band, kill | AdMath |
+| Rank by bookings then CPBC, never qualified % | ads_math.rank_sets | AdMath |
+| 5-set cap counts ACTIVE only | ads_math.active_sets | AdMath |
+| Plan total = every lever at its minimum (F-027); reallocate within today's total | ads_math.plan_total_at_minimum, reallocate_ok | AdMath, MoreRules |
+| Test budget about 10% and under the daily goal; ceiling binds all scenarios | ads_math.test_budget_ok, within_ceiling | MoreRules |
+| Callix per-ad gap over 25% flagged; lead is ad-driven only if fbclid has "adid" | ads_math.callix_gap_flag, ad_driven | MoreRules |
+| Total cash >= cash collected | ads_math.cash_ok | (one-line rule) |
+| Show rate: closer miss = showed, reschedule = cancelled, unknown never no-show | ads_math.show_rate | AdMath.test_show_rate |
+| Outreach exclusion: suppression tags, dnd, customer tags, Won, buyers by email/phone/name, booked call (F-041, rule 167) | outreach.exclusion_reasons | Exclusion |
+| Offer facts: never "you film", "we script", "write/run your ads" (F-040) | copy_rules.ad_problems | OfferFacts |
+| Guarantee on images only; no 3M Trading; no "gurus"; no [CHECK] (F-020) | copy_rules.ad_problems | OfferFacts |
+| Lead follow-up voice: lowercase, no apology, no payment talk, no "per month", no unnamed "one guy" (rule 166) | copy_rules.lead_followup_problems | LeadVoice |
+| "discord" lowercase in email; VSO/BSL→VSL, HVPO→HVCO | copy_rules.email_problems, fix_terms | MoreRules |
+| No score codes (0/5/3) to Andy; Fathom /share/ links for outsiders | copy_rules.report_problems | Reports |
+| Video house rules (hook, captions, loudness) | claude-editor check_brief / check_render (PR 27) | tests/test_editor.py |
+
+## Testable but not covered yet
+
+| Rule | Why not yet |
+|---|---|
+| Ad raise cap per day | Two values in the logs (+20% and 30%); needs Andy to say which is current |
+| Meta Schedule counted from insights conversions + actions | Lives in an n8n read workflow not named in the logs |
+| Tracker new vs returning leads (optin-stl-et tag + dateAdded) | Tracker-writer n8n flow not located yet |
+| Booking-signal and CAPI fixes (RESCHED-NEVERSENT-1104, KEEPSLOT-CAL-1104, rebooking check) | n8n 33DnQSQi4h1b4oNG is too large for the n8n read tool to return in one call; copy it in a follow-up |
+| Clock times in docs equal the real ET time, never in the future | Needs the send hook to know the real time; candidate for the weekday hook |
+| Video picks ranked by views/day and engagement/view; Sheets writes with no sparse arrays; CAPI tests never POST; restore scripts plan-only without --apply; media without C2PA stamp | One-off scripts outside this repo; each becomes a test when its script is brought in |
+
+## Not testable (302 rows)
+
+Judgment or behaviour, not logic a program can check on generated inputs. Main groups:
+- Checked claims: "live / can't / isn't connected" needs a live read in that turn (F-009, F-010, F-012, F-015, F-024, F-025, F-037).
+- Approval and safety: card taps, who can approve, money and messages (F-004, F-013, F-023).
+- Reading the ask and building what was said (F-019, F-028, F-031, F-032, F-034).
+- Planning stance and forecasts (F-026, F-035), ETAs and wrap-ups (F-007, F-014, F-018).
+- Sources of truth and stale memory (F-003, F-005, F-030, F-033, F-036, F-038), contradicting Andy when the check says so (F-021).
+- Fit and copy quality calls: whether a lead is a fit, whether a script reads human, tone.
+These stay in memory, the flywheel evals and the reviewer pass.

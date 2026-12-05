@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Mutation check for the n8n property tests: undo each recorded fix in a copy of its Code node and confirm a test fails.
+
+usage: python3 tests/mutation_check.py [--list]
+Each MUTATION is (workflow id, node, text of the fix, text it is replaced with, test to run). A MISSED line means the
+tests no longer hold that fix in place. Not part of tools/check.sh (slow); run it after editing a fixture or test.
+"""
+import json
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIX = os.path.join(ROOT, "tests", "fixtures", "n8n")
+B1, STL, CMT, WIN, CIO = "ekl0X6e0Y67H7bFn", "BbUcL7H2AYZJ4x4W", "Z5NleLuQPXqP7jm7", "3a440u77x6M5moZd", "4sFV0isV8GHMypzI"
+T = "tests.property."
+MUTATIONS = [
+    (B1, "Decide Outcome", "|| (t >= st - 10 * MIN && t <= en + 15 * MIN && JOIN_SLOT.test(b))", "", T + "test_b1_outcome.DecideOutcome"),
+    (B1, "Decide Outcome", "else if (upcoming !== 0) { decision = 'UNSURE'; flags.push(upcoming < 0 ? 'could not read the contact\\'s appointments' : 'lead has another upcoming booking, no no-show write'); }\n    else { decision = 'NOSHOW'; ev.push('FINAL",
+     "else { decision = 'NOSHOW'; ev.push('FINAL", T + "test_b1_outcome.DecideOutcome"),
+    (B1, "Decide Outcome", "if (dt >= -24 && dt <= 3 && CANCEL.test(b)) nCancel++;", "", T + "test_b1_outcome.DecideOutcome"),
+    (B1, "Decide Outcome", "if (!fathomOk) flags.push('Fathom could not be read (fail safe)');", "", T + "test_b1_outcome.DecideOutcome"),
+    (B1, "Decide Outcome", "if (own) { otherFathom.push", "if (false) { otherFathom.push", T + "test_b1_outcome.DecideOutcome"),
+    (B1, "Collect Appointments", "if (!bw.replay && ago > 180 && ago < 360) continue;", "", T + "test_b1_outcome.CollectAppointments"),
+    (STL, "Build Text", "if (digits.length === 10) digits = '1' + digits;", "", T + "test_n8n_fixes.NathanTexts"),
+    (STL, "Build Text", "(b.isReschedule === true || b.isReschedule === 'true')", "b.isReschedule === true", T + "test_n8n_fixes.NathanTexts"),
+    (STL, "Build Text", "hourET >= END_HOUR_ET", "hourET > END_HOUR_ET", T + "test_n8n_fixes.NathanTexts"),
+    (STL, "Build Text", "now - sd.sent[k] < DEDUPE_MS)) return", "now - sd.sent[k] < 60000)) return", T + "test_n8n_fixes.NathanTexts"),
+    (CMT, "Collect", "m.trim().split(/\\s+/).length <= 8", "true", T + "test_n8n_fixes.CommentDeleter"),
+    (CMT, "Collect", "const MANYCHAT = ['leaks', 'leak', 'checklist', 'checklists'];", "const MANYCHAT = ['leaks', 'leak'];", T + "test_n8n_fixes.CommentDeleter"),
+    (CMT, "Decide", "if (label === 'hide' && !c.can_hide) label = 'borderline';", "", T + "test_n8n_fixes.CommentDeleter"),
+    (WIN, "Pick window", "const MIN = 8;", "const MIN = 6;", T + "test_n8n_fixes.BookingWindow"),
+    (WIN, "Pick window", "|| keepDates.has(ds)", "", T + "test_n8n_fixes.BookingWindow"),
+    (CIO, "Report window", "if (end.weekday === 1) start = end.minus({ days: 2 });", "", T + "test_n8n_fixes.CloserReview"),
+    (CIO, "Pick held sales calls", "if (seen.has(c._id)) continue; ", "", T + "test_n8n_fixes.CloserReview"),
+]
+
+
+def main(argv):
+    if "--list" in argv:
+        for m in MUTATIONS:
+            print(m[0], m[1], "|", m[2][:60])
+        return 0
+    missed = 0
+    for wf, node, fix, broken, test in MUTATIONS:
+        path = os.path.join(FIX, wf + ".json")
+        orig = open(path).read()
+        data = json.loads(orig)
+        if fix not in data["codeNodes"][node]:
+            print("STALE", wf, node, "| fix text not found:", fix[:60])
+            missed += 1
+            continue
+        data["codeNodes"][node] = data["codeNodes"][node].replace(fix, broken, 1)
+        try:
+            open(path, "w").write(json.dumps(data))
+            r = subprocess.run([sys.executable, "-m", "unittest", test], cwd=ROOT, capture_output=True, text=True)
+        finally:
+            open(path, "w").write(orig)
+        ok = r.returncode != 0
+        missed += not ok
+        print("CAUGHT" if ok else "MISSED", wf, node, "|", fix[:60])
+    print("ok" if not missed else f"{missed} mutation(s) not caught")
+    return 1 if missed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
