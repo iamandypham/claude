@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "description": "Test-only dependency: luxon, which n8n gives Code nodes as DateTime.",
+  "dependencies": { "luxon": "3.7.2" }
+}
