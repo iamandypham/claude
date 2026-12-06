@@ -269,6 +269,19 @@ class Windows(unittest.TestCase):
         self.assertEqual(times.is_rebooking(prev, prev + dt.timedelta(days=gap)), gap <= 7)
 
 
+class RaiseCap(unittest.TestCase):
+    @settings(max_examples=300)
+    @given(st.integers(50, 5000), st.lists(st.floats(0, 0.5), min_size=1, max_size=4))
+    def test_raises_in_one_day_stack_against_30pct(self, start, steps):
+        """RAISE-CAP-30 (Andy 6 Dec): several raises in one day are judged together from the start-of-day budget."""
+        b = float(start)
+        for step in steps:
+            b *= 1 + step
+        self.assertEqual(ads_math.raise_ok(start, b), b <= start * 1.3 + 1e-9)
+        self.assertTrue(ads_math.raise_ok(start, start * 1.3))
+        self.assertFalse(ads_math.raise_ok(start, start * 1.3 + 1))
+
+
 class MoreRules(unittest.TestCase):
     @settings(max_examples=200)
     @given(st.dictionaries(st.text(min_size=1, max_size=3), st.integers(0, 2000), min_size=1, max_size=6), st.data())
