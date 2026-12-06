@@ -1,0 +1,321 @@
+"""Property tests for fixes that were memory rules until now (.claude/skills/house-rules/scripts/).
+Rule ids match the module docstrings: OFFER-FACT, GUARANTEE-IMAGE-ONLY, LEAD-VOICE, REPORT, F-041 exclusions,
+CPBC-ALL, BANDS, KILL, RANK, SETS, PLAN-MIN, SHOW, ET-ONLY, REVIEW-WINDOW, FOLLOWUP-48H, REBOOK-7D.
+"""
+import datetime as dt
+import math
+import os
+import sys
+import unittest
+
+from hypothesis import assume, given, settings, strategies as st
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
+import ads_math  # noqa: E402
+import copy_rules  # noqa: E402
+import outreach  # noqa: E402
+import times  # noqa: E402
+
+FILLER = ["we", "help", "trading", "discord", "owners", "grow", "their", "community", "with", "organic", "content",
+          "funnels", "and", "email", "follow", "up", "your", "members", "get", "results", "today", "book", "a", "call"]
+filler = st.lists(st.sampled_from(FILLER), max_size=12).map(" ".join)
+case = st.sampled_from([str.lower, str.upper, str.title, lambda s: s])
+spaced = lambda s: st.sampled_from([" ", "  ", "\n"]).map(lambda sep: sep.join(s.split()))
+
+
+# ---------- copy ----------
+class OfferFacts(unittest.TestCase):
+    BAD = ["you film", "you trade and film", "we script", "we script every recording", "write your ads", "run your ads",
+           "we run ads", "we write your ads", "you'll film"]
+
+    @settings(max_examples=300)
+    @given(filler, filler, st.sampled_from(BAD), case, st.sampled_from(["text", "image"]))
+    def test_banned_offer_claims_flagged(self, pre, post, bad, c, field):
+        """OFFER-FACT (F-040): any case, any place, text or image."""
+        t = " ".join(x for x in (pre, c(bad), post) if x)
+        self.assertTrue(any(p.startswith("OFFER-FACT") for p in copy_rules.ad_problems(t, field)), t)
+
+    @settings(max_examples=200)
+    @given(filler, st.sampled_from(["we don't run ads", "we do not write your ads", "we never script", "we don't write or run your ads"]), case)
+    def test_negated_offer_facts_allowed(self, pre, good, c):
+        """The true statement of the offer must stay usable."""
+        t = (pre + " " + c(good)).strip()
+        self.assertFalse([p for p in copy_rules.ad_problems(t, "image") if p.startswith("OFFER-FACT")], t)
+
+    @settings(max_examples=200)
+    @given(filler)
+    def test_clean_filler_passes(self, t):
+        self.assertEqual(copy_rules.ad_problems(t, "text"), [])
+
+    @settings(max_examples=200)
+    @given(filler, st.sampled_from(["GUARANTEED", "guarantee", "or you don't pay", "money-back"]), case)
+    def test_guarantee_image_only(self, pre, g, c):
+        """GUARANTEE-IMAGE-ONLY (27 Nov): flagged in post text, allowed on the image."""
+        t = (pre + " " + c(g)).strip()
+        self.assertTrue(any(p.startswith("GUARANTEE") for p in copy_rules.ad_problems(t, "text")))
+        self.assertFalse(any(p.startswith("GUARANTEE") for p in copy_rules.ad_problems(t, "image")))
+
+
+class LeadVoice(unittest.TestCase):
+    NAMED_PROOF = "you actually remind me of this one guy we worked with. his name is {n}. he's doing over $40k now."
+
+    @settings(max_examples=200)
+    @given(filler.filter(bool))
+    def test_any_capital_flagged(self, t):
+        """LEAD-VOICE (rule 166): all lowercase."""
+        self.assertEqual(copy_rules.lead_followup_problems(t), [])
+        self.assertIn("LEAD-VOICE: not all lowercase", copy_rules.lead_followup_problems(t[0].upper() + t[1:]))
+
+    @settings(max_examples=300)
+    @given(filler, filler, st.sampled_from(["sorry", "apologies", "that's on us", "the call should have gone better", "my bad",
+                                            "you were going to pay", "send the wire", "the contract", "attorney",
+                                            "$10k per month", "15k a month", "20k/mo", "guaranteed", "we run ads",
+                                            "this one guy we worked with", "[CHECK amount]"]))
+    def test_banned_lead_lines(self, pre, post, bad):
+        t = " ".join(x for x in (pre, bad, post) if x).lower()
+        self.assertTrue(copy_rules.lead_followup_problems(t), t)
+
+    @settings(max_examples=100)
+    @given(st.sampled_from(["alex", "sam", "jordan", "casey"]), filler)
+    def test_named_proof_allowed(self, n, post):
+        """Andy 4 Dec: 'one guy' is fine when the next words name him."""
+        t = (self.NAMED_PROOF.format(n=n) + " " + post).strip()
+        self.assertEqual(copy_rules.lead_followup_problems(t), [])
+
+
+class Reports(unittest.TestCase):
+    @settings(max_examples=200)
+    @given(st.integers(0, 23), st.integers(0, 59), st.sampled_from(["UTC", "utc", "GMT", "Z"]), filler)
+    def test_utc_flagged(self, h, m, z, pre):
+        """ET-ONLY (F-002)."""
+        t = ("%s at %02d:%02d%s" % (pre, h, m, ("" if z == "Z" else " ") + z)).strip()
+        self.assertTrue(any("UTC" in p for p in copy_rules.report_problems(t)), t)
+
+    @settings(max_examples=200)
+    @given(st.integers(1_767_225_600_000, 1_830_297_600_000))
+    def test_et_label_passes_report_rules(self, ms):
+        lab = times.et_label(ms)
+        self.assertTrue(lab.endswith(" ET"))
+        self.assertEqual(copy_rules.report_problems("Runs " + lab), [])
+
+    @settings(max_examples=100)
+    @given(st.integers(0, 9), st.integers(0, 9), st.integers(0, 9), st.integers(1, 12), st.integers(1, 28))
+    def test_score_codes_not_dates(self, a, b, c, mo, d):
+        self.assertTrue(copy_rules.report_problems("score %d/%d/%d" % (a, b, c)))
+        self.assertEqual(copy_rules.report_problems("on %d/%d/2026" % (mo, d)), [])
+
+    @settings(max_examples=100)
+    @given(st.integers(1, 10 ** 9))
+    def test_private_fathom_links(self, n):
+        t = "recording: https://fathom.video/calls/%d" % n
+        self.assertTrue(copy_rules.report_problems(t, outsider=True))
+        self.assertEqual(copy_rules.report_problems(t.replace("/calls/", "/share/")), [])
+
+
+# ---------- outreach exclusion ----------
+emails = st.from_regex(r"[a-z]{3,8}[0-9]{0,2}@(gmail|yahoo|icloud)\.com", fullmatch=True)
+phones = st.from_regex(r"[2-9][0-9]{9}", fullmatch=True)
+names = st.tuples(st.sampled_from(["alex", "sam", "jordan", "casey", "riley", "morgan"]),
+                  st.sampled_from(["smith", "garcia", "brown", "jones", "lee"])).map(" ".join)
+TODAY = dt.date(2026, 12, 5)
+
+
+def variant(kind, v, style):
+    if kind == "email":
+        return [v, v.upper(), "  " + v + " ", v.title()][style % 4]
+    if kind == "phone":
+        return [v, "+1" + v, "(%s) %s-%s" % (v[:3], v[3:6], v[6:]), "1-%s-%s-%s" % (v[:3], v[3:6], v[6:])][style % 4]
+    return [v, v.upper(), v.title(), "  " + v.replace(" ", "   ")][style % 4]
+
+
+contact = st.fixed_dictionaries({"email": emails, "phone": phones, "name": names, "tags": st.just([]), "dnd": st.just(False),
+                                 "stage": st.just("open"), "appointments": st.just([])})
+
+
+class Exclusion(unittest.TestCase):
+    @settings(max_examples=300)
+    @given(contact, st.sampled_from(sorted(outreach.SUPPRESS_TAGS | outreach.CUSTOMER_TAGS)), case, st.lists(st.sampled_from(["lead", "optin"])))
+    def test_any_suppression_or_customer_tag_excludes(self, c, tag, cs, other):
+        """F-041: every GHL suppression tag and customer tag, any case, among other tags."""
+        c["tags"] = other + [cs(tag)]
+        self.assertTrue(outreach.exclusion_reasons(c, outreach.buyer_index([]), TODAY))
+
+    @settings(max_examples=100)
+    @given(contact)
+    def test_dnd_and_won_exclude(self, c):
+        self.assertEqual(outreach.exclusion_reasons(c, outreach.buyer_index([]), TODAY), [])
+        self.assertTrue(outreach.exclusion_reasons(dict(c, dnd=True), outreach.buyer_index([]), TODAY))
+        self.assertTrue(outreach.exclusion_reasons(dict(c, stage="Won"), outreach.buyer_index([]), TODAY))
+
+    @settings(max_examples=300)
+    @given(contact, st.sampled_from(["email", "phone", "name"]), st.integers(0, 3), st.integers(0, 3))
+    def test_buyer_matched_by_any_one_key_any_format(self, c, key, s1, s2):
+        """Rule 167: buyers matched by email, phone and name, whatever the formatting on either side."""
+        buyer = {key: variant(key, c[key], s1)}
+        probe = dict(c, **{key: variant(key, c[key], s2)})
+        self.assertIn("buyer", outreach.exclusion_reasons(probe, outreach.buyer_index([buyer]), TODAY))
+
+    @settings(max_examples=200)
+    @given(contact, st.integers(-30, 30))
+    def test_booked_call_today_or_later_excludes(self, c, offset):
+        """Never message anyone with a booked call."""
+        c["appointments"] = [(TODAY + dt.timedelta(days=offset)).isoformat() + "T15:00:00Z"]
+        self.assertEqual("has a booked call" in outreach.exclusion_reasons(c, outreach.buyer_index([]), TODAY), offset >= 0)
+
+    @settings(max_examples=150)
+    @given(st.lists(contact, max_size=8), st.lists(contact, max_size=4))
+    def test_split_is_a_partition(self, cs, buyers):
+        send, held = outreach.split(cs, buyers, TODAY)
+        self.assertEqual(len(send) + len(held), len(cs))
+        idx = outreach.buyer_index(buyers)
+        for c in send:
+            self.assertEqual(outreach.exclusion_reasons(c, idx, TODAY), [])
+
+    @settings(max_examples=100)
+    @given(contact, st.sampled_from(["alex", "sam"]))
+    def test_first_name_alone_never_matches(self, c, first):
+        self.assertNotIn("buyer", outreach.exclusion_reasons(dict(c, name=first), outreach.buyer_index([{"name": first}]), TODAY))
+
+
+# ---------- ad math ----------
+money = st.floats(0, 1e6, allow_nan=False)
+
+
+class AdMath(unittest.TestCase):
+    @settings(max_examples=300)
+    @given(st.lists(st.tuples(money, st.integers(0, 50)), min_size=1, max_size=8))
+    def test_cpbc_is_all_bookings_over_all_spend(self, parts):
+        """CPBC-ALL (F-039): any split of the same spend and bookings gives the same account CPBC."""
+        s, b = sum(p[0] for p in parts), sum(p[1] for p in parts)
+        got = ads_math.account_cpbc(s, b)
+        if b == 0:
+            self.assertEqual(got, math.inf)
+        else:
+            self.assertAlmostEqual(got, s / b, places=6)
+            self.assertLessEqual(got, max(ads_math.account_cpbc(*p) for p in parts) + 1e-6)
+
+    @settings(max_examples=200)
+    @given(st.floats(0, 5000, allow_nan=False))
+    def test_bands(self, c):
+        """BANDS: scale under $300, hold to break-even $454, over beyond."""
+        want = "scale" if c < 300 else "hold" if c <= 454 else "over"
+        self.assertEqual(ads_math.band(c), want)
+
+    @settings(max_examples=200)
+    @given(money, st.integers(0, 5), st.sampled_from([700.0, 1500.0]))
+    def test_kill_line(self, spend, bk, line):
+        self.assertEqual(ads_math.kill(spend, bk, line), bk == 0 and spend >= line)
+
+    @settings(max_examples=200)
+    @given(st.lists(st.fixed_dictionaries({"name": st.text(min_size=1, max_size=4), "spend": st.floats(1, 1e4), "bookings": st.integers(0, 30),
+                                           "qualified_pct": st.floats(0, 1)}), min_size=2, max_size=8, unique_by=lambda s: s["name"]))
+    def test_rank_ignores_qualified_pct(self, sets):
+        """RANK: bookings first, then CPBC; qualified % never moves a set."""
+        r = ads_math.rank_sets(sets)
+        self.assertEqual([s["bookings"] for s in r], sorted((s["bookings"] for s in sets), reverse=True))
+        shuffled = [dict(s, qualified_pct=1 - s["qualified_pct"]) for s in sets]
+        self.assertEqual([s["name"] for s in ads_math.rank_sets(shuffled)], [s["name"] for s in r])
+
+    @settings(max_examples=200)
+    @given(st.lists(st.fixed_dictionaries({"effective_status": st.sampled_from(["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED"]),
+                                           "spend_7d": money}), max_size=12))
+    def test_set_cap_counts_active_only(self, sets):
+        """SETS: spend in the window never makes a paused set count."""
+        n = sum(1 for s in sets if s["effective_status"] == "ACTIVE")
+        self.assertEqual(len(ads_math.active_sets(sets)), n)
+        self.assertEqual(ads_math.over_set_cap(sets), n > 5)
+
+    @settings(max_examples=200)
+    @given(st.lists(st.tuples(money, money).map(sorted).map(lambda t: {"min": t[0], "max": t[1]}), min_size=1, max_size=6))
+    def test_plan_total_never_above_all_minimums(self, levers):
+        """PLAN-MIN (F-027)."""
+        self.assertAlmostEqual(ads_math.plan_total_at_minimum(levers), sum(l["min"] for l in levers))
+        self.assertLessEqual(ads_math.plan_total_at_minimum(levers), sum(l["max"] for l in levers) + 1e-6)
+
+    @settings(max_examples=300)
+    @given(st.lists(st.sampled_from(["showed", "closer_miss", "our_miss", "noshow", "no_show", "cancelled", "rescheduled", "", None, "pending"]),
+                    max_size=20))
+    def test_show_rate(self, outcomes):
+        """SHOW (SR-1): closer miss counts as showed; reschedules and unknowns never count as no-shows."""
+        r = ads_math.show_rate(outcomes)
+        s = sum(o in ("showed", "closer_miss", "our_miss") for o in outcomes)
+        n = sum(o in ("noshow", "no_show") for o in outcomes)
+        self.assertEqual(r, None if s + n == 0 else s / (s + n))
+        more = ads_math.show_rate(outcomes + ["rescheduled", None])
+        self.assertEqual(more, r)
+
+
+# ---------- times ----------
+class Windows(unittest.TestCase):
+    @settings(max_examples=200)
+    @given(st.dates(dt.date(2025, 1, 1), dt.date(2028, 1, 1)))
+    def test_review_window(self, launch):
+        """REVIEW-WINDOW: 7 full days, starting the day after launch."""
+        a, b = times.review_window(launch)
+        self.assertEqual((a - launch).days, 1)
+        self.assertEqual((b - a).days, 6)
+
+    @settings(max_examples=200)
+    @given(st.integers(0, 10 ** 12), st.integers(0, 10 * 86400 * 1000))
+    def test_followup_48h(self, end, gap):
+        self.assertEqual(times.followup_stale(end, end + gap), gap > 48 * 3600 * 1000)
+
+    @settings(max_examples=200)
+    @given(st.dates(dt.date(2025, 1, 1), dt.date(2028, 1, 1)), st.integers(-3, 60))
+    def test_rebook_7_days(self, prev, gap):
+        """REBOOK-7D (F-006): 7 days, not the old 30."""
+        assume(gap >= 0)
+        self.assertEqual(times.is_rebooking(prev, prev + dt.timedelta(days=gap)), gap <= 7)
+
+
+class MoreRules(unittest.TestCase):
+    @settings(max_examples=200)
+    @given(st.dictionaries(st.text(min_size=1, max_size=3), st.integers(0, 2000), min_size=1, max_size=6), st.data())
+    def test_reallocate_keeps_total(self, before, data):
+        """REALLOCATE: moving money between sets keeps the total; adding money does not."""
+        names = list(before)
+        a, b = data.draw(st.sampled_from(names)), data.draw(st.sampled_from(names))
+        amt = data.draw(st.integers(0, before[a]))
+        after = dict(before)
+        after[a] -= amt
+        after[b] += amt
+        self.assertTrue(ads_math.reallocate_ok(before, after))
+        self.assertFalse(ads_math.reallocate_ok(before, dict(before, **{a: before[a] + 1})))
+
+    @settings(max_examples=200)
+    @given(st.floats(0, 5000), st.floats(1, 20000), st.floats(1, 2000))
+    def test_test_budget(self, t, total, goal):
+        self.assertEqual(ads_math.test_budget_ok(t, total, goal), t <= 0.1 * total + 1e-9 and t < goal)
+
+    @settings(max_examples=200)
+    @given(st.integers(0, 200), st.integers(0, 200))
+    def test_callix_gap(self, tracker, callix):
+        """CALLIX-GAP: the tracker is the count; Callix missing more than a quarter is flagged."""
+        assume(callix <= tracker)
+        self.assertEqual(ads_math.callix_gap_flag(tracker, callix), tracker > 0 and callix < 0.75 * tracker)
+
+    @settings(max_examples=200)
+    @given(st.text(alphabet="abcdefghij0123456789_.", max_size=30), st.text(alphabet="abcdefghij0123456789_.", max_size=30))
+    def test_ad_driven(self, a, b):
+        self.assertTrue(ads_math.ad_driven(a + "AdId" + b))
+        assume("adid" not in (a + b).lower())
+        self.assertFalse(ads_math.ad_driven(a + b))
+
+    @settings(max_examples=200)
+    @given(filler, filler, case)
+    def test_email_discord_lowercase(self, pre, post, c):
+        t = " ".join(x for x in (pre, c("discord"), post) if x)
+        self.assertEqual(bool(copy_rules.email_problems(t)), c("discord") != "discord")
+
+    @settings(max_examples=200)
+    @given(filler, st.sampled_from(["VSO", "BSL", "HVPO", "HPCO", "HBCO"]), filler)
+    def test_term_fixes_idempotent(self, pre, bad, post):
+        t = " ".join(x for x in (pre, bad, post) if x)
+        fixed = copy_rules.fix_terms(t)
+        self.assertNotIn(bad, fixed.split())
+        self.assertEqual(copy_rules.fix_terms(fixed), fixed)
+
+
+if __name__ == "__main__":
+    unittest.main()

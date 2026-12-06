@@ -1,0 +1,15 @@
+{
+ "id": "4sFV0isV8GHMypzI",
+ "name": "BG — Daily Closers.io call review",
+ "versionId": "46946262-7f3c-400a-8421-a6e9be795240",
+ "copied": "2026-12-05",
+ "note": "Code nodes copied from live n8n by script, then redacted for this public repo: full-line comments removed, emails, phone numbers and ids replaced with placeholders. sha256_live is the hash of the live source at versionId.",
+ "codeNodes": {
+  "Report window": "const TEST_DATE = '';\nconst FORCE_MONDAY = false;\nconst zone = 'America/New_York';\nconst manual = $execution.mode === 'manual';\nconst now = DateTime.now().setZone(zone);\nlet end = now.startOf('day');\nlet start = end.minus({ days: 1 });\nif (end.weekday === 1) start = end.minus({ days: 2 });\nif (manual && TEST_DATE) { start = DateTime.fromISO(TEST_DATE, { zone }).startOf('day'); end = start.plus({ days: 1 }); }\nconst days = Math.round(end.diff(start, 'days').days);\nconst label = days > 1 ? `${start.toFormat('ccc d LLL')} and ${end.minus({days:1}).toFormat('ccc d LLL')}` : start.toFormat('cccc d LLL');\nreturn [{ json: {\n  since: start.toMillis(), until: end.toMillis(),\n  fromDate: start.toISODate(), toDate: end.minus({ days: 1 }).toISODate(),\n  label, isMonday: now.weekday === 1 || (manual && FORCE_MONDAY),\n  weekStart: end.minus({ days: 7 }).toISODate(),\n  runId: `${$execution.id}`, manual\n} }];\n",
+  "Pick held sales calls": "const w = $('Report window').first().json;\nconst seen = new Set();\nconst out = [];\nconst skipTitle = /onboard|kick-?off|check-?in|kpi|content call|client success|coaching/i;\nfor (const page of $input.all()) {\n  for (const c of (page.json.data || [])) {\n    if (c.source !== 'call') continue;\n    if (seen.has(c._id)) continue; seen.add(c._id);\n    if ((c.durationSeconds || 0) < 600) continue;\n    if (['non_sales_call', 'showed_not_recorded'].includes(c.outcome)) continue;\n    if (skipTitle.test(c.title || '')) continue;\n    const m = (c.title || '').match(/'s\\s+(.*?)\\s+With\\s+(.+?)\\s+@/i);\n    const prospect = ((c.title || '').replace(/^[^A-Za-z0-9]+/, '').split(\"'s \")[0] || 'Unknown').trim();\n    out.push({ json: { callId: c._id, title: c.title, prospect, repFromTitle: m ? m[2].trim() : '', outcome: c.outcome, durationMin: Math.round((c.durationSeconds || 0) / 60), occurredAt: c.occurredAt } });\n  }\n}\nif (!out.length) return [{ json: { noCalls: true, label: w.label } }];\nout.sort((a, b) => a.json.occurredAt - b.json.occurredAt);\nreturn out;\n"
+ },
+ "sha256_live": {
+  "Report window": "3d27b3e2dc350e9b51d5117b1dfd7ac80c111b6d57945782b0b25c1315b7d772",
+  "Pick held sales calls": "8f63071fdda3ab7e3212fc2854d57d05b46455092b4ddb2bcfcbc7febdac369f"
+ }
+}
