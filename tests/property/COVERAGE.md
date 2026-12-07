@@ -38,6 +38,7 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Plan total = every lever at its minimum (F-027); reallocate within today's total | ads_math.plan_total_at_minimum, reallocate_ok | AdMath, MoreRules |
 | Test budget about 10% and under the daily goal; ceiling binds all scenarios | ads_math.test_budget_ok, within_ceiling | MoreRules |
 | Callix per-ad gap over 25% flagged; lead is ad-driven only if fbclid has "adid" | ads_math.callix_gap_flag, ad_driven | MoreRules |
+| Raise cap: +30% per set per day, earlier raises that day count (Andy 6 Dec, supersedes +20%) | ads_math.raise_ok | RaiseCap |
 | Total cash >= cash collected | ads_math.cash_ok | (one-line rule) |
 | Show rate: closer miss = showed, reschedule = cancelled, unknown never no-show | ads_math.show_rate | AdMath.test_show_rate |
 | Outreach exclusion: suppression tags, dnd, customer tags, Won, buyers by email/phone/name, booked call (F-041, rule 167) | outreach.exclusion_reasons | Exclusion |
@@ -52,7 +53,6 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 
 | Rule | Why not yet |
 |---|---|
-| Ad raise cap per day | Two values in the logs (+20% and 30%); needs Andy to say which is current |
 | Meta Schedule counted from insights conversions + actions | Lives in an n8n read workflow not named in the logs |
 | Tracker new vs returning leads (optin-stl-et tag + dateAdded) | Tracker-writer n8n flow not located yet |
 | Booking-signal and CAPI fixes (RESCHED-NEVERSENT-1104, KEEPSLOT-CAL-1104, rebooking check) | n8n 33DnQSQi4h1b4oNG is too large for the n8n read tool to return in one call; copy it in a follow-up |

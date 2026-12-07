@@ -8,6 +8,7 @@
   RANK (lesson 11 Nov): rank by booked calls and CPBC, never by qualified % alone.
   SETS (lesson 20 Nov): the 5-set cap counts effective_status ACTIVE only, never "spent in the window".
   PLAN-MIN (F-027): a combined plan total uses every lever at its minimum at the same time.
+  RAISE-CAP-30 (Andy 6 Dec): +30% per set per day at most, today's earlier raises included.
   CASH (lesson): total cash is gross from all processors and can never be below cash collected.
   SHOW (Andy 25 Nov, rule SR-1): closer miss = showed; reschedule / cancel = cancelled; unknown is never a no-show.
 """
@@ -93,6 +94,16 @@ def callix_gap_flag(tracker_bookings, callix_bookings):
 # AD-DRIVEN (lesson): a lead is ad-driven only when its decoded fbclid carries "adid".
 def ad_driven(decoded_fbclid):
     return "adid" in str(decoded_fbclid or "").lower()
+
+
+# RAISE-CAP-30 (Andy 6 Dec 2026 "30% is ad raise cap save everywhere"; supersedes +20%): a set's budget may rise at
+# most 30% in one day, measured from its budget at the start of that day, so earlier raises today count toward it.
+RAISE_CAP = 0.30
+
+
+def raise_ok(start_of_day_budget, new_budget):
+    """The cap only; the booking conditions for a raise are checked separately (rulebook R4)."""
+    return new_budget <= start_of_day_budget * (1 + RAISE_CAP) + 1e-9
 
 
 if __name__ == "__main__":
