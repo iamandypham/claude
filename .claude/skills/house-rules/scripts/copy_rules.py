@@ -9,6 +9,9 @@
   NO-CHECK (F-020): no [CHECK] placeholders in anything sent.
   REPORT (F-002, 4 Dec jargon): times to Andy in ET never UTC/Z; no score codes like 0/5/3;
       Fathom links for anyone else are /share/, never /calls/.
+  G45 CLIENT-PROOF (rulebook G45, eval F-046, Andy 7 Dec "what results did he get?"): a sentence that names
+      "our client/student/member X" must also say the result (a result verb with a number, or doubled/tripled).
+      A price the client charges is not a result.
 """
 import re
 
@@ -32,6 +35,28 @@ GURUS = re.compile(r"\bgurus?\b", re.I)
 CHECK = re.compile(r"\[\s*check\b[^\]]*\]", re.I)
 
 
+CLIENT_MENTION = re.compile(r"\bour\s+(?:client|student|member)s?\b", re.I)
+RESULT = re.compile(r"\b(?:made|makes|making|hit|hits|went\s+from|grew|scaled|added|did|doing|collected|generated"
+                    r"|earned|crossed|reached|now\s+at)\b[^.!?\n]*\d|\b(?:doubled|tripled|10x(?:ed)?)\b", re.I)
+
+
+def client_proof_problems(text):
+    """G45: each sentence that names one of our clients carries the result they got."""
+    out = []
+    for sent in re.split(r"(?<=[.!?])\s+|\n+", text):
+        if CLIENT_MENTION.search(sent) and not RESULT.search(sent):
+            out.append("G45 CLIENT-PROOF: " + sent.strip()[:80])
+    return out
+
+
+def script_problems(text):
+    """Video/VSL/course scripts: offer facts, client proof, no [CHECK]."""
+    p = ["OFFER-FACT: " + h for h in _hits(OFFER_FACT, text, negatable=True)]
+    p += client_proof_problems(text)
+    p += ["NO-CHECK: " + h for h in _hits(CHECK, text)]
+    return p
+
+
 def ad_problems(text, field="text"):
     """field: 'text' (primary text, headline, description) or 'image' (on-image lines)."""
     p = ["OFFER-FACT: " + h for h in _hits(OFFER_FACT, text, negatable=True)]
@@ -40,6 +65,7 @@ def ad_problems(text, field="text"):
     p += ["NO-3M: " + h for h in _hits(THREE_M, text)]
     p += ["NO-GURUS: " + h for h in _hits(GURUS, text)]
     p += ["NO-CHECK: " + h for h in _hits(CHECK, text)]
+    p += client_proof_problems(text)
     return p
 
 
@@ -90,6 +116,7 @@ def email_problems(text):
     p = ["EMAIL-DISCORD: " + h for h in _hits(DISCORD_CAP, text)]
     p += ["NO-CHECK: " + h for h in _hits(CHECK, text)]
     p += ["NO-GURUS: " + h for h in _hits(GURUS, text)]
+    p += client_proof_problems(text)
     return p
 
 

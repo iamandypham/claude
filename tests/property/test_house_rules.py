@@ -57,6 +57,31 @@ class OfferFacts(unittest.TestCase):
         self.assertFalse(any(p.startswith("GUARANTEE") for p in copy_rules.ad_problems(t, "image")))
 
 
+class ClientProof(unittest.TestCase):
+    NAMES = ["K2", "Jose", "Ace", "Mason", "Jae"]
+
+    @settings(max_examples=200)
+    @given(st.sampled_from(NAMES), st.integers(1, 999), st.sampled_from(["script", "email", "text"]), case)
+    def test_named_client_without_result_flagged(self, n, price, kind, c):
+        """G45 / F-046 (7 Dec): 'Our client K2 charges $150 a month' names a client with no result."""
+        t = c("our client") + " %s charges $%d for his community." % (n, price)
+        fn = {"script": copy_rules.script_problems, "email": copy_rules.email_problems,
+              "text": lambda x: copy_rules.ad_problems(x, "text")}[kind]
+        self.assertTrue(any(p.startswith("G45") for p in fn(t)), t)
+
+    @settings(max_examples=200)
+    @given(st.sampled_from(NAMES), st.integers(1, 99),
+           st.sampled_from(["went from $0 to ${k}k", "made ${k}k in his first launch", "hit {k} paid members", "doubled his members"]))
+    def test_named_client_with_result_passes(self, n, k, res):
+        t = "Our client %s %s." % (n, res.format(k=k))
+        self.assertEqual([p for p in copy_rules.script_problems(t) if p.startswith("G45")], [], t)
+
+    @settings(max_examples=100)
+    @given(filler)
+    def test_no_client_named_no_flag(self, t):
+        self.assertEqual(copy_rules.client_proof_problems(t), [])
+
+
 class LeadVoice(unittest.TestCase):
     NAMED_PROOF = "you actually remind me of this one guy we worked with. his name is {n}. he's doing over $40k now."
 

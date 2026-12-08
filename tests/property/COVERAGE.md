@@ -45,6 +45,7 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Offer facts: never "you film", "we script", "write/run your ads" (F-040) | copy_rules.ad_problems | OfferFacts |
 | Guarantee on images only; no 3M Trading; no "gurus"; no [CHECK] (F-020) | copy_rules.ad_problems | OfferFacts |
 | Lead follow-up voice: lowercase, no apology, no payment talk, no "per month", no unnamed "one guy" (rule 166) | copy_rules.lead_followup_problems | LeadVoice |
+| Named client always with result + proof (G45, F-046) | copy_rules.client_proof_problems (ads, email, script) | ClientProof |
 | "discord" lowercase in email; VSO/BSL→VSL, HVPO→HVCO | copy_rules.email_problems, fix_terms | MoreRules |
 | No score codes (0/5/3) to Andy; Fathom /share/ links for outsiders | copy_rules.report_problems | Reports |
 | Video house rules (hook, captions, loudness) | claude-editor check_brief / check_render (PR 27) | tests/test_editor.py |
