@@ -93,6 +93,29 @@ def email_problems(text):
     return p
 
 
+
+# SCRIPT (dreaming 185, Andy 9 Dec; lessons 8 Dec TikScale V5, eval F-049): spoken copy Andy reads on camera.
+# One idea per sentence (flag over 25 words); no ranking a client ("best example", "did it best") on camera:
+# a client line opens "Here's an example".
+SCRIPT_MAX_WORDS = 25
+RANKING = re.compile(r"\b(?:the\s+)?best\s+example\b|\bdid\s+(?:it|that(?:\s+part)?|this(?:\s+part)?)\s+best\b"
+                     r"|\bthe\s+client\s+who\s+did\b|\bbest\s+client\b", re.I)
+_SENT = re.compile(r"[^.!?\n]+[.!?]?")
+
+
+def script_problems(text):
+    p = []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith(("#", "[", ">", "(")):  # headings, screen cues, notes
+            continue
+        for sent in _SENT.findall(s):
+            n = len(sent.split())
+            if n > SCRIPT_MAX_WORDS:
+                p.append(f"SCRIPT-LONG ({n} words): " + sent.strip()[:80])
+    p += ["SCRIPT-RANKING: " + h for h in _hits(RANKING, text)]
+    return p
+
 # TRANSCRIPT-FIX (andy-term-corrections, 10 Nov): dictation mishearings of our terms.
 TERMS = [(re.compile(r"\b(?:VSO|BSL)\b"), "VSL"), (re.compile(r"\b(?:HVPO|HPCO|HBCO)\b"), "HVCO")]
 

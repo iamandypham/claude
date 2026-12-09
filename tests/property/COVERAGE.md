@@ -27,6 +27,13 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Rule (source) | Code | Test (test_house_rules / test_weekday_hook) |
 |---|---|---|
 | Weekday next to a date matches the calendar (F-001, F-011) | hooks/weekday_check.py | WeekdayHook |
+| Spoken scripts: sentence max 25 words, no client ranking on camera (185, F-049) | copy_rules.script_problems, check_copy.py script | ScriptCopy |
+| Thread can't schedule its own later check (P2, 184, F-048) | hooks/project_rules.py | test_project_rules (hooks dir) |
+| Scheduled task = fresh session + backup-guard STEP 0 (P3) | hooks/project_rules.py | test_project_rules |
+| Resolve only after archive report with Lessons:/Board: lines (P5) | hooks/project_rules.py | test_project_rules |
+| Slite change has a KB Change Log row before resolve (K1) | hooks/project_rules.py | test_project_rules |
+| No text/email to a lead without Andy/Louis in the session (A1) | hooks/project_rules.py | test_project_rules |
+| git commit only after tools/check.sh passes (C1, CLAUDE.md) | hooks/project_rules.py | test_project_rules |
 | Times to Andy in ET, never UTC/Z (F-002) | times.et_label, copy_rules.report_problems | Reports |
 | Rebooking window 7 days, not 30 (F-006) | times.is_rebooking | Windows.test_rebook_7_days |
 | 7-day read starts the day after launch | times.review_window | Windows |
