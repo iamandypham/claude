@@ -40,6 +40,11 @@ def problems():
     for f in files:
         if f.endswith(".pyc") or "__pycache__" in f:
             out.append(f"compiled file committed: {f}")
+    for f in files:  # merge left conflict markers in (10 Dec, PR 33 CLAUDE.md)
+        p = os.path.join(ROOT, f)
+        if f.endswith((".md", ".py", ".json", ".sh")) and os.path.isfile(p):
+            if re.search(r"^(<<<<<<< |>>>>>>> )", open(p, encoding="utf-8", errors="replace").read(), re.M):
+                out.append(f"conflict markers left in {f}")
     text_bytes = 0
     for f in files:
         if f.endswith(".md") and (f.startswith(".claude/") or f in ("CLAUDE.md", "AGENTS.md")):
