@@ -116,6 +116,24 @@ def script_problems(text):
     p += ["SCRIPT-RANKING: " + h for h in _hits(RANKING, text)]
     return p
 
+# MESSAGE (dreaming 192, Andy 10 Dec "apply all"; lessons 9 Dec candidate replies + sales-team post, eval F-052):
+# notes to the team or to candidates state findings plainly; no assignments, prep asks or hype framing.
+TEACHER = re.compile(r"\bhomework\b|\bthe\s+catch\b|\bcome\s+ready\s+to\b|\bbefore\s+your\s+next\s+call\b"
+                     r"|\bstart\s+to\s+finish\b", re.I)
+
+
+def message_problems(text):
+    return ["MSG-VOICE: " + h for h in _hits(TEACHER, text)]
+
+# CLIENT-SCRIPT (dreaming 191, rule G20a; lessons 9 Dec Daniel Ho ads, eval F-051): every client ad script
+# starts from a category winner ad and names it on its first line.
+SOURCE_LINE = re.compile(r"^\s*source\s+ad\s*:\s*\S", re.I)
+
+
+def client_script_problems(text):
+    first = next((l for l in text.splitlines() if l.strip()), "")
+    return [] if SOURCE_LINE.match(first) else ["CLIENT-SOURCE: line 1 must be 'Source ad: <winner ad>'"]
+
 # TRANSCRIPT-FIX (andy-term-corrections, 10 Nov): dictation mishearings of our terms.
 TERMS = [(re.compile(r"\b(?:VSO|BSL)\b"), "VSL"), (re.compile(r"\b(?:HVPO|HPCO|HBCO)\b"), "HVCO")]
 

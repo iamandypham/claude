@@ -28,6 +28,8 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 |---|---|---|
 | Weekday next to a date matches the calendar (F-001, F-011) | hooks/weekday_check.py | WeekdayHook |
 | Spoken scripts: sentence max 25 words, no client ranking on camera (185, F-049) | copy_rules.script_problems, check_copy.py script | ScriptCopy |
+| Team/candidate notes: no "homework", "the catch", "come ready to", "before your next call", "start to finish" (192, F-052) | copy_rules.message_problems, check_copy.py message | MessageVoice |
+| Client ad scripts name the winner source ad on line 1 (191, G20a, F-051) | copy_rules.client_script_problems, check_copy.py client-script | ClientScriptSource |
 | Thread can't schedule its own later check (P2, 184, F-048) | hooks/project_rules.py | test_project_rules (hooks dir) |
 | Scheduled task = fresh session + backup-guard STEP 0 (P3) | hooks/project_rules.py | test_project_rules |
 | Resolve only after archive report with Lessons:/Board: lines (P5) | hooks/project_rules.py | test_project_rules |

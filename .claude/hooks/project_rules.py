@@ -18,6 +18,9 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       where Andy or Louis wrote (a principal message). Routine runs and thread-to-thread asks
       never message people on their own.
   C1  git commit: sh tools/check.sh must pass first (CLAUDE.md).
+  K2  post_message / edit_message saying something is missing, not created, never ran or at zero
+      must name the check it rests on ("checked ...", a read-back, an execution id) or say
+      "unchecked" (dreaming 190, Andy 10 Dec; Checked-claims rule; eval F-050).
 
 Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
 always explains itself. Tests: .claude/hooks/test_project_rules.py.
@@ -39,6 +42,11 @@ LOG_ROW = re.compile(r"^\s*20\d\d-\d\d-\d\d\s*·")
 SEND_TOOLS = re.compile(
     r"^mcp__(Project_Blue__(send_message|send_group_message|start_facetime_call)"
     r"|Gmail__(send_message|reply|forward))$")
+NEG_CLAIM = re.compile(
+    r"\b(not (yet )?(created|recorded|scored|connected|live|sent|running)|never (recorded|scored|ran|sent|created|fired)"
+    r"|(0|zero|no) bookings?\b|(doesn'?t|does not|isn'?t|is not|wasn'?t|was not) (send|sending|sent|live|connected|running|created))",
+    re.I)
+CHECK_NAMED = re.compile(r"checked|read-?back|verified|exec(ution)?\s*(id\s*)?#?\d|\bper (the )?(live|api)", re.I)
 GHL_SEND = re.compile(r"conversations?.*(send|message)|send.*(sms|email|message)", re.I)
 
 
@@ -107,6 +115,14 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd="."):
             return None
         return ("A1: no message from Andy or Louis in this session, so nothing goes out to a lead or "
                 "client from here. Draft it and ask for the go in the project chat.")
+    if tool in ("mcp__hearthbot__post_message", "mcp__hearthbot__edit_message"):
+        msg = inp.get("text") or ""
+        m = NEG_CLAIM.search(msg)
+        if m and not CHECK_NAMED.search(msg):
+            return (f"K2: the message says \"{m.group(0)}\" without naming the check behind it. Read the end "
+                    "state first (live list, recent records, journey/landing URL, portal) and name it "
+                    "(\"checked ...\", read-back, execution id), or write \"unchecked\" in that sentence.")
+        return None
     if tool == "Bash" and re.search(r"(^|[;&|]\s*|\s)git\s+(-C\s+\S+\s+)?commit\b", inp.get("command") or ""):
         m = re.search(r"git\s+-C\s+(\S+)", inp["command"])
         repo = m.group(1) if m else cwd

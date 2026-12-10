@@ -330,6 +330,30 @@ class MoreRules(unittest.TestCase):
         self.assertEqual(copy_rules.fix_terms(fixed), fixed)
 
 
+class MessageVoice(unittest.TestCase):
+    """192 / F-052: team and candidate notes carry no assignments or hype framing."""
+
+    @given(st.sampled_from(["Homework: watch these.", "The catch is simple.", "come ready to prove it",
+                            "Watch these before your next call.", "watch start to finish"]), case)
+    def test_teacher_voice_flagged(self, line, c):
+        self.assertTrue(copy_rules.message_problems(c(line)))
+
+    def test_plain_note_passes(self):
+        self.assertEqual(copy_rules.message_problems("Thanks for the note on your numbers. Speak to you tomorrow!"), [])
+
+
+class ClientScriptSource(unittest.TestCase):
+    """191 / G20a / F-051: a client ad script names its winner source ad on line 1."""
+
+    @given(st.text(alphabet="abc xyz", min_size=1, max_size=30), case)
+    def test_source_line_passes(self, name, c):
+        assume(name.strip())
+        self.assertEqual(copy_rules.client_script_problems("\n" + c("Source ad: ") + name + "\nHook..."), [])
+
+    def test_missing_source_flagged(self):
+        self.assertTrue(copy_rules.client_script_problems("Hook: are you a trader?\nSource ad: x"))
+
+
 if __name__ == "__main__":
     unittest.main()
 

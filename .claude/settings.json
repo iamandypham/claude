@@ -12,7 +12,7 @@
         ]
       },
       {
-        "matcher": "Bash|mcp__claude-code-remote__(send_later|create_trigger)|mcp__hearthbot__set_thread_resolved|mcp__Project_Blue__.*|mcp__Gmail__.*|mcp__GoHighLevel__execute_operation",
+        "matcher": "Bash|mcp__claude-code-remote__(send_later|create_trigger)|mcp__hearthbot__(set_thread_resolved|post_message|edit_message)|mcp__Project_Blue__.*|mcp__Gmail__.*|mcp__GoHighLevel__execute_operation",
         "hooks": [
           {
             "type": "command",

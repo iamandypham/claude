@@ -8,5 +8,5 @@
 <<<<<<< HEAD
 - Video breakdowns (REA tools: rea-video, videomd, capsule-cinema, rea-agents, rea-toon): `sh .claude/skills/rea-tools/scripts/setup_rea.sh install` first; the Mac mini has them under `~/agent/tools/rea`. Remake generation is billed: `--dry-run` only without Andy's go.
 =======
-- Rules hooks: `.claude/hooks/project_rules.py` (P2 send_later, P3 create_trigger, P5 archive report, K1 KB log row, A1 outbound sends, C1 commit). Hooks only load from user settings here: the environment setup script links `~/.claude/settings.json` to this repo's `.claude/settings.json` (project-level hooks don't fire in cloud threads, checked 9 Dec).
+- Rules hooks: `.claude/hooks/project_rules.py` (P2 send_later, P3 create_trigger, P5 archive report, K1 KB log row, A1 outbound sends, C1 commit, K2 negative claims need a named check). Hooks only load from user settings here: the environment setup script links `~/.claude/settings.json` to this repo's `.claude/settings.json` (project-level hooks don't fire in cloud threads, checked 9 Dec).
 >>>>>>> origin/claude/project-thread-fgnh1m

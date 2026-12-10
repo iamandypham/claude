@@ -51,6 +51,14 @@ class P(unittest.TestCase):
         self.assertIsNone(self.blocked(ghl, {"operation": "contacts.get-contact"}))
         self.assertIsNone(self.blocked("mcp__Gmail__create_draft", {}))
 
+    def test_k2_negative_claim(self):
+        t = "mcp__hearthbot__post_message"
+        self.assertIn("K2", self.blocked(t, {"text": "PLAN-T1 has 0 bookings, turn it off."}))
+        self.assertIn("K2", self.blocked(t, {"text": "The bot app is not created yet."}))
+        self.assertIsNone(self.blocked(t, {"text": "PLAN-T1 has 0 bookings (checked Callix journeys for unknown-ad bookings)."}))
+        self.assertIsNone(self.blocked(t, {"text": "The bot is not created yet (unchecked)."}))
+        self.assertIsNone(self.blocked(t, {"text": "SCALE cut to $576, read-back done."}))
+
     def test_c1_commit(self):
         d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "tools"))
         open(os.path.join(d, "tools", "check.sh"), "w").write("echo x")
