@@ -330,5 +330,50 @@ class MoreRules(unittest.TestCase):
         self.assertEqual(copy_rules.fix_terms(fixed), fixed)
 
 
+class MessageVoice(unittest.TestCase):
+    """192 / F-052: team and candidate notes carry no assignments or hype framing."""
+
+    @given(st.sampled_from(["Homework: watch these.", "The catch is simple.", "come ready to prove it",
+                            "Watch these before your next call.", "watch start to finish"]), case)
+    def test_teacher_voice_flagged(self, line, c):
+        self.assertTrue(copy_rules.message_problems(c(line)))
+
+    def test_plain_note_passes(self):
+        self.assertEqual(copy_rules.message_problems("Thanks for the note on your numbers. Speak to you tomorrow!"), [])
+
+
+class ClientScriptSource(unittest.TestCase):
+    """191 / G20a / F-051: a client ad script names its winner source ad on line 1."""
+
+    @given(st.text(alphabet="abc xyz", min_size=1, max_size=30), case)
+    def test_source_line_passes(self, name, c):
+        assume(name.strip())
+        self.assertEqual(copy_rules.client_script_problems("\n" + c("Source ad: ") + name + "\nHook..."), [])
+
+    def test_missing_source_flagged(self):
+        self.assertTrue(copy_rules.client_script_problems("Hook: are you a trader?\nSource ad: x"))
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScriptCopy(unittest.TestCase):
+    """SCRIPT (dreaming 185, 9 Dec; F-049): spoken scripts, one idea per sentence, no client ranking on camera."""
+
+    @given(st.integers(min_value=26, max_value=60))
+    def test_long_sentence_flagged(self, n):
+        self.assertTrue(any(p.startswith("SCRIPT-LONG") for p in copy_rules.script_problems(" ".join(["word"] * n) + ".")))
+
+    @given(st.lists(st.integers(min_value=1, max_value=25), min_size=1, max_size=6))
+    def test_short_sentences_pass(self, ns):
+        text = " ".join(" ".join(["word"] * n) + "." for n in ns)
+        self.assertEqual(copy_rules.script_problems(text), [])
+
+    @given(st.sampled_from(["Keyflow is the best example here.", "the client who did that part best",
+                            "He did it best.", "our best client"]), case)
+    def test_ranking_flagged(self, line, c):
+        self.assertTrue(any(p.startswith("SCRIPT-RANKING") for p in copy_rules.script_problems(c(line))))
+
+    def test_here_is_an_example_passes(self):
+        self.assertEqual(copy_rules.script_problems("Here's an example. FiFi grew her community fast.\n[screen: FiFi proof]"), [])
