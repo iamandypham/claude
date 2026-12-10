@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""PreToolUse hook: project rules that code can enforce, so a thread can't skip them.
+
+Andy, 9 Dec 2026 (dreaming 184): "can you set up every rule like 184 so it has to be followed?
+and cannot be skipped?" Each rule below blocks the tool call (exit 2 + reason on stderr) and says
+what to do instead. Rule ids match the project instructions / Slite rulebook PffmHXaX1wLJeE.
+
+  P2  send_later from a thread: later checks go to the coordinator (project rule 2). A person's
+      own ask ("remind me at 3") still works: initiation human_request / human_schedule.
+  P3  create_trigger: fresh session per fire + backup-guard STEP 0 (claim_routine_run) in the
+      prompt (spend rules 30 Nov; Slite tEdcH7OLnHU_29). Never bound to a session.
+  P5  set_thread_resolved(true): the archive report went to the coordinator first, with
+      "Lessons:" and "Board:" lines (project rule 5, archiving rule). Scheduled routine runs skip
+      the report but not K1.
+  K1  set_thread_resolved(true): every Slite write this session has a KB Change Log row
+      (append-blocks paragraph "YYYY-MM-DD · ...").
+  A1  Texts and emails out (Project Blue / Gmail / GHL conversations send): only in a session
+      where Andy or Louis wrote (a principal message). Routine runs and thread-to-thread asks
+      never message people on their own.
+  C1  git commit: sh tools/check.sh must pass first (CLAUDE.md).
+
+Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
+always explains itself. Tests: .claude/hooks/test_project_rules.py.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROUTINE_MARK = "one scheduled run of the routine"
+PRINCIPAL_MARK = 'from="human" ' + 'trust="principal"'
+SLITE_WRITES = {
+    "mcp__Slite__append-blocks", "mcp__Slite__update-note", "mcp__Slite__edit-document",
+    "mcp__Slite__modify-block", "mcp__Slite__modify-range", "mcp__Slite__remove-blocks",
+    "mcp__Slite__create-note", "mcp__Slite__update-table",
+}
+LOG_ROW = re.compile(r"^\s*20\d\d-\d\d-\d\d\s*·")
+SEND_TOOLS = re.compile(
+    r"^mcp__(Project_Blue__(send_message|send_group_message|start_facetime_call)"
+    r"|Gmail__(send_message|reply|forward))$")
+GHL_SEND = re.compile(r"conversations?.*(send|message)|send.*(sms|email|message)", re.I)
+
+
+def transcript(path):
+    """(tool_uses, raw_text) for this session so far."""
+    uses, raw = [], []
+    if not path or not os.path.exists(path):
+        return uses, ""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            raw.append(line)
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            stack = [obj]
+            while stack:
+                x = stack.pop()
+                if isinstance(x, dict):
+                    if x.get("type") == "tool_use" and "name" in x:
+                        uses.append((x["name"], x.get("input") or {}))
+                    stack.extend(x.values())
+                elif isinstance(x, list):
+                    stack.extend(x)
+    text = "".join(raw).replace('\\"', '"')
+    return uses, text
+
+
+def check(tool, inp, uses, text, run=subprocess.run, cwd="."):
+    """Return a block reason, or None to allow."""
+    routine = ROUTINE_MARK in text
+    if tool == "mcp__claude-code-remote__send_later":
+        if inp.get("initiation") in ("human_request", "human_schedule"):
+            return None
+        return ("P2: a thread doesn't schedule its own later check. Hand it to the coordinator with "
+                "message_coordinator (what, when, how), then resolve. Use send_later only when a "
+                "person asked for that reminder (initiation human_request).")
+    if tool == "mcp__claude-code-remote__create_trigger":
+        if not inp.get("create_new_session_on_fire"):
+            return ("P3: scheduled tasks start a fresh session each fire (create_new_session_on_fire "
+                    "true); never bind one to a session.")
+        if "claim_routine_run" not in (inp.get("prompt") or ""):
+            return ("P3: the prompt needs the backup-guard STEP 0 (Slite tEdcH7OLnHU_29): first call "
+                    "claim_routine_run action claim with a routine_key and run_key.")
+        return None
+    if tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True:
+        wrote = [i for n, i in uses if n in SLITE_WRITES]
+        logged = any(n == "mcp__Slite__append-blocks" and LOG_ROW.match(i.get("sliteml") or "")
+                     for n, i in uses)
+        if any(not LOG_ROW.match(i.get("sliteml") or "") for i in wrote) and not logged:
+            return ("K1: this session changed Slite but wrote no KB Change Log row. append-blocks on "
+                    "this month's KB Change Log: one paragraph 'YYYY-MM-DD · what changed (ids) · why "
+                    "· source/approval'. Then resolve.")
+        if routine:
+            return None
+        reports = [json.dumps(i) for n, i in uses if n == "mcp__hearthbot__message_coordinator"]
+        if not any("Lessons:" in r and "Board:" in r for r in reports):
+            return ("P5: before resolving, send the coordinator the archive report (message_coordinator): "
+                    "what was asked; what changed (ids, rollback); what was tested + evidence or 'not yet "
+                    "tested'; what's open/handed over; where it's recorded; plus 'Lessons: <n>|none' and "
+                    "'Board: closed/updated|none'.")
+        return None
+    if SEND_TOOLS.match(tool) or (tool == "mcp__GoHighLevel__execute_operation"
+                                  and GHL_SEND.search(json.dumps(inp))):
+        if PRINCIPAL_MARK in text:
+            return None
+        return ("A1: no message from Andy or Louis in this session, so nothing goes out to a lead or "
+                "client from here. Draft it and ask for the go in the project chat.")
+    if tool == "Bash" and re.search(r"(^|[;&|]\s*|\s)git\s+(-C\s+\S+\s+)?commit\b", inp.get("command") or ""):
+        m = re.search(r"git\s+-C\s+(\S+)", inp["command"])
+        repo = m.group(1) if m else cwd
+        script = os.path.join(repo, "tools", "check.sh")
+        if not os.path.exists(script):
+            return None
+        r = run(["sh", script], cwd=repo, capture_output=True, text=True, timeout=280)
+        if r.returncode != 0:
+            tail = (r.stdout + r.stderr).strip().splitlines()[-15:]
+            return "C1: sh tools/check.sh failed; fix it before committing.\n" + "\n".join(tail)
+    return None
+
+
+def main():
+    try:
+        data = json.load(sys.stdin)
+        uses, text = transcript(data.get("transcript_path"))
+        reason = check(data.get("tool_name", ""), data.get("tool_input") or {}, uses, text,
+                       cwd=data.get("cwd") or ".")
+    except Exception:  # fail open on our own bugs
+        return 0
+    if reason:
+        print(reason, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -332,3 +332,24 @@ class MoreRules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScriptCopy(unittest.TestCase):
+    """SCRIPT (dreaming 185, 9 Dec; F-049): spoken scripts, one idea per sentence, no client ranking on camera."""
+
+    @given(st.integers(min_value=26, max_value=60))
+    def test_long_sentence_flagged(self, n):
+        self.assertTrue(any(p.startswith("SCRIPT-LONG") for p in copy_rules.script_problems(" ".join(["word"] * n) + ".")))
+
+    @given(st.lists(st.integers(min_value=1, max_value=25), min_size=1, max_size=6))
+    def test_short_sentences_pass(self, ns):
+        text = " ".join(" ".join(["word"] * n) + "." for n in ns)
+        self.assertEqual(copy_rules.script_problems(text), [])
+
+    @given(st.sampled_from(["Keyflow is the best example here.", "the client who did that part best",
+                            "He did it best.", "our best client"]), case)
+    def test_ranking_flagged(self, line, c):
+        self.assertTrue(any(p.startswith("SCRIPT-RANKING") for p in copy_rules.script_problems(c(line))))
+
+    def test_here_is_an_example_passes(self):
+        self.assertEqual(copy_rules.script_problems("Here's an example. FiFi grew her community fast.\n[screen: FiFi proof]"), [])

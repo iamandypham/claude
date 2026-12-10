@@ -6,8 +6,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/weekday_check.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/weekday_check.py\"; [ -f \"$f\" ] || f=\"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/weekday_check.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|mcp__claude-code-remote__(send_later|create_trigger)|mcp__hearthbot__set_thread_resolved|mcp__Project_Blue__.*|mcp__Gmail__.*|mcp__GoHighLevel__execute_operation",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/project_rules.py\"; [ -f \"$f\" ] || f=\"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/project_rules.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "timeout": 300
           }
         ]
       }

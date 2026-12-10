@@ -8,3 +8,4 @@ python3 -c "import hypothesis" 2>/dev/null || { echo "FAIL: pip install -r tests
 python3 tools/lint_repo.py
 HYPOTHESIS_PROFILE=ci python3 -m unittest discover -s tests -q
 python3 .claude/hooks/test_weekday_check.py -q
+python3 .claude/hooks/test_project_rules.py -q
