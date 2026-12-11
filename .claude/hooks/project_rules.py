@@ -43,6 +43,14 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       funnel, page, site, form or automation, needs a "Callix:" line: account, the URL rule /
       tracked link / event it relies on, and the test event or read-back (or "n/a: <why no lead
       or ad touchpoint>" for a purely internal automation, which still needs the read).
+  D1  Cards don't linger (Andy 11 Dec 4:51 PM ET: decision and widget cards "show on mobile and they
+      don't auto resolve. Can we fix that? So my view is clean"). A thread's cards also appear in
+      the project chat as their own items, and only the coordinator can resolve those
+      (set_thread_resolved with thread_id). (a) A thread can't resolve itself until every card it
+      posted (request_decision, post_widget) is named in a message to the coordinator on a
+      "Cards:" line. (b) The coordinator can't end a turn (no_reply_needed, post_message with
+      last_message) while a "Cards: cmsg_..." id it was sent has not been resolved with
+      set_thread_resolved thread_id=<that id>.
 
 Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
 always explains itself. Tests: .claude/hooks/test_project_rules.py.
@@ -107,6 +115,74 @@ CALLIX_LINE = re.compile(r"Callix\s*:", re.I)
 GHL_SEND = re.compile(r"conversations?.*(send|message)|send.*(sms|email|message)", re.I)
 
 
+CARD_TOOLS = {"mcp__hearthbot__request_decision", "mcp__hearthbot__post_widget"}
+CARDS_LINE = re.compile(r"Cards?:\s*((?:cmsg_[A-Za-z0-9]+[\s,;/]*(?:and\s+)?)+)")
+CMSG = re.compile(r"cmsg_[A-Za-z0-9]+")
+THREAD_MARK = "You are a Thread Session"
+TURN_END = {"mcp__hearthbot__no_reply_needed"}
+
+
+def card_ids(path):
+    """cmsg ids of the cards this session posted (from the tool results of card tools)."""
+    ids, names = [], {}
+    if not path or not os.path.exists(path):
+        return ids
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            stack = [obj]
+            while stack:
+                x = stack.pop()
+                if isinstance(x, dict):
+                    if x.get("type") == "tool_use" and x.get("name") in CARD_TOOLS:
+                        names[x.get("id")] = x["name"]
+                    elif x.get("type") == "tool_result" and x.get("tool_use_id") in names:
+                        for m in CMSG.findall(json.dumps(x.get("content"))):
+                            if m not in ids:
+                                ids.append(m)
+                    stack.extend(x.values())
+                elif isinstance(x, list):
+                    stack.extend(x)
+    return ids
+
+
+def d1(tool, inp, uses, text, cards):
+    """D1: every card gets resolved: the thread hands its card ids over, the coordinator resolves them."""
+    thread = THREAD_MARK in text
+    if thread and tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True \
+            and not inp.get("thread_id"):
+        sent = " ".join(json.dumps(i) for n, i in uses if n == "mcp__hearthbot__message_coordinator")
+        handed = set()
+        for m in CARDS_LINE.finditer(sent):
+            handed.update(CMSG.findall(m.group(1)))
+        missing = [c for c in cards if c not in handed]
+        if missing:
+            return ("D1: your decision/widget cards also sit in Andy's project chat as their own items and "
+                    "only the coordinator can resolve them. Put them on a \"Cards:\" line in your "
+                    "message to the coordinator (the archive report is fine): Cards: " + ", ".join(missing)
+                    + ". Then resolve.")
+        return None
+    if not thread and (tool in TURN_END or (tool == "mcp__hearthbot__post_message" and inp.get("last_message"))):
+        own = " ".join(json.dumps(i) for n, i in uses if n in ("mcp__hearthbot__message_coordinator",
+                                                               "mcp__hearthbot__message_thread"))
+        asked = []
+        for m in CARDS_LINE.finditer(text):
+            for c in CMSG.findall(m.group(1)):
+                if c not in asked and c not in own:
+                    asked.append(c)
+        done = {i.get("thread_id") for n, i in uses
+                if n == "mcp__hearthbot__set_thread_resolved" and i.get("resolved") is True}
+        left = [c for c in asked if c not in done]
+        if left:
+            return ("D1: a thread handed over cards to resolve so Andy's view stays clean. Call "
+                    "set_thread_resolved resolved=true thread_id=<id> for each: " + ", ".join(left)
+                    + ". Then end the turn.")
+    return None
+
+
 def transcript(path):
     """(tool_uses, raw_text) for this session so far."""
     uses, raw = [], []
@@ -169,10 +245,10 @@ def t1(tool, inp, uses):
     return None
 
 
-def check(tool, inp, uses, text, run=subprocess.run, cwd="."):
+def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=()):
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
-    reason = t1(tool, inp, uses)
+    reason = t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
     if reason:
         return reason
     if tool == "mcp__claude-code-remote__send_later":
@@ -258,8 +334,10 @@ def main():
     try:
         data = json.load(sys.stdin)
         uses, text = transcript(data.get("transcript_path"))
-        reason = check(data.get("tool_name", ""), data.get("tool_input") or {}, uses, text,
-                       cwd=data.get("cwd") or ".")
+        tool = data.get("tool_name", "")
+        cards = card_ids(data.get("transcript_path")) if tool == "mcp__hearthbot__set_thread_resolved" else ()
+        reason = check(tool, data.get("tool_input") or {}, uses, text,
+                       cwd=data.get("cwd") or ".", cards=cards)
     except Exception:  # fail open on our own bugs
         return 0
     if reason:

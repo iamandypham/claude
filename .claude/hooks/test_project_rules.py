@@ -2,7 +2,7 @@
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript
+from project_rules import check, transcript, card_ids
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -136,6 +136,39 @@ class P(unittest.TestCase):
         # docs-only report, or a mid-thread note without Lessons:, is not gated
         self.assertIsNone(self.blocked(mc, {"text": "Updated Slite page X. Lessons: none. Board: none."}))
         self.assertIsNone(self.blocked(mc, {"text": "Published workflow, checking now."}, uses=[pub]))
+
+    def test_d1_thread_hands_over_cards(self):
+        th = "You are a Thread Session created by this project's channel session."
+        a, b = "cmsg_01CardAAA", "cmsg_01CardBBB"
+        rep = lambda t: ("mcp__hearthbot__message_coordinator", {"text": t + " Lessons: none. Board: none."})
+        r = self.blocked(*RES, uses=[rep("Archive.")], text=th, cards=[a, b])
+        self.assertIn("D1", r); self.assertIn(a, r)
+        self.assertIn("D1", self.blocked(*RES, uses=[rep("Archive. Cards: " + a)], text=th, cards=[a, b]))
+        self.assertIsNone(self.blocked(*RES, uses=[rep("Archive. Cards: %s, %s" % (a, b))], text=th, cards=[a, b]))
+        self.assertIsNone(self.blocked(*RES, uses=[rep("Archive.")], text=th, cards=[]))
+
+    def test_d1_coordinator_resolves_cards(self):
+        a, b = "cmsg_01CardAAA", "cmsg_01CardBBB"
+        relay = '<relay from="thread"><note>Archive report. Cards: %s, %s. Lessons: none.</note></relay>' % (a, b)
+        nr = ("mcp__hearthbot__no_reply_needed", {"reason": "nothing_to_add"})
+        res = lambda c: ("mcp__hearthbot__set_thread_resolved", {"resolved": True, "thread_id": c})
+        r = self.blocked(*nr, text=relay)
+        self.assertIn("D1", r); self.assertIn(a, r)
+        self.assertIn("D1", self.blocked("mcp__hearthbot__post_message", {"text": "x", "last_message": True},
+                                         uses=[res(a)], text=relay))
+        self.assertIsNone(self.blocked(*nr, uses=[res(a), res(b)], text=relay))
+        self.assertIsNone(self.blocked("mcp__hearthbot__post_message", {"text": "mid-turn note"}, text=relay))
+        # a thread that sees the line (its own report) is never asked to resolve the cards
+        self.assertIsNone(self.blocked(*nr, text=relay + " You are a Thread Session"))
+
+    def test_d1_card_ids_from_transcript(self):
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "t1", "name": "mcp__hearthbot__request_decision", "input": {}}]}}) + "\n")
+        f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "text", "text": '{"message_id":"cmsg_01Dec1"}'}]}]}}) + "\n")
+        f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "t2", "name": "mcp__hearthbot__react", "input": {}}]}}) + "\n")
+        f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "t2", "content": "cmsg_01NotACard"}]}}) + "\n")
+        f.close()
+        self.assertEqual(card_ids(f.name), ["cmsg_01Dec1"])
 
     def test_c1_commit(self):
         d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "tools"))
