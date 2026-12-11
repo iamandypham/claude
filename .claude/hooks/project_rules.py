@@ -21,6 +21,10 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
   K2  post_message / edit_message saying something is missing, not created, never ran or at zero
       must name the check it rests on ("checked ...", a read-back, an execution id) or say
       "unchecked" (dreaming 190, Andy 10 Dec; Checked-claims rule; eval F-050).
+  K3  Slite create-note: look first (rulebook F7, Andy 11 Dec: audits "should have just built onto
+      that page instead of making its own ... It is the whole point of the database"). The session
+      must have read the Canonical page index or run search-notes before it creates a page. The
+      monthly "KB Change Log" page is exempt.
 
 Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
 always explains itself. Tests: .claude/hooks/test_project_rules.py.
@@ -47,6 +51,7 @@ NEG_CLAIM = re.compile(
     r"|(0|zero|no) bookings?\b|(doesn'?t|does not|isn'?t|is not|wasn'?t|was not) (send|sending|sent|live|connected|running|created))",
     re.I)
 CHECK_NAMED = re.compile(r"checked|read-?back|verified|exec(ution)?\s*(id\s*)?#?\d|\bper (the )?(live|api)", re.I)
+CANON_INDEX = "gwzuXC0mBhvPGA"
 GHL_SEND = re.compile(r"conversations?.*(send|message)|send.*(sms|email|message)", re.I)
 
 
@@ -108,6 +113,19 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd="."):
                     "what was asked; what changed (ids, rollback); what was tested + evidence or 'not yet "
                     "tested'; what's open/handed over; where it's recorded; plus 'Lessons: <n>|none' and "
                     "'Board: closed/updated|none'.")
+        return None
+    if tool == "mcp__Slite__create-note":
+        if (inp.get("title") or "").startswith("KB Change Log"):
+            return None
+        looked = any(n == "mcp__Slite__search-notes"
+                     or (n == "mcp__Slite__get-note" and i.get("noteId") == CANON_INDEX)
+                     for n, i in uses)
+        if not looked:
+            return ("K3: find before you write (rulebook F7). Read Canonical page index "
+                    f"{CANON_INDEX} or search-notes for this topic first, and update the page it names "
+                    "(an audit or check adds a dated section to the earlier audit page). Create a new "
+                    "page only when none exists; start it with the AI card (Page template v2) and add its "
+                    "line to the index in the same turn.")
         return None
     if SEND_TOOLS.match(tool) or (tool == "mcp__GoHighLevel__execute_operation"
                                   and GHL_SEND.search(json.dumps(inp))):

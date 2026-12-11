@@ -42,6 +42,14 @@ class P(unittest.TestCase):
         self.assertIsNone(self.blocked(*RES, uses=[EDIT, LOGROW, REPORT]))
         self.assertIsNone(self.blocked(*RES, uses=[LOGROW], text=ROUTINE))
 
+    def test_k3_find_before_create(self):
+        t = "mcp__Slite__create-note"
+        self.assertIn("K3", self.blocked(t, {"title": "Audit: booking flow 2026-12-12"}))
+        self.assertIn("K3", self.blocked(t, {"title": "X"}, uses=[("mcp__Slite__get-note", {"noteId": "other"})]))
+        self.assertIsNone(self.blocked(t, {"title": "X"}, uses=[("mcp__Slite__search-notes", {"query": "booking"})]))
+        self.assertIsNone(self.blocked(t, {"title": "X"}, uses=[("mcp__Slite__get-note", {"noteId": "gwzuXC0mBhvPGA"})]))
+        self.assertIsNone(self.blocked(t, {"title": "KB Change Log — 2027-01"}))
+
     def test_a1_outbound(self):
         for t in ("mcp__Project_Blue__send_message", "mcp__Gmail__send_message", "mcp__Gmail__reply"):
             self.assertIn("A1", self.blocked(t, {"to": "x"}, text=ROUTINE))
