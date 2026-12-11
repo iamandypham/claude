@@ -32,6 +32,17 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       browser is busy/free/in use, that work waits or queues on a browser, or ask for a browser
       slot/turn. Open your own window and work. Supersedes the 25 Sep one-thread rule and the
       7 Dec Browser 1/2 slots (rulebook G52).
+  T1  Callix tracking before any build (Andy 11 Dec 4:48 PM ET: "no funnel or site or automations can
+      ever be built without checking attribution and tracking via Calyx. Make that into code as well.";
+      widens rulebook G27). (a) A build/publish call (n8n workflow create/update/publish, GHL
+      funnel/page/form/workflow writes, Netlify/Higgsfield site deploys, Typeform publish, Kajabi
+      pages/automations, Bash deploys) needs a Callix tracking read earlier in the session (BG
+      Callix, Callix_io or Dmytrii_Khoma_Callix: tracking setup, URL rules, tracked links, funnels,
+      journeys, conversion-event logs). (b) An archive report (message_coordinator with "Lessons:")
+      from a session that built something, or whose text says it built/published/launched a
+      funnel, page, site, form or automation, needs a "Callix:" line: account, the URL rule /
+      tracked link / event it relies on, and the test event or read-back (or "n/a: <why no lead
+      or ad touchpoint>" for a purely internal automation, which still needs the read).
 
 Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
 always explains itself. Tests: .claude/hooks/test_project_rules.py.
@@ -73,6 +84,26 @@ BROWSER_WAIT = re.compile(
 MSG_TOOLS = {"mcp__hearthbot__post_message", "mcp__hearthbot__edit_message",
              "mcp__hearthbot__message_coordinator", "mcp__hearthbot__message_thread",
              "mcp__hearthbot__request_decision", "mcp__hearthbot__update_progress_checklist"}
+CALLIX_READ = re.compile(
+    r"^mcp__(Callix|Callix_io|Dmytrii_Khoma_Callix)__(get_tracking_setup|list_url_rules|get_funnel|list_funnels"
+    r"|funnel_overview|list_tracked_links|get_tracked_link|get_prospect_journey|list_conversion_event_logs"
+    r"|list_contact_conversion_events|list_conversion_events|find_sessions_by_ip|get_account_health"
+    r"|create_url_rule|update_url_rule|create_tracked_link|update_tracked_link|list_integrations)$")
+BUILD_TOOLS = re.compile(
+    r"^mcp__(n8n-[0-9a-f]+__(create_workflow_from_code|update_workflow|publish_workflow|restore_workflow_version)"
+    r"|Netlify__netlify-deploy-services-updater"
+    r"|Higgsfield__(create_website|deploy_website|publish_website)"
+    r"|Typeform__(forms-public_create_form|forms-public_publish_form|pages-public_create_page|pages-public_publish_variant)"
+    r"|Tony_Kajabi__(create_landing_page|update_landing_page|publish_theme_changes|create_automation"
+    r"|update_automation|create_form|update_form))$")
+GHL_BUILD = re.compile(
+    r"(funnel|page|website|workflow|form|survey|trigger-?link|calendar)s?\b.{0,40}\b(create|update|publish|add|post|put)"
+    r"|\b(create|update|publish|add)\w*[-_. ]{0,3}\w*(funnel|page|website|workflow|form|survey|trigger-?link|calendar)", re.I)
+BASH_DEPLOY = re.compile(r"(^|[;&|(]\s*|\n\s*)(npx\s+)?(netlify\s+deploy|vercel(\s+deploy)?\s+--prod|wrangler\s+(deploy|publish)|firebase\s+deploy)\b")
+BUILT_SAID = re.compile(
+    r"\b(built|build|published|publish|launched|launch|deployed|activated|went live|is live|LIVE)\b"
+    r".{0,60}\b(funnel|landing|opt-?in|page|site|form|calendar|checkout|workflow|automation|n8n)", re.I)
+CALLIX_LINE = re.compile(r"Callix\s*:", re.I)
 GHL_SEND = re.compile(r"conversations?.*(send|message)|send.*(sms|email|message)", re.I)
 
 
@@ -101,9 +132,49 @@ def transcript(path):
     return uses, text
 
 
+def is_build(tool, inp):
+    if BUILD_TOOLS.match(tool):
+        return True
+    if tool == "mcp__GoHighLevel__execute_operation":
+        op = str(inp.get("operation") or inp.get("operationId") or inp.get("name") or json.dumps(inp)[:200])
+        return bool(GHL_BUILD.search(op))
+    if tool == "Bash":
+        cmd = inp.get("command") or ""
+        # a deploy run, not a deploy written into a file or test (heredoc / python -c)
+        return "<<" not in cmd and "python" not in cmd and bool(BASH_DEPLOY.search(cmd))
+    return False
+
+
+def t1(tool, inp, uses):
+    """T1: Callix tracking checked before a build; named in the archive report."""
+    checked = any(CALLIX_READ.match(n) for n, _ in uses)
+    if is_build(tool, inp) and not checked:
+        return ("T1: no funnel, site, form or automation gets built or published until its Callix "
+                "attribution is checked (Andy 11 Dec). First read Callix for the account it feeds "
+                "(BG Callix, or Dmytrii_Khoma_Callix for Dmytrii): get_tracking_setup, then the URL rule "
+                "(list_url_rules) or tracked link that will tag this traffic, and the conversion event "
+                "it should fire. Fix gaps first (create_url_rule / tracked link). Then build, test one "
+                "event and read it back (get_prospect_journey or list_conversion_event_logs).")
+    if tool == "mcp__hearthbot__message_coordinator":
+        msg = json.dumps(inp, ensure_ascii=False)
+        if "Lessons:" not in msg:
+            return None
+        built = any(is_build(n, i) for n, i in uses) or BUILT_SAID.search(msg)
+        if built and not (checked and CALLIX_LINE.search(msg)):
+            return ("T1: this session built or published a funnel, site, form or automation, so the "
+                    "archive report needs a \"Callix:\" line (and a Callix read in this session): which "
+                    "account, the URL rule / tracked link / conversion event it relies on, and the test "
+                    "event or read-back that shows it attributed. For a purely internal automation write "
+                    "\"Callix: n/a, <why no lead or ad touchpoint>\" after checking.")
+    return None
+
+
 def check(tool, inp, uses, text, run=subprocess.run, cwd="."):
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
+    reason = t1(tool, inp, uses)
+    if reason:
+        return reason
     if tool == "mcp__claude-code-remote__send_later":
         if inp.get("initiation") in ("human_request", "human_schedule"):
             return None

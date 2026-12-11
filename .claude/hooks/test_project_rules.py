@@ -90,6 +90,53 @@ class P(unittest.TestCase):
         for text in ok:
             self.assertIsNone(self.blocked("mcp__hearthbot__post_message", {"text": text}), text)
 
+    def test_t1_callix_before_build(self):
+        cx = ("mcp__Callix__get_tracking_setup", {})
+        dk = ("mcp__Dmytrii_Khoma_Callix__list_url_rules", {})
+        builds = [
+            ("mcp__n8n-aed53206__publish_workflow", {"workflowId": "x"}),
+            ("mcp__n8n-aed53206__create_workflow_from_code", {"code": "..."}),
+            ("mcp__n8n-aed53206__update_workflow", {"workflowId": "x"}),
+            ("mcp__GoHighLevel__execute_operation", {"operation": "funnels.update-funnel-page"}),
+            ("mcp__GoHighLevel__execute_operation", {"operation": "forms.create-form"}),
+            ("mcp__Netlify__netlify-deploy-services-updater", {}),
+            ("mcp__Higgsfield__deploy_website", {}),
+            ("mcp__Typeform__forms-public_publish_form", {}),
+            ("mcp__Tony_Kajabi__create_landing_page", {}),
+            ("Bash", {"command": "cd site && netlify deploy --prod"}),
+            ("Bash", {"command": "npx vercel --prod"}),
+        ]
+        for tool, inp in builds:
+            self.assertIn("T1", self.blocked(tool, inp), tool)
+            self.assertIsNone(self.blocked(tool, inp, uses=[cx]), tool)
+            self.assertIsNone(self.blocked(tool, inp, uses=[dk]), tool)
+        # a non-tracking Callix call doesn't count
+        self.assertIn("T1", self.blocked(*builds[0], uses=[("mcp__Callix__analyze_call", {})]))
+        for tool, inp in [("mcp__n8n-aed53206__get_workflow_details", {}),
+                          ("mcp__GoHighLevel__execute_operation", {"operation": "contacts.get-contact"}),
+                          ("mcp__GoHighLevel__execute_operation", {"operation": "funnels.get-funnels"}),
+                          ("Bash", {"command": "git status"}),
+                          ("Bash", {"command": "grep -n 'netlify deploy' README.md"}),
+                          ("Bash", {"command": "cat > t.py <<'X'\nnetlify deploy --prod\nX"})]:
+            self.assertIsNone(self.blocked(tool, inp), (tool, inp))
+
+    def test_t1_archive_report_names_callix(self):
+        mc = "mcp__hearthbot__message_coordinator"
+        cx = ("mcp__Callix__list_url_rules", {})
+        pub = ("mcp__n8n-aed53206__publish_workflow", {"workflowId": "x"})
+        bare = {"text": "Archive: published workflow v2. Lessons: none. Board: none."}
+        named = {"text": "Archive: published workflow v2. Callix: BG, URL rule /apply-now, test lead journey read back. Lessons: none. Board: none."}
+        self.assertIn("T1", self.blocked(mc, bare, uses=[cx, pub]))
+        self.assertIn("T1", self.blocked(mc, named, uses=[pub]))  # line without a real read
+        self.assertIsNone(self.blocked(mc, named, uses=[cx, pub]))
+        # built a funnel by hand in the browser: no build tool call, the report text still gates it
+        said = "Built the new opt-in funnel in GHL and it is live. Lessons: none. Board: none."
+        self.assertIn("T1", self.blocked(mc, {"text": said}))
+        self.assertIsNone(self.blocked(mc, {"text": said + " Callix: BG pixel event read back."}, uses=[cx]))
+        # docs-only report, or a mid-thread note without Lessons:, is not gated
+        self.assertIsNone(self.blocked(mc, {"text": "Updated Slite page X. Lessons: none. Board: none."}))
+        self.assertIsNone(self.blocked(mc, {"text": "Published workflow, checking now."}, uses=[pub]))
+
     def test_c1_commit(self):
         d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "tools"))
         open(os.path.join(d, "tools", "check.sh"), "w").write("echo x")
