@@ -9,6 +9,8 @@ Checks:
   - every cut sits at an audio dip: the 50 ms RMS at the cut is within 3 dB of the
     quietest 50 ms window within +/-250 ms, and 6 dB under the loudest one or below -45 dBFS (R-103)  [--config]
   - no word shorter than 60 ms in a re-transcription of the render (R-103) [--words]
+  - a config with "reference" (copy of a winner) needs a passed ref_compare.py report for
+    this master and that reference (dreaming 200)  [--config]
 Exit 0 = pass, 1 = fail. Prints one line per check.
 """
 import argparse
@@ -78,6 +80,21 @@ def check_dips(src, segments):
     return bad
 
 
+def ref_gate(cfg, master, report):
+    """Pure: (ok, detail) for the copy-of-reference gate. report = parsed .ref_compare.json or None."""
+    ref = cfg.get("reference")
+    if not ref:
+        return True, "no reference"
+    if not report:
+        return False, f"run ref_compare.py {os.path.basename(master)} {ref} first"
+    if os.path.abspath(report.get("ours", "")) != os.path.abspath(master) or \
+            os.path.basename(report.get("reference", "")) != os.path.basename(ref):
+        return False, "ref_compare report is for another master or reference"
+    if not report.get("passed"):
+        return False, "unnamed mismatches: " + ", ".join(m[0] for m in report.get("mismatches", []))
+    return True, "matched" + (f" (named: {', '.join(report['named_ok'])})" if report.get("named_ok") else "")
+
+
 def run(master, config=None, words=None):
     results = []
     s = probe(master)
@@ -97,6 +114,9 @@ def run(master, config=None, words=None):
         ss = probe(src)
         results.append(("no upscale", ss["width"] >= 1080 and ss["height"] >= 1920, f"source {ss['width']}x{ss['height']}"))
         bad = check_dips(src, cfg["segments"])
+        rp = master + ".ref_compare.json"
+        ok, detail = ref_gate(cfg, master, json.load(open(rp)) if os.path.exists(rp) else None)
+        results.append(("copy of reference compared (picture + sound)", ok, detail))
         results.append(("cuts at audio dips", not bad, "; ".join(bad) or f"{len(cfg['segments']) - 1} joins ({len(cut_points(cfg['segments']))} cut points) ok"))
     if words:
         short = [w for w in json.load(open(words)) if w["e"] - w["s"] < MIN_WORD_S]

@@ -57,6 +57,7 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | "discord" lowercase in email; VSO/BSL→VSL, HVPO→HVCO | copy_rules.email_problems, fix_terms | MoreRules |
 | No score codes (0/5/3) to Andy; Fathom /share/ links for outsiders | copy_rules.report_problems | Reports |
 | Video house rules (hook, captions, loudness) | claude-editor check_brief / check_render (PR 27) | tests/test_editor.py |
+| COPY-REF copy of a reference (ad/page) shown only after a measured compare, picture + sound, mismatches fixed or named (dreaming 200, F-054-F-056) | claude-editor ref_compare.py + check_render gate; house-rules page_compare.py | test_ref_compare |
 
 ## Testable but not covered yet
 
