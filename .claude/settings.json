@@ -12,7 +12,7 @@
         ]
       },
       {
-        "matcher": "Bash|mcp__claude-code-remote__(send_later|create_trigger)|mcp__hearthbot__(set_thread_resolved|post_message|edit_message|message_coordinator|message_thread|request_decision|update_progress_checklist)|mcp__Project_Blue__.*|mcp__Gmail__.*|mcp__GoHighLevel__execute_operation|mcp__Slite__create-note|mcp__n8n-[0-9a-f]+__(create_workflow_from_code|update_workflow|publish_workflow|restore_workflow_version)|mcp__Netlify__netlify-deploy-services-updater|mcp__Higgsfield__(create_website|deploy_website|publish_website)|mcp__Typeform__(forms-public_create_form|forms-public_publish_form|pages-public_create_page|pages-public_publish_variant)|mcp__Tony_Kajabi__(create_landing_page|update_landing_page|publish_theme_changes|create_automation|update_automation|create_form|update_form)",
+        "matcher": "Bash|mcp__claude-code-remote__(send_later|create_trigger)|mcp__hearthbot__(set_thread_resolved|no_reply_needed|post_message|edit_message|message_coordinator|message_thread|request_decision|update_progress_checklist)|mcp__Project_Blue__.*|mcp__Gmail__.*|mcp__GoHighLevel__execute_operation|mcp__Slite__create-note|mcp__n8n-[0-9a-f]+__(create_workflow_from_code|update_workflow|publish_workflow|restore_workflow_version)|mcp__Netlify__netlify-deploy-services-updater|mcp__Higgsfield__(create_website|deploy_website|publish_website)|mcp__Typeform__(forms-public_create_form|forms-public_publish_form|pages-public_create_page|pages-public_publish_variant)|mcp__Tony_Kajabi__(create_landing_page|update_landing_page|publish_theme_changes|create_automation|update_automation|create_form|update_form)",
         "hooks": [
           {
             "type": "command",
