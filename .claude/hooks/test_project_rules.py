@@ -133,6 +133,8 @@ class P(unittest.TestCase):
         said = "Built the new opt-in funnel in GHL and it is live. Lessons: none. Board: none."
         self.assertIn("T1", self.blocked(mc, {"text": said}))
         self.assertIsNone(self.blocked(mc, {"text": said + " Callix: BG pixel event read back."}, uses=[cx]))
+        # report that only names funnels (no build tool used) passes with a Callix: n/a line
+        self.assertIsNone(self.blocked(mc, {"text": "Hook now blocks launched funnels. Callix: n/a, rules work only. Lessons: none. Board: none."}))
         # docs-only report, or a mid-thread note without Lessons:, is not gated
         self.assertIsNone(self.blocked(mc, {"text": "Updated Slite page X. Lessons: none. Board: none."}))
         self.assertIsNone(self.blocked(mc, {"text": "Published workflow, checking now."}, uses=[pub]))
