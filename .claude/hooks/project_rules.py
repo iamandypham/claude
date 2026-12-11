@@ -25,6 +25,13 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       that page instead of making its own ... It is the whole point of the database"). The session
       must have read the Canonical page index or run search-notes before it creates a page. The
       monthly "KB Change Log" page is exempt.
+  M1  Mac and browsers are parallel (Andy 11 Dec 11:39 AM ET: "Stop saying \"shared browser.\" We can
+      use all the browsers at once. Every thread can use Mac at once. ... Make that a rule in code.").
+      Messages out of a thread or the coordinator (post_message, edit_message, message_coordinator,
+      message_thread, request_decision, progress checklist) may not say "shared browser", that a
+      browser is busy/free/in use, that work waits or queues on a browser, or ask for a browser
+      slot/turn. Open your own window and work. Supersedes the 25 Sep one-thread rule and the
+      7 Dec Browser 1/2 slots (rulebook G52).
 
 Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
 always explains itself. Tests: .claude/hooks/test_project_rules.py.
@@ -52,6 +59,20 @@ NEG_CLAIM = re.compile(
     re.I)
 CHECK_NAMED = re.compile(r"checked|read-?back|verified|exec(ution)?\s*(id\s*)?#?\d|\bper (the )?(live|api)", re.I)
 CANON_INDEX = "gwzuXC0mBhvPGA"
+BROWSER_WAIT = re.compile(
+    r"shared[- ](chrome|browser|mac)"
+    r"|\bbrowser\s*(slot|lane|turn|queue|lock)s?\b"
+    r"|\b(chrome|browser)( \d)?\s+(is|was|are|'s)\s+(now\s+)?(busy|free|taken|in use|occupied|available|locked|tied up)"
+    r"|\b(wait|waiting|waits|queued?|queuing|blocked|held)\s+(on|for|behind)\s+(the\s+|a\s+|another\s+|a\s+free\s+)?(chrome|browser|mac)"
+    r"|\b(free|open|available)\s+(chrome\s+)?browser\b"
+    r"|\bwhich\s+browser\s+(is\s+)?(free|open|available)"
+    r"|\b(hand|pass|give|release|return)(ing|ed|s)?\s+(back\s+)?(the\s+)?(chrome|browser|mac)(\s+\d)?\s*(back|to|over)?\b(?=.{0,40}(thread|coordinator|back|over))"
+    r"|\bbrowser\s+\d\s+(back|free|is\s+free)"
+    r"|one\s+(thread|session)\s+(drives|uses|on)\s+(chrome|the\s+browser|the\s+mac)",
+    re.I)
+MSG_TOOLS = {"mcp__hearthbot__post_message", "mcp__hearthbot__edit_message",
+             "mcp__hearthbot__message_coordinator", "mcp__hearthbot__message_thread",
+             "mcp__hearthbot__request_decision", "mcp__hearthbot__update_progress_checklist"}
 GHL_SEND = re.compile(r"conversations?.*(send|message)|send.*(sms|email|message)", re.I)
 
 
@@ -134,6 +155,13 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd="."):
             return None
         return ("A1: no message from Andy or Louis in this session, so nothing goes out to a lead or "
                 "client from here. Draft it and ask for the go in the project chat.")
+    if tool in MSG_TOOLS:
+        m = BROWSER_WAIT.search(json.dumps(inp, ensure_ascii=False))
+        if m:
+            return (f"M1: \"{m.group(0)}\": every thread can use the Mac and all its browsers at once "
+                    "(Andy 11 Dec). Nothing waits on, queues for or asks for a browser, and there is no "
+                    "\"shared browser\". Open your own new window, do the work, close it. Rewrite the "
+                    "message without it.")
     if tool in ("mcp__hearthbot__post_message", "mcp__hearthbot__edit_message"):
         msg = inp.get("text") or ""
         m = NEG_CLAIM.search(msg)

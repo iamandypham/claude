@@ -12,7 +12,7 @@
         ]
       },
       {
-        "matcher": "Bash|mcp__claude-code-remote__(send_later|create_trigger)|mcp__hearthbot__(set_thread_resolved|post_message|edit_message)|mcp__Project_Blue__.*|mcp__Gmail__.*|mcp__GoHighLevel__execute_operation|mcp__Slite__create-note",
+        "matcher": "Bash|mcp__claude-code-remote__(send_later|create_trigger)|mcp__hearthbot__(set_thread_resolved|post_message|edit_message|message_coordinator|message_thread|request_decision|update_progress_checklist)|mcp__Project_Blue__.*|mcp__Gmail__.*|mcp__GoHighLevel__execute_operation|mcp__Slite__create-note",
         "hooks": [
           {
             "type": "command",
