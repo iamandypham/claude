@@ -122,8 +122,9 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd="."):
                      for n, i in uses)
         if not looked:
             return ("K3: find before you write (rulebook F7). Read Canonical page index "
-                    f"{CANON_INDEX} or search-notes for this topic first, and update the page it names "
-                    "(an audit or check adds a dated section to the earlier audit page). Create a new "
+                    f"{CANON_INDEX} or search-notes for this topic first, and build on the page it names: check "
+                    "it against the live system, rewrite what is wrong or outdated (strike the old value), "
+                    "add what is new. Audits and copies never get their own page. Create a new "
                     "page only when none exists; start it with the AI card (Page template v2) and add its "
                     "line to the index in the same turn.")
         return None
