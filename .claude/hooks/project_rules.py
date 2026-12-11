@@ -235,8 +235,12 @@ def t1(tool, inp, uses):
         msg = json.dumps(inp, ensure_ascii=False)
         if "Lessons:" not in msg:
             return None
-        built = any(is_build(n, i) for n, i in uses) or BUILT_SAID.search(msg)
-        if built and not (checked and CALLIX_LINE.search(msg)):
+        by_tool = any(is_build(n, i) for n, i in uses)
+        said = BUILT_SAID.search(msg)
+        line = CALLIX_LINE.search(msg)
+        # a build by tool needs the line and a real Callix read; a build only named in the text (hand
+        # build in a browser, or a report that just mentions funnels) needs the line
+        if (by_tool and not (checked and line)) or (said and not line):
             return ("T1: this session built or published a funnel, site, form or automation, so the "
                     "archive report needs a \"Callix:\" line (and a Callix read in this session): which "
                     "account, the URL rule / tracked link / conversion event it relies on, and the test "
