@@ -67,6 +67,29 @@ class P(unittest.TestCase):
         self.assertIsNone(self.blocked(t, {"text": "The bot is not created yet (unchecked)."}))
         self.assertIsNone(self.blocked(t, {"text": "SCALE cut to $576, read-back done."}))
 
+    def test_m1_parallel_browsers(self):
+        bad = [
+            ("mcp__hearthbot__post_message", {"text": "Waiting on the shared browser, then I'll finish."}),
+            ("mcp__hearthbot__post_message", {"text": "Browser 1 is busy with the Callix thread."}),
+            ("mcp__hearthbot__post_message", {"text": "This is queued behind the browser for ~20 min."}),
+            ("mcp__hearthbot__message_coordinator", {"text": "Which browser is free? I need a browser slot."}),
+            ("mcp__hearthbot__message_coordinator", {"text": "Done, handing Browser 1 back to the coordinator."}),
+            ("mcp__hearthbot__message_thread", {"thread_id": "x", "text": "Chrome is in use by me until 1 PM."}),
+            ("mcp__hearthbot__update_progress_checklist", {"text": "Run\n\n○ Wait for a free browser"}),
+            ("mcp__hearthbot__request_decision", {"question": "Take the shared Chrome now?", "options": []}),
+            ("mcp__hearthbot__edit_message", {"text": "One thread drives Chrome at a time, so this waits."}),
+        ]
+        for tool, inp in bad:
+            self.assertIn("M1", self.blocked(tool, inp), inp)
+        ok = [
+            "Opened my own Chrome window on the Mac and checked the GHL page.",
+            "The browser test passed; screenshot attached.",
+            "Waiting on Andy's go before the send.",
+            "Closed my browser window when done.",
+        ]
+        for text in ok:
+            self.assertIsNone(self.blocked("mcp__hearthbot__post_message", {"text": text}), text)
+
     def test_c1_commit(self):
         d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "tools"))
         open(os.path.join(d, "tools", "check.sh"), "w").write("echo x")
