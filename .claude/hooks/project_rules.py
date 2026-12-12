@@ -52,6 +52,27 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       last_message) while a "Cards: cmsg_..." id it was sent has not been resolved with
       set_thread_resolved thread_id=<that id>.
 
+  S1  Conversion signal before any ad loads (Andy 12 Dec, dreaming 211: "turn 211 into unfailable
+      code"; lessons 26 Nov kit page + 11 Dec Daniel ads "otherwise, we won't be getting signal").
+      Creating, loading, launching, swapping or turning on ads (Higgsfield meta_ads_write; n8n code or
+      Bash calling the Graph API ads/adsets/adcreatives edges, and running such a workflow; a Grokbot
+      operate/ask job to launch/load/swap ads) needs a signal check earlier in the session: a Callix
+      tracking read, a Whop pixel/events read (validate_pixel, /events journey), or a Meta pixel
+      read (adspixels, test events, events received). Pausing ads or budget-only edits pass.
+  W1  Wrap-up line (project rule 4, Andy: "Is this good to resolve?"; dreaming 212). A thread can't
+      resolve itself while its last post to Andy neither says "resolving" nor names the open item.
+  W2  A named check time always posts its result (dreaming 213; lesson 11 Dec, Andy "You forgot to
+      check"). When this session's last post promised a check at a time ("I check again at 6:05 PM
+      ET"), a later turn can't end with no_reply_needed without posting the result, even "no change".
+  W3  "Do not say" only when Andy banned it (dreaming 214; lesson 11 Dec, Andy "It is technically
+      allowed, but we don't push it."). Memory, Slite and rule-file writes may not mark wording
+      "do not say / never say / banned" unless a message from Andy or Louis in this session uses ban
+      words; otherwise write "not in our standard line".
+  R1  Meta writes go through n8n before Grokbot (dreaming 215; lesson 11 Dec, the Dmytrii swap sat
+      85 min on an unanswered Grokbot job). A Grokbot operate/ask job that changes Meta ads, ad sets,
+      creatives or budgets is blocked until this session tried the n8n route (a temp workflow with the
+      account's credential + log table: create/test/execute in n8n). Switch routes after 10 min.
+
 Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
 always explains itself. Tests: .claude/hooks/test_project_rules.py.
 """
@@ -183,6 +204,32 @@ def d1(tool, inp, uses, text, cards):
     return None
 
 
+def turn_uses(path):
+    """Tool uses since the latest wake (a new user turn), or None if unknown."""
+    if not path or not os.path.exists(path):
+        return None
+    turn = []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            msg = obj.get("message") if isinstance(obj, dict) else None
+            if obj.get("type") == "user" and isinstance(msg, dict):
+                c = msg.get("content")
+                blocks = c if isinstance(c, list) else [{"type": "text", "text": c}]
+                if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks) \
+                        and "<wake " in json.dumps(c):
+                    turn = []
+                continue
+            if obj.get("type") == "assistant" and isinstance(msg, dict):
+                for b in msg.get("content") or []:
+                    if isinstance(b, dict) and b.get("type") == "tool_use":
+                        turn.append((b.get("name"), b.get("input") or {}))
+    return turn
+
+
 def transcript(path):
     """(tool_uses, raw_text) for this session so far."""
     uses, raw = [], []
@@ -249,10 +296,151 @@ def t1(tool, inp, uses):
     return None
 
 
-def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=()):
+# S1 / R1: ads and Meta writes
+AD_EDGE = re.compile(r"(graph\.facebook\.com|act_\w+/)[^\s\"']{0,80}/(ads|adsets|adcreatives|copies)\b"
+                     r"|act_\w+/(ads|adsets|adcreatives)\b", re.I)
+AD_ASK = re.compile(r"\b(launch|load|create|duplicate|swap|publish|turn on|activate|upload|add|go live with)\w*\b"
+                    r".{0,60}\b(ads?|ad ?sets?|creatives?|campaigns?)\b", re.I)
+AD_PAUSE_ONLY = re.compile(r"\b(pause|turn off|switch off|stop|budget|bid|cap)\b", re.I)
+META_WORD = re.compile(r"\b(meta|facebook|fb|instagram|ig|act_\d+|ad ?account|ads manager)\b", re.I)
+META_CHANGE = re.compile(r"\b(launch|load|create|duplicate|swap|publish|turn on|turn off|activate|pause|upload"
+                         r"|change|edit|update|raise|cut|lower|increase|set)\w*\b.{0,60}\b(ads?|ad ?sets?|creatives?"
+                         r"|campaigns?|budgets?|destination|url)\b", re.I)
+SIGNAL_TEXT = re.compile(r"validate_pixel|adspixels|test_event|events_received|/events\b|pixel[_ ]?(check|events|read)"
+                         r"|conversion[_ ]?events?|capi[_ ]log", re.I)
+GROKBOT_JOB = {"mcp__n8n__operate", "mcp__n8n__ask_grokbot"}
+N8N_ROUTE = re.compile(r"^mcp__n8n-[0-9a-f]+__(create_workflow_from_code|update_workflow|test_workflow|execute_workflow)$")
+N8N_RUN = re.compile(r"^mcp__n8n-[0-9a-f]+__(test_workflow|execute_workflow|publish_workflow|create_workflow_from_code|update_workflow)$")
+
+
+def signal_checked(uses):
+    for n, i in uses:
+        if CALLIX_READ.match(n):
+            return True
+        blob = json.dumps(i)
+        if (n.startswith("mcp__Whop__") or n.startswith("mcp__Higgsfield__meta_ads_read")
+                or n.startswith("mcp__n8n-") or n == "Bash") and SIGNAL_TEXT.search(blob):
+            if n.startswith("mcp__Whop__") or n.endswith("meta_ads_read") or not AD_EDGE.search(blob):
+                return True
+    return False
+
+
+def ad_write(tool, inp, uses):
+    blob = json.dumps(inp)
+    if tool == "mcp__Higgsfield__meta_ads_write":
+        return not (AD_PAUSE_ONLY.search(blob) and not AD_ASK.search(blob))
+    if tool in GROKBOT_JOB:
+        return bool(AD_ASK.search(blob) and META_WORD.search(blob)) and not (
+            AD_PAUSE_ONLY.search(blob) and not re.search(r"\b(launch|load|create|duplicate|swap|publish|activate)", blob, re.I))
+    if tool == "Bash":
+        cmd = inp.get("command") or ""
+        return "<<" not in cmd and bool(AD_EDGE.search(cmd)) and bool(re.search(r"-X\s*POST|-F\s|--data|-d\s", cmd))
+    if N8N_RUN.match(tool):
+        if AD_EDGE.search(blob):
+            return True
+        wid = inp.get("workflowId") or inp.get("id")
+        if wid and tool.endswith(("test_workflow", "execute_workflow", "publish_workflow")):
+            return any(N8N_RUN.match(n) and AD_EDGE.search(json.dumps(i)) and str(wid) in json.dumps(i)
+                       for n, i in uses)
+    return False
+
+
+def s1(tool, inp, uses):
+    """S1: no ad loads before the page's conversion signal is checked."""
+    if ad_write(tool, inp, uses) and not signal_checked(uses):
+        return ("S1: no ad gets created, loaded, swapped or turned on until the destination page's conversion "
+                "signal is checked (Andy 12 Dec, dreaming 211). First read the signal for that account: BG -> "
+                "Callix get_tracking_setup / list_url_rules + a journey read; client on Whop -> Whop validate_pixel "
+                "on the destination URL and its /events for a site -> checkout -> purchase journey; Meta pixel -> "
+                "adspixels stats or test events. Put the result as a row in checks.md, fix a missing signal or "
+                "tell Andy, then load the ads.")
+    return None
+
+
+def r1(tool, inp, uses):
+    """R1: Meta changes go through an n8n workflow first; Grokbot is the fallback."""
+    if tool not in GROKBOT_JOB:
+        return None
+    blob = json.dumps(inp)
+    if not (META_WORD.search(blob) and META_CHANGE.search(blob)):
+        return None
+    if any(N8N_ROUTE.match(n) for n, _ in uses):
+        return None
+    return ("R1: Meta ad changes go through n8n first (dreaming 215): build a temp n8n workflow with the "
+            "account's Meta credential and a log table, test it, run it, read the change back. Use Grokbot "
+            "only if that route fails, and if Grokbot hasn't answered in 10 minutes, switch back.")
+
+
+# W1-W3: wrap-up, promised checks, ban wording
+WRAP = re.compile(r"\bresolving\b|\bopen item\b|\bstill open\b|\bopen:\s|\bone open\b|\bwaiting on you\b|\bneeds you\b", re.I)
+PROMISE = re.compile(
+    r"\b(i|we)(\s+will|'ll|\s+am going to)?\s+(re-?)?(check|look|read)\s+(again|back|in)?\s*(it|this|that|them)?\s*"
+    r"(at|around|about|by|~)(\s+(about|around|roughly))?\s*~?\s*\d{1,2}(:\d\d)?\s*(am|pm|et)\b"
+    r"|\bnext check\b.{0,20}\b\d{1,2}(:\d\d)?\s*(am|pm|et)\b"
+    r"|\bcheck(ing)?[- ]in (at|around|about|~)\s*~?\s*\d{1,2}(:\d\d)?\s*(am|pm|et)\b", re.I)
+BAN_WRITE = re.compile(r"\b(do not|don'?t|never)\s+(say|write|mention|use (the|that|this) (line|phrase|word|wording))\b"
+                       r"|\bbanned\b|superseded,?\s*do not", re.I)
+BAN_SAID = re.compile(r"\b(ban|banned|never say|don'?t say|do not say|stop saying|never mention|don'?t mention"
+                      r"|do not mention|can'?t say|cannot say|never use (that|this|the) (line|word|phrase))\b", re.I)
+PRINCIPAL_MSG = re.compile(r'trust="principal"[^>]*>(.*?)</message>|<cited author="user">(.*?)</cited>', re.S)
+CITED_BAN = re.compile(r"(Andy|Louis)[^.\n]{0,40}\b(\d{1,2} \w{3}|said|typed|banned)\b[^.\n]{0,40}[\"\u201c']", re.I)
+W3_EXEMPT = ("/.claude/hooks/", "/tests/", "lessons.md", "/evals/", "lessons-archive")
+
+
+def posts(uses):
+    return [i.get("text") or "" for n, i in uses if n == "mcp__hearthbot__post_message"]
+
+
+def w1(tool, inp, uses, text):
+    if tool != "mcp__hearthbot__set_thread_resolved" or inp.get("resolved") is not True or inp.get("thread_id"):
+        return None
+    p = posts(uses)
+    if p and not WRAP.search(p[-1]):
+        return ("W1: Andy shouldn't have to ask \"good to resolve?\" (project rule 4). Post a wrap-up that ends "
+                "with \"Nothing needed, resolving.\" or names the one open item, then resolve.")
+    return None
+
+
+def w2(tool, inp, prior, turn):
+    if tool not in TURN_END or turn is None:
+        return None
+    p = posts(prior)
+    worked = any(not n.startswith("mcp__hearthbot__") for n, _ in turn)  # the check ran this turn
+    if p and PROMISE.search(p[-1]) and worked and not posts(turn):
+        return ("W2: your last post promised a check at a set time (\"" + PROMISE.search(p[-1]).group(0) + "\"). "
+                "Post the result now in one line, even if nothing changed, then end the turn.")
+    return None
+
+
+def w3(tool, inp, text):
+    if tool in ("Edit", "Write"):
+        path = inp.get("file_path") or ""
+        if any(x in path for x in W3_EXEMPT):
+            return None
+        new = (inp.get("new_string") or "") + (inp.get("content") or "")
+    elif tool.startswith("mcp__memory__memory_"):
+        new = (inp.get("new_str") or "") + (inp.get("content") or "")
+    elif tool in SLITE_WRITES:
+        new = inp.get("sliteml") or ""
+    else:
+        return None
+    m = BAN_WRITE.search(new)
+    if not m:
+        return None
+    said = " ".join((a or "") + (b or "") for a, b in PRINCIPAL_MSG.findall(text))
+    if BAN_SAID.search(said) or CITED_BAN.search(new):
+        return None
+    return ("W3: \"" + m.group(0) + "\" marks wording as banned, but no message from Andy or Louis in this session "
+            "bans it (dreaming 214). Write \"not in our standard line\" instead; use \"do not say\" only when "
+            "Andy says it is banned.")
+
+
+def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None):
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
-    reason = t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
+    reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
+              or r1(tool, inp, uses) or w1(tool, inp, uses, text)
+              or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason
     if tool == "mcp__claude-code-remote__send_later":
@@ -340,8 +528,9 @@ def main():
         uses, text = transcript(data.get("transcript_path"))
         tool = data.get("tool_name", "")
         cards = card_ids(data.get("transcript_path")) if tool == "mcp__hearthbot__set_thread_resolved" else ()
+        turn = turn_uses(data.get("transcript_path")) if tool in TURN_END else None
         reason = check(tool, data.get("tool_input") or {}, uses, text,
-                       cwd=data.get("cwd") or ".", cards=cards)
+                       cwd=data.get("cwd") or ".", cards=cards, turn=turn)
     except Exception:  # fail open on our own bugs
         return 0
     if reason:

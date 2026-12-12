@@ -29,6 +29,14 @@ class Checks(unittest.TestCase):
     def test_table_ends_at_blank_line(self):
         self.assertEqual(taskfiles.lint_checks(CHECKS + "| a | open | | |\n\nnote with a | pipe\n"), [])
 
+    def test_s1_ads_task_needs_signal_row(self):
+        self.assertTrue(taskfiles.lint_signal(CHECKS + "| 10 ads loaded | pass | ids 1-10 | |\n"))
+        self.assertEqual(taskfiles.lint_signal(CHECKS + "| landing page sends Whop pixel events | open | | |\n"), [])
+        self.assertTrue(taskfiles.is_ads_task("/mnt/project-files/ads/x-2026-12-12", ""))
+        self.assertTrue(taskfiles.is_ads_task("/mnt/project-files/clients/daniel/meta-ads", ""))
+        self.assertTrue(taskfiles.is_ads_task("/tmp/x", "# Checks: launch Daniel ads\n"))
+        self.assertFalse(taskfiles.is_ads_task("/mnt/project-files/sales/roads-2026", "# Checks: pages\n"))
+
     def test_missing_header(self):
         self.assertTrue(taskfiles.lint_checks("| a | pass | x | |\n"))
 
