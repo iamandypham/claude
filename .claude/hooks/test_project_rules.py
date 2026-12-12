@@ -139,6 +139,72 @@ class P(unittest.TestCase):
         self.assertIsNone(self.blocked(mc, {"text": "Updated Slite page X. Lessons: none. Board: none."}))
         self.assertIsNone(self.blocked(mc, {"text": "Published workflow, checking now."}, uses=[pub]))
 
+    def test_s1_signal_before_ads(self):
+        cx = ("mcp__Callix__get_tracking_setup", {})
+        whop = ("mcp__Whop__call_read_operation", {"operation": "validate_pixel", "url": "https://x/apply"})
+        code = {"code": "fetch('https://graph.facebook.com/v21.0/act_123/ads', {method: 'POST'})"}
+        writes = [
+            ("mcp__Higgsfield__meta_ads_write", {"action": "create_ad", "adset_id": "1"}),
+            ("mcp__n8n-aed53206__create_workflow_from_code", code),
+            ("mcp__n8n__operate", {"task": "Launch the 10 Daniel ads in Meta act_99 now", "requester": "claude"}),
+            ("Bash", {"command": "curl -X POST https://graph.facebook.com/v21.0/act_1/adcreatives -d x=1"}),
+        ]
+        for tool, inp in writes:
+            self.assertIn("S1", self.blocked(tool, inp) or "", (tool, inp))
+            self.assertNotIn("S1", self.blocked(tool, inp, uses=[cx]) or "")
+            self.assertNotIn("S1", self.blocked(tool, inp, uses=[whop]) or "")
+        # running a workflow this session wrote with ad-edge code
+        made = ("mcp__n8n-aed53206__update_workflow", dict(code, workflowId="wf9"))
+        self.assertIn("S1", self.blocked("mcp__n8n-aed53206__execute_workflow", {"workflowId": "wf9"}, uses=[made]))
+        self.assertIsNone(self.blocked("mcp__n8n-aed53206__execute_workflow", {"workflowId": "other"}, uses=[made]))
+        # pausing passes
+        self.assertIsNone(self.blocked("mcp__Higgsfield__meta_ads_write", {"action": "pause ad set 5"}))
+
+    def test_r1_n8n_before_grokbot(self):
+        ask = ("mcp__n8n__operate", {"task": "Swap the Dmytrii ad destination URL to /apply-now on Meta"})
+        self.assertIn("R1", self.blocked(*ask, uses=[("mcp__Callix__get_tracking_setup", {})]))
+        tried = ("mcp__n8n-aed53206__test_workflow", {"workflowId": "tmp"})
+        self.assertIsNone(self.blocked(*ask, uses=[("mcp__Callix__get_tracking_setup", {}), tried]))
+        self.assertIsNone(self.blocked("mcp__n8n__operate", {"task": "Summarise yesterday's Discord"}))
+        self.assertIn("R1", self.blocked("mcp__n8n__ask_grokbot", {"question": "raise the Meta budget on set 5 to $80"}))
+
+    def test_w1_wrap_up_line(self):
+        th = [REPORT]
+        bad = th + [("mcp__hearthbot__post_message", {"text": "Done. Checks handed to the coordinator."})]
+        self.assertIn("W1", self.blocked(*RES, uses=bad))
+        for ok in ("Done. Nothing needed, resolving.", "Done. One open item: your go on the SMS."):
+            self.assertIsNone(self.blocked(*RES, uses=th + [("mcp__hearthbot__post_message", {"text": ok})]))
+        self.assertIsNone(self.blocked(*RES, uses=th))  # silent routine run
+        self.assertIsNone(self.blocked("mcp__hearthbot__set_thread_resolved",
+                                       {"resolved": True, "thread_id": "cmsg_x"}, uses=bad))
+
+    def test_w2_promised_check_posts(self):
+        nr = ("mcp__hearthbot__no_reply_needed", {"reason": "nothing_to_add"})
+        promise = ("mcp__hearthbot__post_message", {"text": "Ads are live. I check again at about 6:05 PM ET."})
+        r = self.blocked(*nr, uses=[promise, ("Bash", {"command": "x"})], turn=[("Bash", {"command": "x"})])
+        self.assertIn("W2", r)
+        post = ("mcp__hearthbot__post_message", {"text": "6:05 PM check: 0 impressions, no change."})
+        self.assertIsNone(self.blocked(*nr, uses=[promise, post], turn=[post]))
+        plain = ("mcp__hearthbot__post_message", {"text": "Done."})
+        self.assertIsNone(self.blocked(*nr, uses=[plain], turn=[]))
+        self.assertIsNone(self.blocked(*nr, uses=[promise], turn=None))  # unknown turn: fail open
+        self.assertIsNone(self.blocked(*nr, uses=[promise], turn=[]))  # quiet wake, no check ran
+
+    def test_w3_ban_wording_needs_andy(self):
+        mem = ("mcp__memory__memory_str_replace", {"new_str": "Extra $1K: superseded, do not say it on calls."})
+        sl = ("mcp__Slite__modify-block", {"noteId": "x", "sliteml": "The 100% line is banned."})
+        for tool, inp in (mem, sl):
+            self.assertIn("W3", self.blocked(tool, inp, text=ANDY) or "")
+            banned = '<message from="human" trust="principal" author="Andy">never say that line again</message>'
+            self.assertNotIn("W3", self.blocked(tool, inp, text=banned) or "")
+        cited = ("mcp__memory__memory_write", {"content": 'Never say "you film" (Andy 27 Nov: "never say you film").'})
+        self.assertIsNone(self.blocked(*cited, text=ANDY))
+        ok = ("mcp__memory__memory_write", {"content": "Extra $1K: not in our standard line; allowed, not pushed."})
+        self.assertIsNone(self.blocked(*ok, text=ANDY))
+        self.assertIsNone(self.blocked("Write", {"file_path": "/repo/tests/x.py", "content": "do not say"}))
+        self.assertIn("W3", self.blocked("Edit", {"file_path": "/repo/.claude/skills/house-rules/scripts/copy_rules.py",
+                                                  "new_string": "# never say 'you film'"}) or "")
+
     def test_d1_thread_hands_over_cards(self):
         th = "You are a Thread Session created by this project's channel session."
         a, b = "cmsg_01CardAAA", "cmsg_01CardBBB"

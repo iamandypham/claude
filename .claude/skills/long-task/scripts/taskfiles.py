@@ -8,6 +8,9 @@ Lint rules (were prose in long-task/SKILL.md):
   checks.md  table header requirement | verdict | evidence | correction (leading/trailing pipes optional)
              verdict is pass, fail or open (a note may follow: "pass (code)")
              a pass row needs real evidence (not empty, "done", "ok", "yes", "-")
+  ads tasks (a folder named ads*/ *-ads* or a checks.md title about ads): checks.md needs a
+             conversion-signal row (pixel / Callix / CAPI / conversion event / tracking), rule S1,
+             Andy 12 Dec dreaming 211; the hook S1 blocks the ad write itself until it is read
   progress.md has every label (as 'Label:' or a '## Label' heading): Task, Outputs, Completed, Decisions, Open issues, Failed attempts, Next action
 """
 import argparse
@@ -57,6 +60,24 @@ def lint_checks(text):
     return problems
 
 
+SIGNAL_ROW = re.compile(r"pixel|callix|capi|conversion|signal|tracking|attribution|/events|validate_pixel", re.I)
+ADS_DIR = re.compile(r"(^|[/_-])ads?($|[/_-])", re.I)
+ADS_TITLE = re.compile(r"^#.*\b(ads?|ad ?sets?|creatives?|campaigns?)\b", re.I | re.M)
+
+
+def is_ads_task(d, text):
+    return bool(ADS_DIR.search(os.path.abspath(d))) or bool(ADS_TITLE.search(text))
+
+
+def lint_signal(text):
+    """S1: an ads task's checks.md has a row for the conversion signal (open is fine; it stays visible)."""
+    rows = [cells(l) for l in text.splitlines() if "|" in l and not re.fullmatch(r"[\s|:\-]+", l)]
+    if any(len(c) >= 2 and SIGNAL_ROW.search(c[0]) and c[0].lower() != "requirement" for c in rows):
+        return []
+    return ["checks.md: ads task with no conversion-signal row (S1): add '| destination page sends conversion "
+            "signal (pixel / Callix / Whop events read back) | open | | |' and fill it before any ad loads"]
+
+
 def lint_progress(text):
     return [f"progress.md: missing '{lab}:'" for lab in PROGRESS_LABELS
             if not re.search(rf"^[#*\s-]*{re.escape(lab)}\b[*\s]*(:|$)", text, re.M | re.I)]
@@ -69,7 +90,10 @@ def lint(d):
         if not os.path.exists(p):
             problems.append(f"{name}: missing in {d}")
         else:
-            problems += fn(open(p, encoding="utf-8").read())
+            body = open(p, encoding="utf-8").read()
+            problems += fn(body)
+            if name == "checks.md" and is_ads_task(d, body):
+                problems += lint_signal(body)
     return problems
 
 
