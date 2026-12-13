@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""PreToolUse hook: project-management rules a Claude project thread can't skip.
+
+Generic version of the rules hook built for one project (Dec 2026). Every rule blocks the tool
+call (exit 2, reason on stderr) and says what to do instead. Project-specific names, ids and
+tools live in pm_rules.json next to this file (or the path in PM_RULES_CONFIG); see README.md.
+
+  P2  A thread doesn't schedule its own later check (send_later): hand it to the coordinator.
+      A person's own ask ("remind me at 3") still works: initiation human_request/human_schedule.
+  P2b Even then, the session must be under bind_limit tokens (read with get_session first);
+      over it, use a fresh-session scheduled task.
+  P3  Scheduled tasks (create_trigger) start a fresh session per fire, and the prompt carries
+      the routine guard step (routine_guard) when one is configured.
+  P5  A thread resolves only after its archive report went to the coordinator, with
+      "Lessons:" and "Board:" lines. Scheduled routine runs skip the report.
+  K1  A session that wrote to the knowledge base logs it: a change-log row
+      ("YYYY-MM-DD · what · why · source") before it resolves.
+  K2  A message saying something is missing / not live / never ran / at zero names the check
+      behind it ("checked ...", read-back, execution id) or says "unchecked".
+  K3  Find before you write: no new KB page before a KB search this session.
+  A1  Outbound texts/emails (send_tools) only in a session where a person wrote.
+  C1  git commit runs check_script first; a failing check blocks the commit.
+  D1  Cards (decision/widget) get handed to the coordinator on a "Cards:" line before the thread
+      resolves; the coordinator can't end its turn with a handed-over card unresolved.
+  W1  The last post before resolving says "resolving" or names the open item.
+  W2  A post that promised "I check again at 6:05 PM" gets its result posted, even "no change".
+  G*  Gates from config: a write tool matching `write` is blocked until a tool matching `read`
+      ran this session (e.g. "check tracking before publishing a funnel", "read the pixel before
+      loading ads").
+  B*  Banned phrases from config: outgoing messages may not match `regex`.
+
+Fails open on its own errors: a bug here must never freeze every thread.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+DEFAULTS = {
+    "owner": "the owner",
+    "routine_mark": "one scheduled run of the routine",
+    "thread_mark": "You are a Thread Session",
+    "principal_mark": 'trust="principal"',
+    "bind_limit": 150000,
+    "routine_guard": "",
+    "check_script": "tools/check.sh",
+    "kb": {
+        "write_tools": [],
+        "log_tool": "",
+        "log_field": "sliteml",
+        "log_row": r"^\s*20\d\d-\d\d-\d\d\s*·",
+        "create_tool": "",
+        "create_exempt_title": "",
+        "search_tools": [],
+    },
+    "send_tools": r"^mcp__(Gmail__(send_message|reply|forward))$",
+    "gates": [],
+    "banned_phrases": [],
+}
+
+H = "mcp__hearthbot__"
+MSG_TOOLS = {H + "post_message", H + "edit_message", H + "message_coordinator", H + "message_thread",
+             H + "request_decision", H + "update_progress_checklist"}
+CARD_TOOLS = {H + "request_decision", H + "post_widget"}
+TURN_END = {H + "no_reply_needed"}
+RESOLVE = H + "set_thread_resolved"
+NEG_CLAIM = re.compile(
+    r"\b(not (yet )?(created|recorded|connected|live|sent|running)|never (recorded|ran|sent|created|fired)"
+    r"|(0|zero|no) (bookings?|leads?|sales|events?|results?)\b"
+    r"|(doesn'?t|does not|isn'?t|is not|wasn'?t|was not) (send|sending|sent|live|connected|running|created))", re.I)
+CHECK_NAMED = re.compile(r"checked|unchecked|read-?back|verified|exec(ution)?\s*(id\s*)?#?\d|\bper (the )?(live|api)", re.I)
+CARDS_LINE = re.compile(r"Cards?:\s*((?:cmsg_[A-Za-z0-9]+[\s,;/]*(?:and\s+)?)+)")
+CMSG = re.compile(r"cmsg_[A-Za-z0-9]+")
+RELAY = re.compile(r"<relay\b.*?</relay>", re.S)
+USED = re.compile(r'"used_tokens"\s*:\s*(\d+)')
+WRAP = re.compile(r"\bresolving\b|\bopen item\b|\bstill open\b|\bopen:\s|\bone open\b|\bwaiting on you\b|\bneeds you\b", re.I)
+PROMISE = re.compile(
+    r"\b(i|we)(\s+will|'ll|\s+am going to)?\s+(re-?)?(check|look|read)\s+(again|back|in)?\s*(it|this|that|them)?\s*"
+    r"(at|around|about|by|~)(\s+(about|around|roughly))?\s*~?\s*\d{1,2}(:\d\d)?\s*(am|pm)\b"
+    r"|\bnext check\b.{0,20}\b\d{1,2}(:\d\d)?\s*(am|pm)\b"
+    r"|\bcheck(ing)?[- ]in (at|around|about|~)\s*~?\s*\d{1,2}(:\d\d)?\s*(am|pm)\b", re.I)
+
+
+def load_config(path=None):
+    cfg = json.loads(json.dumps(DEFAULTS))
+    path = path or os.environ.get("PM_RULES_CONFIG") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "pm_rules.json")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            user = json.load(f)
+        kb = dict(cfg["kb"], **user.get("kb", {}))
+        cfg.update(user)
+        cfg["kb"] = kb
+    return cfg
+
+
+def walk(path, fn):
+    if not path or not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            stack = [obj]
+            while stack:
+                x = stack.pop()
+                if isinstance(x, dict):
+                    fn(x)
+                    stack.extend(x.values())
+                elif isinstance(x, list):
+                    stack.extend(x)
+
+
+def transcript(path):
+    """(tool_uses, raw_text) for this session so far."""
+    uses = []
+    walk(path, lambda x: uses.append((x["name"], x.get("input") or {}))
+         if x.get("type") == "tool_use" and "name" in x else None)
+    raw = ""
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            raw = f.read()
+    return uses, raw.replace('\\"', '"')
+
+
+def results_of(path, match):
+    """Tool-result text for tool uses where match(name, input) is true, in order."""
+    ids, out = set(), []
+
+    def fn(x):
+        if x.get("type") == "tool_use" and match(x.get("name"), x.get("input") or {}):
+            ids.add(x.get("id"))
+        elif x.get("type") == "tool_result" and x.get("tool_use_id") in ids:
+            out.append(json.dumps(x.get("content")))
+    walk(path, fn)
+    return out
+
+
+def card_ids(path):
+    ids = []
+    for r in results_of(path, lambda n, i: n in CARD_TOOLS):
+        ids += [m for m in CMSG.findall(r) if m not in ids]
+    return ids
+
+
+def own_usage(path):
+    last = None
+    for r in results_of(path, lambda n, i: n == "mcp__claude-code-remote__get_session" and not i.get("session_id")):
+        m = USED.search(r.replace('\\"', '"'))
+        if m:
+            last = int(m.group(1))
+    return last
+
+
+def turn_uses(path):
+    """Tool uses since the latest wake (a new user turn), or None if unknown."""
+    if not path or not os.path.exists(path):
+        return None
+    turn = []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            msg = obj.get("message") if isinstance(obj, dict) else None
+            if obj.get("type") == "user" and isinstance(msg, dict):
+                c = msg.get("content")
+                blocks = c if isinstance(c, list) else [{"type": "text", "text": c}]
+                if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks) and "<wake " in json.dumps(c):
+                    turn = []
+            elif obj.get("type") == "assistant" and isinstance(msg, dict):
+                turn += [(b.get("name"), b.get("input") or {}) for b in msg.get("content") or []
+                         if isinstance(b, dict) and b.get("type") == "tool_use"]
+    return turn
+
+
+def posts(uses):
+    return [i.get("text") or "" for n, i in uses if n == H + "post_message"]
+
+
+def self_resolve(tool, inp):
+    return tool == RESOLVE and inp.get("resolved") is True and not inp.get("thread_id")
+
+
+def d1(tool, inp, uses, text, cards, cfg):
+    thread = cfg["thread_mark"] in text or cfg["routine_mark"] in text
+    if thread and self_resolve(tool, inp):
+        sent = " ".join(json.dumps(i) for n, i in uses if n == H + "message_coordinator")
+        handed = {c for m in CARDS_LINE.finditer(sent) for c in CMSG.findall(m.group(1))}
+        missing = [c for c in cards if c not in handed]
+        if missing:
+            return ("D1: your cards also sit in the project chat and only the coordinator can resolve them. "
+                    "Put them on a \"Cards:\" line in your message to the coordinator: Cards: "
+                    + ", ".join(missing) + ". Then resolve.")
+    if not thread and (tool in TURN_END or (tool == H + "post_message" and inp.get("last_message"))):
+        own = " ".join(json.dumps(i) for n, i in uses if n in (H + "message_coordinator", H + "message_thread"))
+        relayed = " ".join(RELAY.findall(text))
+        asked = []
+        for m in CARDS_LINE.finditer(relayed):
+            asked += [c for c in CMSG.findall(m.group(1)) if c not in asked and c not in own]
+        done = {i.get("thread_id") for n, i in uses if n == RESOLVE and i.get("resolved") is True}
+        left = [c for c in asked if c not in done]
+        if left:
+            return ("D1: a thread handed over cards to resolve. Call set_thread_resolved resolved=true "
+                    "thread_id=<id> for each: " + ", ".join(left) + ". Then end the turn.")
+    return None
+
+
+def gates(tool, inp, uses, cfg):
+    for g in cfg.get("gates") or []:
+        if not re.search(g["write"], tool):
+            continue
+        if g.get("input") and not re.search(g["input"], json.dumps(inp), re.I):
+            continue
+        if not any(re.search(g["read"], n) for n, _ in uses):
+            return f"{g.get('id', 'G')}: {g['message']}"
+    return None
+
+
+def check(tool, inp, uses, text, cfg=None, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None):
+    """Return a block reason, or None to allow."""
+    cfg = cfg or load_config()
+    kb = cfg["kb"]
+    routine = cfg["routine_mark"] in text
+    owner = cfg["owner"]
+
+    r = gates(tool, inp, uses, cfg) or d1(tool, inp, uses, text, list(cards), cfg)
+    if r:
+        return r
+
+    if self_resolve(tool, inp):
+        p = posts(uses)
+        if p and not WRAP.search(p[-1]):
+            return (f"W1: {owner} shouldn't have to ask \"good to resolve?\". Post a wrap-up that ends with "
+                    "\"Nothing needed, resolving.\" or names the one open item, then resolve.")
+
+    if tool in TURN_END and turn is not None:
+        prior = uses[:len(uses) - len(turn)] if turn else uses
+        p = posts(prior)
+        worked = any(not (n or "").startswith(H) for n, _ in turn)
+        if p and PROMISE.search(p[-1]) and worked and not posts(turn):
+            return ("W2: your last post promised a check at a set time (\"" + PROMISE.search(p[-1]).group(0)
+                    + "\"). Post the result now in one line, even if nothing changed, then end the turn.")
+
+    if tool == "mcp__claude-code-remote__send_later":
+        if inp.get("initiation") in ("human_request", "human_schedule"):
+            if usage is not None and usage < cfg["bind_limit"]:
+                return None
+            return (f"P2b: a reminder bound to this session needs it under {cfg['bind_limit']:,} tokens. Call "
+                    "get_session (no session_id) first" + ("" if usage is None else f"; it is at {usage:,}")
+                    + ". Over the limit, use create_trigger with create_new_session_on_fire true and a "
+                    "self-contained prompt, and say where the check went.")
+        return ("P2: a thread doesn't schedule its own later check. Hand it to the coordinator with "
+                "message_coordinator (what, when, how), then resolve. Use send_later only when a person "
+                "asked for that reminder (initiation human_request).")
+
+    if tool == "mcp__claude-code-remote__create_trigger":
+        if not inp.get("create_new_session_on_fire"):
+            return "P3: scheduled tasks start a fresh session each fire (create_new_session_on_fire true)."
+        guard = cfg.get("routine_guard")
+        if guard and guard not in (inp.get("prompt") or ""):
+            return f"P3: the prompt needs the routine guard step first (\"{guard}\")."
+        return None
+
+    if tool == RESOLVE and inp.get("resolved") is True:
+        row = re.compile(kb["log_row"])
+        wrote = [i for n, i in uses if n in kb["write_tools"]]
+        logged = any(n == kb["log_tool"] and row.match(i.get(kb["log_field"]) or "") for n, i in uses)
+        if wrote and any(not row.match(i.get(kb["log_field"]) or "") for i in wrote) and not logged:
+            return ("K1: this session changed the knowledge base but wrote no change-log row. Add one: "
+                    "'YYYY-MM-DD · what changed (ids) · why · source/approval'. Then resolve.")
+        if routine or inp.get("thread_id"):
+            return None
+        reports = [json.dumps(i) for n, i in uses if n == H + "message_coordinator"]
+        if not any("Lessons:" in x and "Board:" in x for x in reports):
+            return ("P5: before resolving, send the coordinator the archive report (message_coordinator): what "
+                    "was asked; what changed (ids, rollback); what was tested + evidence or 'not yet tested'; "
+                    "what's open/handed over; where it's recorded; plus 'Lessons: <n>|none' and "
+                    "'Board: closed/updated|none'.")
+        return None
+
+    if kb["create_tool"] and tool == kb["create_tool"]:
+        if kb["create_exempt_title"] and (inp.get("title") or "").startswith(kb["create_exempt_title"]):
+            return None
+        if not any(n in kb["search_tools"] for n, _ in uses):
+            return ("K3: find before you write. Search the knowledge base for this topic first and build on "
+                    "the page it finds; create a new page only when none exists.")
+        return None
+
+    if re.search(cfg["send_tools"], tool):
+        if cfg["principal_mark"] in text:
+            return None
+        return ("A1: no person wrote in this session, so nothing goes out to a lead, client or customer from "
+                "here. Draft it and ask for the go in the project chat.")
+
+    if tool in MSG_TOOLS:
+        blob = json.dumps(inp, ensure_ascii=False)
+        for b in cfg.get("banned_phrases") or []:
+            m = re.search(b["regex"], blob, re.I)
+            if m:
+                return f"{b.get('id', 'B')}: \"{m.group(0)}\": {b['message']}"
+
+    if tool in (H + "post_message", H + "edit_message"):
+        msg = inp.get("text") or ""
+        m = NEG_CLAIM.search(msg)
+        if m and not CHECK_NAMED.search(msg):
+            return (f"K2: the message says \"{m.group(0)}\" without naming the check behind it. Read the live "
+                    "state first and name it (\"checked ...\", read-back, execution id), or write "
+                    "\"unchecked\" in that sentence.")
+        return None
+
+    if tool == "Bash" and re.search(r"(^|[;&|]\s*|\s)git\s+(-C\s+\S+\s+)?commit\b", inp.get("command") or ""):
+        m = re.search(r"git\s+-C\s+(\S+)", inp["command"])
+        repo = m.group(1) if m else cwd
+        script = os.path.join(repo, cfg["check_script"])
+        if not os.path.exists(script):
+            return None
+        r = run(["sh", script], cwd=repo, capture_output=True, text=True, timeout=280)
+        if r.returncode != 0:
+            tail = (r.stdout + r.stderr).strip().splitlines()[-15:]
+            return f"C1: {cfg['check_script']} failed; fix it before committing.\n" + "\n".join(tail)
+    return None
+
+
+def main():
+    if sys.stdin.isatty():
+        print(__doc__)
+        print("usage: Claude Code runs this as a PreToolUse hook (JSON on stdin). See README.md.")
+        return 0
+    try:
+        data = json.load(sys.stdin)
+        path = data.get("transcript_path")
+        tool = data.get("tool_name", "")
+        uses, text = transcript(path)
+        reason = check(tool, data.get("tool_input") or {}, uses, text, cwd=data.get("cwd") or ".",
+                       cards=card_ids(path) if tool == RESOLVE else (),
+                       turn=turn_uses(path) if tool in TURN_END else None,
+                       usage=own_usage(path) if tool == "mcp__claude-code-remote__send_later" else None)
+    except Exception:  # fail open on our own bugs
+        return 0
+    if reason:
+        print(reason, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
