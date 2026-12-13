@@ -2,7 +2,7 @@
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript, card_ids
+from project_rules import check, transcript, card_ids, own_usage
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -20,7 +20,26 @@ class P(unittest.TestCase):
         t = "mcp__claude-code-remote__send_later"
         self.assertIn("P2", self.blocked(t, {"initiation": "own_followup", "message": "check stats"}))
         self.assertIn("P2", self.blocked(t, {"initiation": "own_initiative"}))
-        self.assertIsNone(self.blocked(t, {"initiation": "human_request"}))
+        self.assertIsNone(self.blocked(t, {"initiation": "human_request"}, usage=90000))
+
+    def test_p2b_reminder_needs_small_session(self):
+        t = "mcp__claude-code-remote__send_later"
+        self.assertIn("P2b", self.blocked(t, {"initiation": "human_request"}))  # usage unread
+        r = self.blocked(t, {"initiation": "human_request"}, usage=281325)
+        self.assertIn("P2b", r); self.assertIn("281,325", r)
+        self.assertIsNone(self.blocked(t, {"initiation": "human_schedule"}, usage=149999))
+
+    def test_p2b_own_usage_reads_self_only(self):
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        gs = "mcp__claude-code-remote__get_session"
+        f.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "o", "name": gs, "input": {"session_id": "session_other"}}]}}) + "\n")
+        f.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "o", "content": '{"used_tokens":281325}'}]}}) + "\n")
+        f.close()
+        self.assertIsNone(own_usage(f.name))
+        with open(f.name, "a") as g:
+            g.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": "s", "name": gs, "input": {}}]}}) + "\n")
+            g.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": "s", "content": [{"type": "text", "text": '{"context_usage":{"used_tokens":120500}}'}]}]}}) + "\n")
+        self.assertEqual(own_usage(f.name), 120500)
 
     def test_p3_trigger(self):
         t = "mcp__claude-code-remote__create_trigger"
@@ -228,6 +247,15 @@ class P(unittest.TestCase):
         self.assertIsNone(self.blocked("mcp__hearthbot__post_message", {"text": "mid-turn note"}, text=relay))
         # a thread that sees the line (its own report) is never asked to resolve the cards
         self.assertIsNone(self.blocked(*nr, text=relay + " You are a Thread Session"))
+        # a scheduled routine run is a thread too
+        self.assertIsNone(self.blocked(*nr, text=relay + " " + ROUTINE))
+
+    def test_d1_ignores_cards_read_from_other_threads(self):
+        a = "cmsg_01CardAAA"
+        seen = '{"thread_id":"cmsg_x","messages":[{"body":"Archive report. Cards: %s (answered). Lessons: none."}]}' % a
+        nr = ("mcp__hearthbot__no_reply_needed", {"reason": "nothing_to_add"})
+        self.assertIsNone(self.blocked(*nr, text=seen))
+        self.assertIsNone(self.blocked("mcp__hearthbot__post_message", {"text": "x", "last_message": True}, text=seen))
 
     def test_d1_card_ids_from_transcript(self):
         f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)

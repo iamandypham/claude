@@ -7,6 +7,10 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
 
   P2  send_later from a thread: later checks go to the coordinator (project rule 2). A person's
       own ask ("remind me at 3") still works: initiation human_request / human_schedule.
+  P2b send_later even on a person's ask: this session's own context must be under 150k tokens,
+      read with get_session (no session_id) earlier in the session; over 150k (or unread) the
+      reminder goes to a fresh-session create_trigger with a self-contained prompt (spend rule:
+      never bind a task to a session over 150k; dreaming 225, Daniel ads thread at 281k).
   P3  create_trigger: fresh session per fire + backup-guard STEP 0 (claim_routine_run) in the
       prompt (spend rules 30 Nov; Slite tEdcH7OLnHU_29). Never bound to a session.
   P5  set_thread_resolved(true): the archive report went to the coordinator first, with
@@ -46,7 +50,10 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
   D1  Cards don't linger (Andy 11 Dec 4:51 PM ET: decision and widget cards "show on mobile and they
       don't auto resolve. Can we fix that? So my view is clean"). A thread's cards also appear in
       the project chat as their own items, and only the coordinator can resolve those
-      (set_thread_resolved with thread_id). (a) A thread can't resolve itself until every card it
+      (set_thread_resolved with thread_id). Only "Cards:" lines that reached this session as a relay
+      (<relay ...>...</relay>) count for (b); lines seen in read_thread / tool output never do, and a
+      scheduled routine run is a thread (dreaming 225, 13 Dec: D1 blocked a dreaming run that had
+      only read other threads' archive reports). (a) A thread can't resolve itself until every card it
       posted (request_decision, post_widget) is named in a message to the coordinator on a
       "Cards:" line. (b) The coordinator can't end a turn (no_reply_needed, post_message with
       last_message) while a "Cards: cmsg_..." id it was sent has not been resolved with
@@ -140,6 +147,9 @@ CARD_TOOLS = {"mcp__hearthbot__request_decision", "mcp__hearthbot__post_widget"}
 CARDS_LINE = re.compile(r"Cards?:\s*((?:cmsg_[A-Za-z0-9]+[\s,;/]*(?:and\s+)?)+)")
 CMSG = re.compile(r"cmsg_[A-Za-z0-9]+")
 THREAD_MARK = "You are a Thread Session"
+RELAY = re.compile(r"<relay\b.*?</relay>", re.S)
+USED = re.compile(r'"used_tokens"\s*:\s*(\d+)')
+BIND_LIMIT = 150000
 TURN_END = {"mcp__hearthbot__no_reply_needed"}
 
 
@@ -172,7 +182,7 @@ def card_ids(path):
 
 def d1(tool, inp, uses, text, cards):
     """D1: every card gets resolved: the thread hands its card ids over, the coordinator resolves them."""
-    thread = THREAD_MARK in text
+    thread = THREAD_MARK in text or ROUTINE_MARK in text
     if thread and tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True \
             and not inp.get("thread_id"):
         sent = " ".join(json.dumps(i) for n, i in uses if n == "mcp__hearthbot__message_coordinator")
@@ -190,7 +200,8 @@ def d1(tool, inp, uses, text, cards):
         own = " ".join(json.dumps(i) for n, i in uses if n in ("mcp__hearthbot__message_coordinator",
                                                                "mcp__hearthbot__message_thread"))
         asked = []
-        for m in CARDS_LINE.finditer(text):
+        relayed = " ".join(RELAY.findall(text))
+        for m in CARDS_LINE.finditer(relayed):
             for c in CMSG.findall(m.group(1)):
                 if c not in asked and c not in own:
                     asked.append(c)
@@ -202,6 +213,34 @@ def d1(tool, inp, uses, text, cards):
                     "set_thread_resolved resolved=true thread_id=<id> for each: " + ", ".join(left)
                     + ". Then end the turn.")
     return None
+
+
+def own_usage(path):
+    """used_tokens from this session's latest get_session call on itself (no session_id), or None."""
+    if not path or not os.path.exists(path):
+        return None
+    mine, last = set(), None
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            stack = [obj]
+            while stack:
+                x = stack.pop()
+                if isinstance(x, dict):
+                    if x.get("type") == "tool_use" and x.get("name") == "mcp__claude-code-remote__get_session" \
+                            and not (x.get("input") or {}).get("session_id"):
+                        mine.add(x.get("id"))
+                    elif x.get("type") == "tool_result" and x.get("tool_use_id") in mine:
+                        m = USED.search(json.dumps(x.get("content")).replace('\\"', '"'))
+                        if m:
+                            last = int(m.group(1))
+                    stack.extend(x.values())
+                elif isinstance(x, list):
+                    stack.extend(x)
+    return last
 
 
 def turn_uses(path):
@@ -435,7 +474,7 @@ def w3(tool, inp, text):
             "Andy says it is banned.")
 
 
-def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None):
+def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None):
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
@@ -445,7 +484,12 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
         return reason
     if tool == "mcp__claude-code-remote__send_later":
         if inp.get("initiation") in ("human_request", "human_schedule"):
-            return None
+            if usage is not None and usage < BIND_LIMIT:
+                return None
+            return ("P2b: a reminder bound to this session needs it under 150k tokens. Call get_session "
+                    "(no session_id) first" + ("" if usage is None else f"; it is at {usage:,}") + ". Over 150k, "
+                    "use create_trigger with create_new_session_on_fire true, run_once_at, a self-contained "
+                    "prompt and the claim_routine_run STEP 0, and say where the check went.")
         return ("P2: a thread doesn't schedule its own later check. Hand it to the coordinator with "
                 "message_coordinator (what, when, how), then resolve. Use send_later only when a "
                 "person asked for that reminder (initiation human_request).")
@@ -529,8 +573,9 @@ def main():
         tool = data.get("tool_name", "")
         cards = card_ids(data.get("transcript_path")) if tool == "mcp__hearthbot__set_thread_resolved" else ()
         turn = turn_uses(data.get("transcript_path")) if tool in TURN_END else None
+        usage = own_usage(data.get("transcript_path")) if tool == "mcp__claude-code-remote__send_later" else None
         reason = check(tool, data.get("tool_input") or {}, uses, text,
-                       cwd=data.get("cwd") or ".", cards=cards, turn=turn)
+                       cwd=data.get("cwd") or ".", cards=cards, turn=turn, usage=usage)
     except Exception:  # fail open on our own bugs
         return 0
     if reason:
