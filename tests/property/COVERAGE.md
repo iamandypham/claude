@@ -17,6 +17,7 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | MOVED-1203 v5b naive Chicago times (ms included) parse to the real instant | same | ChicagoTimes |
 | OVERLAP-1129 another lead's overrun recording ignored | same | other_leads_overrun_does_not_change_decision |
 | FAILSAFE Fathom/Callix unreadable never auto no-show | same | never_noshow_with_doubt |
+| RESCHED-1213 "can we do 430?" / "not gonna be back home in time" before the call = cancelled (Albert 10 Dec) | same (d6ff0b72) | time_change_text_before_call_is_cancelled |
 | Setter STL: no text on reschedules; 8 AM-9 PM ET; 30-min dedupe by contact or phone | Nathan STL BbUcL7H2AYZJ4x4W (486d101b) | test_n8n_fixes.NathanTexts |
 | ManyChat keywords kept (short comments); "this offer is garbage" still deleted; hide needs permission; dry run never deletes | Comment auto-delete Z5NleLuQPXqP7jm7 (14cfa6f0) | CommentDeleter |
 | Calendly window: smallest of 48..168 h with 8 open slots; base date rules kept | Dynamic window 3a440u77x6M5moZd (1bfb2f4f) | BookingWindow |
