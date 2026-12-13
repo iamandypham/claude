@@ -1,0 +1,33 @@
+{
+  "owner": "the owner",
+  "bind_limit": 150000,
+  "routine_guard": "",
+  "check_script": "tools/check.sh",
+  "kb": {
+    "write_tools": ["mcp__Slite__append-blocks", "mcp__Slite__update-note", "mcp__Slite__edit-document",
+                    "mcp__Slite__modify-block", "mcp__Slite__modify-range", "mcp__Slite__remove-blocks",
+                    "mcp__Slite__create-note", "mcp__Slite__update-table"],
+    "log_tool": "mcp__Slite__append-blocks",
+    "log_field": "sliteml",
+    "log_row": "^\\s*20\\d\\d-\\d\\d-\\d\\d\\s*·",
+    "create_tool": "mcp__Slite__create-note",
+    "create_exempt_title": "KB Change Log",
+    "search_tools": ["mcp__Slite__search-notes", "mcp__Slite__ask-slite"]
+  },
+  "send_tools": "^mcp__(Gmail__(send_message|reply|forward)|Project_Blue__(send_message|send_group_message|start_facetime_call)|Slack__slack_send_message)$",
+  "gates": [
+    {
+      "id": "G1",
+      "write": "^mcp__n8n-[0-9a-f]+__(create_workflow_from_code|update_workflow|publish_workflow|restore_workflow_version)$",
+      "read": "^mcp__n8n-[0-9a-f]+__(get_workflow_details|get_workflow_version|get_workflow_history)$",
+      "message": "back up first: read the workflow (get_workflow_details / get_workflow_history) and note the version id you can roll back to, then change it."
+    }
+  ],
+  "banned_phrases": [
+    {
+      "id": "B1",
+      "regex": "\\bshared[- ]browser\\b",
+      "message": "every thread can use the browser at once. Rewrite the message without it."
+    }
+  ]
+}
