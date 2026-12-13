@@ -11,6 +11,7 @@ A separate run with its own budget reads many threads at once and spots what no 
 - Memory: `memory_list /channel_private/ include_preview=true`, then `memory_read` what bears on the findings. Note each file's updated date.
 - Threads: `list_threads since=<last run, or 7 days>`, `read_thread` each active one. Count only Andy's messages and replies, not checklist edits.
 - `/mnt/project-files/meta/flywheel/lessons.md` rows since the last run first (cheap index), then the transcripts for corrections nobody logged.
+- Sunday Slite reconciliation (one Sonnet helper; put every id in its brief, a helper can't guess them): last week's KB Change Log page. Since 14 Dec 2026 there is one page a week, "KB Change Log — YYYY-MM-DD week" (the Monday), and its id is in "How bots read this KB" lYF31c5_Gh7nL9. The Dec 2026 monthly page K4Ugrr0_pJol7X (~346k chars) is search-only, and dP_C7bFN6tSA7k is never read. n8n edits come from data table nWEBTPMlWaLzE8Ck "n8n_weekly_changes" in n8n project imcRKAcU4NDOgznS. Anything that can't be checked goes to Open conflicts register GMe3SRERIb2TN5.
 - Last run's folder `/mnt/project-files/meta/dreaming-<date>/`: skip proposals Andy rejected unless there is new evidence.
 
 ## Steps
