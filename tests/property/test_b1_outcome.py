@@ -8,6 +8,7 @@ run through node.js. Each test names the fix it holds in place:
   MOVED-1203    a move text, a rebooking, or another upcoming booking is never auto no-show
   OVERLAP-1129  a closer recording that belongs to another booked lead does not change the decision
   FAILSAFE      Fathom or Callix unreadable is never auto no-show
+  RESCHED-1213  "can we do 430?" / "not gonna be back home in time" before the call = CANCELLED (Albert 10 Dec)
 """
 import datetime as dt
 import os
@@ -33,7 +34,10 @@ FIRST = ["jordan", "maria", "deshawn", "li", "ahmed", "keisha", "tomas"]
 LAST = ["rivera", "nguyen", "okafor", "smith", "haddad", "kowalski"]
 JOIN_SLOT = ["i'm here", "Im here now", "tried calling you", "are you on?", "i'm waiting", "I'm on now"]
 JOIN_ANY = ["I'm in the zoom", "nobody was there", "where's the link", "no one showed up"]
-CANCEL = ["need to cancel", "can we reschedule", "can't make it", "something came up", "stuck at work", "another day?"]
+CANCEL = ["need to cancel", "can we reschedule", "can't make it", "something came up", "stuck at work", "another day?",
+          "Sorry can we do 430?", "Not gonna be back home in time", "won't be home in time", "can we do 4:30 instead"]
+RESCHED_1213 = ["Sorry can we do 430?", "Not gonna be back home in time", "I won't be back in time", "can't get there in time",
+                "can we do 5", "can you do it at 4:30?"]
 MOVE = ["can we do tomorrow", "I thought I booked it for later", "wrong day sorry", "can you make 3pm work", "on the 4th?"]
 NEUTRAL = ["ok", "thanks", "sounds good", "cool", "got it"]
 
@@ -156,6 +160,13 @@ class DecideOutcome(unittest.TestCase):
         else:
             s["calendly"] = {"resource": {"status": "canceled", "rescheduled": True}}
         self.assertIn(decide(s)["decision"], {"CANCELLED", "UNSURE", "SHOWED"})
+
+    @settings(max_examples=150, deadline=None)
+    @given(scenario(pass_="final", clean=True), st.sampled_from(RESCHED_1213), st.integers(5, 23 * 60))
+    def test_time_change_text_before_call_is_cancelled(self, s, text, before_min):
+        """RESCHED-1213: Albert 10 Dec texted "Sorry can we do 430?" / "Not gonna be back home in time" 20 min before; final pass = CANCELLED."""
+        s["msgs"].append(sms(text, s["a"]["startMs"] - before_min * MIN))
+        self.assertEqual(decide(s)["decision"], "CANCELLED", text)
 
     @settings(max_examples=150, deadline=None)
     @given(scenario())
