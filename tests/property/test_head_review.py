@@ -60,6 +60,12 @@ class Moves(unittest.TestCase):
         self.assertIn("too early: worked", flags)  # same-day moves are not failures yet (SW-PROJECT)
         self.assertEqual(part, 0.75)
 
+    def test_rule_rows_read_action_name_why_and_card_not_doubled(self):
+        v = {"breaches": [{"rule": "AH-R7", "id": "1", "name": "GEO-CA10", "action": "pause", "why": "CPBC $1,562"}],
+             "card": {"lines": ["GEO-CA10: CPBC $1,562 [AH-R7]"]}}
+        self.assertEqual(hr.moves_in(v), ["pause GEO-CA10: CPBC $1,562"])
+        self.assertEqual(hr.moves_in({"card": {"lines": ["x line"]}}), ["x line"])
+
     def test_sync_is_idempotent(self):
         runs = {"close-head": {"2026-12-13": {"moves": [{"move": "re-close drafts"}], "hq_cards": [{"name": "[C→D] k: x"}]}}}
         new = hr.sync([], runs)
@@ -121,6 +127,12 @@ class Change(unittest.TestCase):
                             "bid cap", "new kill rule"]), st.sampled_from(["a.md", "x/close_head.py", "doctrine.md"]))
     def test_money_or_ads_is_always_a_proposal(self, text, target):
         self.assertEqual(hr.classify(target, text), "propose")
+
+    def test_only_lines_in_decide(self):
+        change = "Out:\n- fix the spend gap last\nIn:\n- fix unknown-source bookings first\n"
+        self.assertEqual(hr.classify("/x/data-head-prompt.md", change), "apply")
+        self.assertEqual(hr.classify("/x/data-head-prompt.md", change + "- then pause the set\n"), "propose")
+        self.assertEqual(hr.classify("/x/a.md", "In:\n- raise budget\nOut:\n- read GHL\n"), "propose")
 
     def test_code_is_pr_and_prompt_is_apply(self):
         self.assertEqual(hr.classify(".claude/skills/house-rules/scripts/show_head.py", "count cancels"), "pr")

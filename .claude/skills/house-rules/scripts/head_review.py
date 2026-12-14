@@ -22,7 +22,8 @@ improving? -> the coordinator, through this review; "yes lets do every monday, w
   HR-CHANGE  the playbook change for the weakest head is classified: "propose" when it touches money or ads
              (budget, spend, bids, pause/launch/raise, kill or scale rules, R5/R7/R10, AH-AUTO-700); else "pr" for
              repo code (.py, tests); else "apply" for a prompt or doctrine .md under the swarm/head folders, which
-             needs a backup copy first. Money/ads always wins: Andy decides those.
+             needs a backup copy first. Money/ads always wins: Andy decides those. Only the lines the change puts in
+             count (an "In:" block, up to "Out:"); old lines it removes don't.
   HR-CARD    the scorecard (REVIEW_PATH) has SECTIONS, names the code's weakest head, and a "Change: apply|pr|propose"
              line that matches classify(); "apply" needs "Backup: <path>" that exists (hook H7 blocks finishing).
   HR-LOG     the hook appends every refusal in a head run to REFUSALS (jsonl: date, head, rule, tool).
@@ -126,18 +127,33 @@ def move_id(head, date, text):
     return hashlib.sha1(f"{head}|{date}|{text}".encode()).hexdigest()[:12]
 
 
+def move_text(m):
+    """One move as text. Rule rows (breach / hand-off / auto-pause) read 'action name: why' (dry run 14 Dec: bare
+    ad set names were useless in the ledger)."""
+    if isinstance(m, str):
+        return m.strip()
+    if not isinstance(m, dict):
+        return ""
+    t = m.get("move") or m.get("ask") or m.get("text") or m.get("note") or ""
+    if not t and (m.get("action") or m.get("why")):
+        t = " ".join(str(x) for x in (m.get("action"), m.get("name") or m.get("id")) if x)
+        t = f"{t}: {m['why']}" if m.get("why") else t
+    return str(t or m.get("name") or "").strip()
+
+
 def moves_in(verdict):
-    """Move texts a verdict proposed (not padded with levers: only the head's own moves count)."""
+    """Move texts a verdict proposed (not padded with levers: only the head's own moves count). The Ads card's
+    lines repeat its breaches, so they count only when the verdict has no breaches."""
     out = []
     for key in MOVE_KEYS:
         for m in verdict.get(key) or []:
-            t = m if isinstance(m, str) else (m.get("move") or m.get("ask") or m.get("name") or m.get("text")
-                                              or m.get("note") or m.get("why") or "") if isinstance(m, dict) else ""
+            t = move_text(m)
+            if t and t not in out:
+                out.append(t)
+    if not verdict.get("breaches"):
+        for t in (verdict.get("card") or {}).get("lines") or []:
             if str(t).strip() and t not in out:
                 out.append(str(t).strip())
-    for t in (verdict.get("card") or {}).get("lines") or []:
-        if str(t).strip() and t not in out:
-            out.append(str(t).strip())
     return out
 
 
@@ -250,8 +266,16 @@ def pick(heads, last_change=None, today=None):
     return {"weakest": weakest, "new": new}
 
 
+def lines_in(text):
+    """The new text of a change: the part after a line 'In:' (up to 'Out:'), else all of it. Only what the change
+    PUTS IN decides money/ads (dry run 14 Dec: old lines naming a 'spend gap' made a data fix a proposal)."""
+    text = text or ""
+    m = re.search(r"^In:\s*$(.*?)(?=^Out:\s*$|\Z)", text, re.M | re.S)
+    return m.group(1) if m else text
+
+
 def classify(target, text):
-    if MONEY.search(text or ""):
+    if MONEY.search(lines_in(text)):
         return "propose"
     if str(target).endswith(".py") or "/tests/" in str(target) or str(target).startswith(("tests/", ".claude/")):
         return "pr"
