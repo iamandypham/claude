@@ -40,6 +40,10 @@ it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy
   AH-MONTHU      (R6) Mon/Thu are change days: the head only reads, writes hand-offs and its scoreboard row;
                  no card, no pause (the 8:47 AM ET change-day task owns the day).
   SW-*           Swarm HQ run card, answers to HQ cards, KPIs, cash ROAS, stuck/research and Slite memory: swarm.py.
+  AH-DATA        (Data head, Andy 14 Dec: "make sure all decisions are being made on correct inputs") inputs must be the
+                 n8n builder's stamped record (data_head.py inputs: "_stamp" = sha256 of its numbers_json) with
+                 freshness spend, bookings and Meta status "verified"; otherwise AH-DATA-UNVERIFIED is flagged and no
+                 auto-pause runs (breaches go on the normal card). The verdict carries inputs_stamp for hook H4.
   AH-ONECARD     at most one card a day, only for a pause breach, never while a card is pending; the card text
                  and its pause targets come from here, and a pause runs only for those ids after Andy's tap.
 
@@ -115,6 +119,15 @@ FATIGUE_FREQ = 3.0
 FATIGUE_DRIFT = 1.5
 
 
+FRESH_KEYS = ("spend", "bookings", "meta_status")
+
+
+def data_verified(inp):
+    """AH-DATA: stamped by the n8n builder and fresh (spend <26h, bookings <6h, Meta read this run)."""
+    fresh = inp.get("freshness") or {}
+    return bool(inp.get("_stamp")) and all(fresh.get(k) == "verified" for k in FRESH_KEYS)
+
+
 def auto_700_ok(row, date, attribution_ok, inp=None):
     """AH-AUTO-700 gate: (ok, reason). Every check must pass; otherwise the breach goes on the normal card."""
     inp = inp or {}
@@ -122,6 +135,8 @@ def auto_700_ok(row, date, attribution_ok, inp=None):
     if not z:
         return False, "no $700/0 breach"
     window = z[0]
+    if not data_verified(inp):
+        return False, "inputs not stamped by the n8n builder or not fresh (AH-DATA-UNVERIFIED)"
     synced = inp.get("tracker", {}).get("synced_hours_ago")
     if synced is None or synced >= SYNC_MAX_H:
         return False, "tracker sync older than 26h or unknown"
@@ -256,6 +271,8 @@ def decide(inp):
     leads = list(inp.get("leads_daily", []))[-3:]
     if sum(1 for n in leads if n < LEADS_MIN) >= 2:
         flags.append("AH-ALARM-LEADS: 2 of the last 3 days under 5 Meta leads")
+    if not data_verified(inp):
+        flags.append("AH-DATA-UNVERIFIED: inputs not the builder's stamped record, or spend/bookings/Meta not fresh")
 
     attribution_ok = not any(f.split(":")[0] in ATTRIBUTION_FLAGS for f in flags)
     auto = []
@@ -289,7 +306,7 @@ def decide(inp):
     return {
         "date": inp["date"], "weekday": day.strftime("%a"), "change_day": change_day, "r10_window": r10,
         "allowed_actions": actions, "card_allowed": card_allowed, "card": card, "pending_card": pending,
-        "head": "ads-head", "run_card": f"[Ads run {inp['date']}]",
+        "head": "ads-head", "run_card": f"[Ads run {inp['date']}]", "inputs_stamp": inp.get("_stamp"),
         "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "research_required": research, "roas": roas, "memory_pages": [swarm.MEMORY["ads-head"], swarm.MEMORY["shared"]],
         **swarm.onboarding("ads-head"),

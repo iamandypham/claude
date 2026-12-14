@@ -77,7 +77,7 @@ def decide(inp):
     andy = (rate is not None and rate < swarm.SHOW_GOAL and n7 >= ANDY_MIN_DECIDED
             and not inp.get("pending_card"))
     return {
-        "date": inp["date"], "head": "show-head",
+        "date": inp["date"], "head": "show-head", "inputs_stamp": inp.get("_stamp"),
         "show_rate_7d": None if rate is None else round(rate, 4), "decided_7d": n7,
         "show_rate_prior_7d": None if prior is None else round(prior, 4),
         "joint_ok": swarm.joint_ok(cpbc, rate), "ads_cpbc_7d": cpbc,

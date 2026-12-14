@@ -2,7 +2,7 @@
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3
+from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -461,6 +461,70 @@ class H2(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class H4(unittest.TestCase):
+    """H4 stamped inputs (Andy 14 Dec: the hook blocks any verdict whose inputs don't match the builder's stamp)."""
+    CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "data-head", "run_key": "2026-12-15"})
+    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
+
+    def setup(self, tamper=None, stamp_override=None):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
+        import data_head, hashlib
+        nums = {"date": "2026-12-15", "issues": [{"rule": "DH-PENDING", "severity": "medium", "text": "2 past calls"}],
+                "freshness": {"spend": "verified", "bookings": "verified", "cash": "verified", "meta_status": "verified"}}
+        nj = json.dumps(nums)
+        rec = {"head": "data", "stamp": hashlib.sha256(nj.encode()).hexdigest(), "numbers_json": nj}
+        inputs = data_head.make_inputs(rec)
+        if tamper:
+            tamper(inputs)
+        v = data_head.decide(inputs)
+        if stamp_override:
+            v["inputs_stamp"] = stamp_override
+        d = tempfile.mkdtemp()
+        run = os.path.join(d, "2026-12-15")
+        os.makedirs(run)
+        for name, obj in (("record.json", rec), ("inputs.json", inputs), ("verdict.json", v)):
+            with open(os.path.join(run, name), "w") as f:
+                json.dump(obj, f)
+        return {"data-head": d}, rec
+
+    def h(self, dirs, rec, fetcher=None, tool=None):
+        f = fetcher or (lambda head: {"stamp": rec["stamp"], "recent": [rec["stamp"]]})
+        return h4(*(tool or self.RES), [self.CLAIM], dirs=dirs, fetcher=f)
+
+    def test_matching_inputs_pass(self):
+        self.assertIsNone(self.h(*self.setup()))
+
+    def test_changed_number_blocked(self):
+        dirs, rec = self.setup(tamper=lambda i: i["freshness"].update(cash="verified!"))
+        self.assertIn("H4", self.h(dirs, rec))
+
+    def test_verdict_from_other_inputs_blocked(self):
+        dirs, rec = self.setup(stamp_override="f" * 64)
+        self.assertIn("H4", self.h(dirs, rec))
+
+    def test_edited_verdict_blocked(self):
+        dirs, rec = self.setup()
+        path = os.path.join(dirs["data-head"], "2026-12-15", "verdict.json")
+        v = json.load(open(path))
+        v["tasks"] = []
+        json.dump(v, open(path, "w"))
+        self.assertIn("re-run", self.h(dirs, rec))
+
+    def test_stale_stamp_blocked_unreachable_may_resolve(self):
+        dirs, rec = self.setup()
+        self.assertIn("H4", self.h(dirs, rec, fetcher=lambda head: {"stamp": "a" * 64, "recent": ["a" * 64]}))
+        down = lambda head: (_ for _ in ()).throw(OSError("down"))
+        self.assertIsNone(self.h(dirs, rec, fetcher=down))
+        card = ("mcp__hearthbot__request_decision", {"question": "x"})
+        self.assertIn("H4", self.h(dirs, rec, fetcher=down, tool=card))
+
+    def test_missing_record_blocked_and_non_head_ignored(self):
+        dirs, rec = self.setup()
+        os.remove(os.path.join(dirs["data-head"], "2026-12-15", "record.json"))
+        self.assertIn("DH-INPUTS", self.h(dirs, rec))
+        self.assertIsNone(h4(*self.RES, [], dirs=dirs))
 
 class H3(unittest.TestCase):
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ceo-letter"})
