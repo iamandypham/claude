@@ -956,6 +956,42 @@ class PrincipalInfo(unittest.TestCase):
         self.assertEqual(principal_info(f.name), ("Apply it all.", True))
 
 
+
+class LogFallback(unittest.TestCase):
+    """LOG-FALLBACK (14 Dec 2026, bg-clone): project cloud sessions write no messages to transcript_path, so the rules
+    read session_log.py's log instead. Before this, P5 blocked every resolve even after the archive report."""
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+    def run_hook(self, name, ev, env):
+        return subprocess.run([sys.executable, os.path.join(self.HERE, name)], input=json.dumps(ev),
+                              capture_output=True, text=True, env=env)
+
+    def test_resolve_reads_session_log_when_transcript_has_no_messages(self):
+        d = tempfile.mkdtemp()
+        tp = os.path.join(d, "t.jsonl")
+        with open(tp, "w") as f:
+            f.write(json.dumps({"type": "pr-link", "prNumber": 1}) + "\n")
+        env = {**os.environ, "BG_SESSION_LOG_DIR": d}
+        res = {"hook_event_name": "PreToolUse", "session_id": "S", "transcript_path": tp, "cwd": d,
+               "tool_name": "mcp__hearthbot__set_thread_resolved", "tool_input": {"resolved": True}}
+        self.assertIn("P5", self.run_hook("project_rules.py", res, env).stderr)
+        self.run_hook("session_log.py", {"hook_event_name": "UserPromptSubmit", "session_id": "S",
+                                         "prompt": "<wake reason=\"spawn\">You are a Thread Session</wake>"}, env)
+        for i, (tool, text) in enumerate([
+                ("mcp__hearthbot__message_coordinator", "Report. Lessons: none. Board: none. Slite read: none, test."),
+                ("mcp__hearthbot__post_message", "Done. Nothing needed, resolving.")]):
+            self.run_hook("session_log.py", {"hook_event_name": "PostToolUse", "session_id": "S", "tool_name": tool,
+                                             "tool_use_id": f"t{i}", "tool_input": {"text": text}, "tool_response": "ok"}, env)
+        r = self.run_hook("project_rules.py", res, env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_send_later_blocked_from_log_history_too(self):
+        d = tempfile.mkdtemp()
+        env = {**os.environ, "BG_SESSION_LOG_DIR": d}
+        ev = {"hook_event_name": "PreToolUse", "session_id": "S2", "transcript_path": os.path.join(d, "none.jsonl"),
+              "tool_name": "mcp__claude-code-remote__send_later", "tool_input": {"initiation": "own_followup"}, "cwd": d}
+        self.assertIn("P2", self.run_hook("project_rules.py", ev, env).stderr)
+
 if __name__ == "__main__":
     unittest.main()
 

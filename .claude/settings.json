@@ -21,6 +21,29 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || f=\"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || f=\"$HOME/claude/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || f=\"/home/user/claude/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || f=\"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || f=\"$HOME/claude/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || f=\"/home/user/claude/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

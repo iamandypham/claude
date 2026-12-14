@@ -24,7 +24,7 @@ with no booking as long as its verified and attribution is correct").
   SW-EVENTRUN  a head woken by an event reads its Slite memory pages (swarm.MEMORY: shared + own) before acting and
                appends one line with a projection or "no move" before resolving (hook H2), so memory carries over.
 
-Usage: sentinel.py dispatch <events.json> <dispatch_rows.json> <control.json> [now_iso]
+Usage: sentinel.py dispatch <events.json> <dispatch_rows.json> <control.json> [now_iso] [--include-test] [--project bg-clone]
        sentinel.py exec-check <request.json> <before.json> [today]
        sentinel.py hq-event <card gid> "<card name>"   (row to add to swarm_events after creating a card)
 """
@@ -38,8 +38,17 @@ ACCOUNT = "2389616335178001"
 EXEC_WF = "23Jw80ESPSQMr2mn"
 SENTINEL_WF = "BeiqAgsXeOCRoDZN"
 DISPATCH_TRIGGER = "trig_01Ev3M5xUf6RvEtWwEJrbsVH"
-HEAD_TRIGGERS = {"ads-head": "trig_015ikMHBhRhJNX94zdYZ4xz7", "show-head": "trig_017z8RoWPp8kFqmWsE4A39fj",
-                 "close-head": "trig_01SJLfGC1ktDuhRFFoSmseNi", "data-head": "trig_01CXiEiiahdfUReaRy1NJjQh"}  # poke-only fresh-session event tasks
+# Poke-only fresh-session event tasks, per Claude project. The bg-clone project ("Shared BG") took over the heads on
+# 14 Dec 2026 (/mnt/project-files/swarm/handover-2026-12-14/trigger-map.md). Chosen only by `--project bg-clone`
+# on the command line, never by the environment: bg-clone's dispatcher task maps the bg-marketing ids itself and
+# fires nothing it can't map, so a silent switch would stop every wake. Default = bg-marketing.
+PROJECT_HEAD_TRIGGERS = {
+    "bg-marketing": {"ads-head": "trig_015ikMHBhRhJNX94zdYZ4xz7", "show-head": "trig_017z8RoWPp8kFqmWsE4A39fj",
+                     "close-head": "trig_01SJLfGC1ktDuhRFFoSmseNi", "data-head": "trig_01CXiEiiahdfUReaRy1NJjQh"},
+    "bg-clone": {"ads-head": "trig_018MvcWG5WPLD29X5mrpHckv", "show-head": "trig_017M8Q6SCFzBmkkqKkYa3DHc",
+                 "close-head": "trig_01Gs5GQuKxFUjT7CxSmfSgCg", "data-head": "trig_01XTx8veuyYSQ4Y3uFRSmTFd"},
+}
+HEAD_TRIGGERS = PROJECT_HEAD_TRIGGERS["bg-marketing"]
 # An owner with no event task yet is routed to the head that covers it (payments go to the Close head until a Cash head).
 HEAD_FALLBACK = {"cash-head": "close-head"}
 COORDINATOR_TRIGGERS = {"trig_01QpmmZp14q8e8k5UNfN16QM"}
@@ -82,7 +91,7 @@ def _parse(ts):
     return dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
 
 
-def dispatch(events, dispatch_rows, ctl_rows, now=None, include_test=False):
+def dispatch(events, dispatch_rows, ctl_rows, now=None, include_test=False, project="bg-marketing"):
     """SW-DISPATCH/SW-COST/SW-KILL: which head event tasks to fire now, and one record per handled event."""
     now = now or dt.datetime.now(dt.timezone.utc)
     today = now.astimezone(ET).date()
@@ -125,7 +134,7 @@ def dispatch(events, dispatch_rows, ctl_rows, now=None, include_test=False):
         if room:
             per_head[owner] = per_head.get(owner, 0) + 1
             total += 1
-            wakes.append({"head": owner, "trigger_id": HEAD_TRIGGERS[owner], "run_ref": run_ref,
+            wakes.append({"head": owner, "trigger_id": PROJECT_HEAD_TRIGGERS[project][owner], "run_ref": run_ref,
                           "events": [{k: e.get(k) for k in ("event_key", "signal", "summary", "payload")} for e in evs]})
         records += [{"event_key": e["event_key"], "owner": owner, "outcome": outcome, "run_ref": run_ref} for e in evs]
     return {"mode": ctl.get("mode"), "wakes": wakes, "records": records,
@@ -227,8 +236,17 @@ def main(argv):
     if argv[1] == "dispatch" and len(argv) >= 5:
         test = "--include-test" in argv
         rest = [a for a in argv[5:] if a != "--include-test"]
+        project = "bg-marketing"
+        if "--project" in rest:
+            i = rest.index("--project")
+            project = rest[i + 1] if i + 1 < len(rest) else ""
+            del rest[i:i + 2]
+        if project not in PROJECT_HEAD_TRIGGERS:
+            print(f"unknown --project {project!r}; known: {sorted(PROJECT_HEAD_TRIGGERS)}", file=sys.stderr)
+            return 2
         now = _parse(rest[0]) if rest else None
-        print(json.dumps(dispatch(load(argv[2]), load(argv[3]), load(argv[4]), now, include_test=test), indent=1))
+        print(json.dumps(dispatch(load(argv[2]), load(argv[3]), load(argv[4]), now, include_test=test, project=project),
+                         indent=1))
         return 0
     if argv[1] == "exec-check" and len(argv) >= 4:
         before = load(argv[3])

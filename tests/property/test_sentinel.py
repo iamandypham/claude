@@ -36,6 +36,33 @@ event = st.fixed_dictionaries({
     lambda e: {**e, "event_key": ("test:" if e["test"] else "") + e["event_key"]})  # as the n8n sentinel writes them
 
 
+class ProjectTriggers(unittest.TestCase):
+    @settings(max_examples=100)
+    @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=20))
+    def test_project_picks_its_own_head_tasks(self, events):  # SW-PROJECT-TRIGGERS (bg-clone took the heads 14 Dec)
+        for proj in sentinel.PROJECT_HEAD_TRIGGERS:
+            out = sentinel.dispatch(events, [], CTL_ON, NOW, project=proj)
+            for w in out["wakes"]:
+                self.assertEqual(w["trigger_id"], sentinel.PROJECT_HEAD_TRIGGERS[proj][w["head"]])
+        ids = [t for m in sentinel.PROJECT_HEAD_TRIGGERS.values() for t in m.values()]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertFalse(set(ids) & sentinel.COORDINATOR_TRIGGERS)
+
+    def test_environment_never_switches_project(self):  # the clone dispatcher's frozen prompt maps bg-marketing ids
+        import subprocess
+        path = os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts")
+        code = "import sentinel, json; print(json.dumps(sentinel.HEAD_TRIGGERS))"
+        out = subprocess.run([sys.executable, "-c", code], cwd=path, env={**os.environ, "BG_PROJECT": "bg-clone"},
+                             capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(out.stdout), sentinel.PROJECT_HEAD_TRIGGERS["bg-marketing"])
+
+    def test_hook_knows_every_project_head_task(self):  # H5 must accept either project's event tasks
+        sys.path.insert(0, os.path.join(ROOT, ".claude", "hooks"))
+        import project_rules
+        ids = {t for m in sentinel.PROJECT_HEAD_TRIGGERS.values() for t in m.values()}
+        self.assertEqual(project_rules.HEAD_EVENT_TRIGGERS, ids)
+
+
 class Dispatch(unittest.TestCase):
     @settings(max_examples=200)
     @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=25), st.lists(st.sampled_from(["on", "off"]), min_size=1, max_size=3))

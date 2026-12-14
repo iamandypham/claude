@@ -1128,7 +1128,9 @@ DISPATCH_TABLE = "6GPk1KYojJStCTsx"  # swarm_dispatch
 EVENT_HEADS = {"ads-head-event": "ads-head", "show-head-event": "show-head", "close-head-event": "close-head",
                "data-head-event": "data-head"}
 HEAD_EVENT_TRIGGERS = {"trig_015ikMHBhRhJNX94zdYZ4xz7", "trig_017z8RoWPp8kFqmWsE4A39fj", "trig_01CXiEiiahdfUReaRy1NJjQh",
-                       "trig_01SJLfGC1ktDuhRFFoSmseNi"}  # = sentinel.HEAD_TRIGGERS
+                       "trig_01SJLfGC1ktDuhRFFoSmseNi",  # bg-marketing
+                       "trig_018MvcWG5WPLD29X5mrpHckv", "trig_017M8Q6SCFzBmkkqKkYa3DHc", "trig_01Gs5GQuKxFUjT7CxSmfSgCg",
+                       "trig_01XTx8veuyYSQ4Y3uFRSmTFd"}  # bg-clone; = every sentinel.PROJECT_HEAD_TRIGGERS value
 COORDINATOR_TRIGGERS = {"trig_01QpmmZp14q8e8k5UNfN16QM"}  # = sentinel.COORDINATOR_TRIGGERS
 SHARED_MEMORY = "hcWGSitznQNPoD"
 HEAD_MEMORY = {"ads-head": "2v3nJ6s1wr1y_U", "show-head": "2jcdqkQ8I8U4qm", "close-head": "ccZE_1IDPt1Z5B",
@@ -1307,9 +1309,33 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     return None
 
 
+def has_messages(path):
+    """True when the transcript holds conversation rows (not only metadata such as pr-link)."""
+    if not path or not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if '"message"' in line or '"tool_use"' in line:
+                return True
+    return False
+
+
+def history_path(data):
+    """LOG-FALLBACK: the transcript if it has messages, else session_log.py's log for this session (project cloud
+    sessions write no messages to transcript_path; found 14 Dec 2026 in bg-clone)."""
+    path = data.get("transcript_path")
+    if has_messages(path):
+        return path
+    from session_log import session_log_path
+    log = session_log_path(data.get("session_id"))
+    return log if os.path.exists(log) else path
+
+
 def main():
     try:
         data = json.load(sys.stdin)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        data["transcript_path"] = history_path(data)
         uses, text = transcript(data.get("transcript_path"))
         tool = data.get("tool_name", "")
         cards = card_ids(data.get("transcript_path")) if tool == "mcp__hearthbot__set_thread_resolved" else ()
