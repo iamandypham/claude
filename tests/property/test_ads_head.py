@@ -22,8 +22,23 @@ row = st.fixed_dictionaries({"id": st.integers(10**14, 10**18).map(str), "spend_
                              "five_k_shows": count, "reads_over": st.integers(0, 4), "role": role})
 
 
+def agree(r):
+    """A row whose Callix counts match the tracker (the default world: sources agree, so AH-TRUTH lets rules run)."""
+    r = dict(r)
+    for w in ("14d", "life", "30d", "7d"):
+        if "bookings_" + w in r:
+            r.setdefault("callix_bookings_" + w, r["bookings_" + w])
+    return r
+
+
+VERIFIED = {"_stamp": "a" * 64, "health": 100,
+            "freshness": {"spend": "verified", "bookings": "verified", "cash": "verified", "meta_status": "verified"}}
+
+
 def run(date, sets=(), ads=(), pending=False, **kw):
-    return ah.decide(dict({"date": date.isoformat(), "sets": list(sets), "ads": list(ads), "pending_card": pending,
+    """Rules on verified, agreeing data (AH-TRUTH passes); pass health/freshness/_stamp/callix to test the gate."""
+    return ah.decide(dict({"date": date.isoformat(), "sets": [agree(r) for r in sets], "ads": [agree(r) for r in ads],
+                           "pending_card": pending, **VERIFIED,
                            "tracker": {"spend_7d": 1000, "bookings_7d": 4}, "callix": {"spend_7d": 1000,
                            "unique_bookers_7d": 4}}, **kw))
 
@@ -179,6 +194,13 @@ class Offense(unittest.TestCase):
         self.assertTrue(any(f.startswith("AH-CASH-RECONCILE") for f in v["flags"]))
         self.assertEqual(v["roas"]["cash"]["cash"], 11500)
 
+    def test_backend_cash_shown_not_counted(self):
+        """DH-MONTHCASH (Andy 14 Dec): Dec $18K month cash (DFY closed in Dec); $12,091 backend shown apart."""
+        v = run(dt.date(2026, 12, 15), tracker={"spend_7d": 1000, "bookings_7d": 4, "cash_mtd": 18000, "spend_mtd": 19921.72},
+                callix={"spend_7d": 1000, "unique_bookers_7d": 4, "cash_mtd": 18000, "backend_cash_mtd": 12091})
+        self.assertEqual((v["roas"]["cash"]["cash"], v["roas"]["roas_mtd"], v["roas"]["backend_cash_mtd"]), (18000, 0.9, 12091))
+        self.assertFalse(any(f.startswith("AH-CASH-RECONCILE") for f in v["flags"]))
+
 
 class AutoPause(unittest.TestCase):
     """AH-AUTO-700 (Andy 14 Dec 01:52Z standing rule): verified $700/0 pauses run without a card; any failed check
@@ -204,13 +226,20 @@ class AutoPause(unittest.TestCase):
         self.assertIn("long", v["auto_pause"][0]["projection"])
         self.assertFalse(v["breaches"])
 
-    @given(st.sampled_from([{"meta_read": "2026-12-14"}, {"meta_status": "PAUSED"}, {"callix_bookings_14d": None},
-                            {"callix_bookings_14d": 1}, {"url_tags_ok": None}, {"unknown_matches": 1}]))
+    @given(st.sampled_from([{"meta_read": "2026-12-14"}, {"meta_status": "PAUSED"}, {"url_tags_ok": None},
+                            {"unknown_matches": 1}]))
     def test_any_failed_check_goes_to_card(self, bad):
         v = self.go(dt.date(2026, 12, 15), [self.row(**bad)])
         self.assertFalse(v["auto_pause"])
         self.assertEqual([b["id"] for b in v["breaches"]], ["5"])
         self.assertTrue(v["breaches"][0]["auto_blocked"])
+
+    @given(st.sampled_from([None, 1, 3]))
+    def test_callix_disagrees_is_held_not_carded(self, cx):
+        """AH-TRUTH / TG-ROW: tracker 0 but Callix has bookings (or no count) = no pause, no card; held for Data."""
+        v = self.go(dt.date(2026, 12, 15), [self.row(callix_bookings_14d=cx)])
+        self.assertFalse(v["auto_pause"] or v["breaches"] or v["card"])
+        self.assertEqual([h["id"] for h in v["held"]], ["5"])
 
     def test_attribution_and_freshness_block(self):
         d = dt.date(2026, 12, 15)
@@ -232,7 +261,8 @@ class AutoPause(unittest.TestCase):
         fresh = {"spend": "verified", "bookings": "verified", "meta_status": "verified", key: state}
         v = self.go(d, [self.row()], freshness=fresh)
         self.assertFalse(v["auto_pause"])
-        self.assertEqual([b["id"] for b in v["breaches"]], ["5"])
+        self.assertFalse(v["breaches"] or v["card"])  # AH-TRUTH (TG-FRESH): unverified inputs never card either
+        self.assertEqual([h["id"] for h in v["held"]], ["5"])
 
     def test_verdict_carries_stamp(self):
         self.assertEqual(self.go(dt.date(2026, 12, 15), [self.row()])["inputs_stamp"], "a" * 64)

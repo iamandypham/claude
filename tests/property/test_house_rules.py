@@ -304,9 +304,14 @@ class MoreRules(unittest.TestCase):
     @settings(max_examples=200)
     @given(st.integers(0, 200), st.integers(0, 200))
     def test_callix_gap(self, tracker, callix):
-        """CALLIX-GAP: the tracker is the count; Callix missing more than a quarter is flagged."""
-        assume(callix <= tracker)
-        self.assertEqual(ads_math.callix_gap_flag(tracker, callix), tracker > 0 and callix < 0.75 * tracker)
+        """CALLIX-GAP (two-sided 14 Dec): tracker and Callix differ by over a quarter of the larger, 3+ bookings."""
+        hi = max(tracker, callix)
+        self.assertEqual(ads_math.callix_gap_flag(tracker, callix), hi >= 3 and abs(tracker - callix) > 0.25 * hi)
+        self.assertEqual(ads_math.callix_gap_flag(tracker, callix), ads_math.callix_gap_flag(callix, tracker))
+
+    def test_callix_gap_dec14(self):
+        for t, c in ((1, 9), (5, 16), (4, 14), (8, 33)):  # GEO-CA10, GEO-US09R, US09R R1, SCALE (14d, 13 Dec)
+            self.assertTrue(ads_math.callix_gap_flag(t, c))
 
     @settings(max_examples=200)
     @given(st.text(alphabet="abcdefghij0123456789_.", max_size=30), st.text(alphabet="abcdefghij0123456789_.", max_size=30))

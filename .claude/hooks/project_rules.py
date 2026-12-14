@@ -104,6 +104,13 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       (never fails open). A card needs the verdict's card_allowed. Meta-write gating applies to the Ads head only.
       If the builder can't be reached now, the run may still resolve (DH-DOWN, even with no record), but no card or
       Meta write passes.
+      AH-TRUTH (Andy 14 Dec 03:43Z): an Ads/Show/Close head card or Meta write is refused when truth_gate.py,
+      run on inputs.json itself, says the sources disagree (data health under 70, unverified freshness, tracker vs
+      Callix bookings/spend/cash gap, unknown-source share, per-set coverage under 80%). TG-HANDOFF: a head's
+      create_tasks "[X→Y] key: ..." card must have its key in the verdict's hq_cards.
+  H1c Change-day task (routine_key ad-change-day) follows today's Ads verdict truth gate (audit 14 Dec): no Meta
+      write on an id in verdict.held; a card naming a held id must show the tracker vs Callix conflict (contain
+      "Callix"); no Ads verdict for today = no card or Meta write naming an ad id.
   H5  Sentinel dispatch (SW-DISPATCH, Andy 14 Dec 01:50Z: "It never wakes the 332k coordinator session"). In a session
       that claimed routine_key sentinel-dispatch, fire_trigger may target only a head event task, after
       `sentinel.py dispatch` ran and its records were written to swarm_dispatch, with no text; never the coordinator. Head event runs wake nobody.
@@ -573,6 +580,45 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
     return None
 
 
+# H1c: change-day task follows the Ads verdict's truth gate (audit 14 Dec)
+def change_day_session(uses):
+    return any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") == "ad-change-day" for n, i in uses)
+
+
+def h1c(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
+    """H1c (AH-TRUTH on change days): no Meta write on an id today's Ads verdict holds, and a card that names a held id
+    must show the tracker vs Callix conflict, not a move."""
+    if not change_day_session(uses):
+        return None
+    blob = json.dumps(inp, ensure_ascii=False)
+    meta = (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
+            or (tool == "Bash" and "graph.facebook.com" in blob) or EXEC_HOOK in blob)
+    ids = set(AD_ID.findall(blob))
+    if not ids or not (meta or tool in CARD_TOOLS):
+        return None
+    if today is None:
+        from zoneinfo import ZoneInfo
+        today = datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    path = os.path.join(verdict_dir, today, "verdict.json")
+    try:
+        with open(path) as f:
+            verdict = json.load(f)
+        held = {str(h.get("id")) for h in verdict.get("held") or [] if h.get("id")}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return (f"H1c: no Ads verdict for {today} at {path}. Run data_head.py fetch ads + inputs + ads_head.py check "
+                "first; moves on ids it holds wait for the Data head.")
+    hit = sorted(ids & held)
+    if not hit:
+        return None
+    if meta:
+        return (f"H1c (AH-TRUTH): {hit} are held by today's Ads verdict (tracker and Callix disagree). No Meta change "
+                "on them; the conflict goes on Andy's card and the Data head reconciles first.")
+    if "Callix" not in blob:
+        return (f"H1c (AH-TRUTH): the card names held ids {hit}. Show each as 'tracker X vs Callix Y bookings, not "
+                "judged until reconciled', not as a move.")
+    return None
+
+
 # H2: swarm head duties
 HEAD_DIRS = {"ads-head": VERDICT_DIR, "show-head": "/mnt/project-files/swarm/show-head/runs",
              "close-head": "/mnt/project-files/swarm/close-head/runs", "data-head": "/mnt/project-files/swarm/data-head/runs"}
@@ -672,7 +718,9 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
 # H4: stamped inputs (truth layer)
 STAMP_HEADS = {"ads-head": ("ads", "ads_head"), "show-head": ("show", "show_head"), "data-head": ("data", "data_head"),
                "close-head": ("close", "close_head")}
-VOLATILE_KEYS = ("onboarding_required", "onboarding_path")  # depend on files the run writes after deciding
+VOLATILE_KEYS = ("onboarding_required", "onboarding_path")
+HANDOFF = re.compile(r"\[(\w+)\u2192(\w+)\] ([^:\"\]\[]+):")  # "[Ads→Data] key: ask" in a create_tasks call
+TRUTH_HEADS = ("ads", "show", "close")  # truth_gate.HEAD_CHECKS (Data head is the one fixing, so never blocked)  # depend on files the run writes after deciding
 
 
 def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
@@ -686,7 +734,8 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
     meta = key == "ads-head" and (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
                                   or (tool == "Bash" and "graph.facebook.com" in blob))
     resolve = tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True
-    if not (meta or resolve or tool in CARD_TOOLS):
+    hq = tool == "mcp__Asana__create_tasks" and bool(HANDOFF.findall(json.dumps(inp, ensure_ascii=False)))
+    if not (meta or resolve or hq or tool in CARD_TOOLS):
         return None
     if today is None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", run_key):
         today = run_key
@@ -743,6 +792,18 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
         return "H4: inputs don't match the builder's stamp: " + "; ".join(probs) + "."
     if tool in CARD_TOOLS and v.get("card_allowed") is False:
         return f"H4: {key}'s verdict says card_allowed false; no card this run."
+    if hq:  # TG-HANDOFF: a head's [X→Y] HQ card must be one its verdict asked for (no hand-off on unverified numbers)
+        want = {str(c.get("key")) for c in v.get("hq_cards") or [] if isinstance(c, dict)}
+        extra = sorted({k.strip() for _, _, k in HANDOFF.findall(json.dumps(inp, ensure_ascii=False))} - want)
+        if extra:
+            return (f"H4 (TG-HANDOFF): HQ hand-off card(s) {extra} are not in {key}'s verdict hq_cards {sorted(want)}; "
+                    "post only the verdict's cards.")
+    if (meta or tool in CARD_TOOLS) and head in TRUTH_HEADS:  # AH-TRUTH, checked from inputs.json, not the verdict
+        import truth_gate
+        tg = truth_gate.gate(inputs, truth_gate.HEAD_CHECKS[head])
+        if tg["blocked"]:
+            return ("H4 (AH-TRUTH): sources disagree, so no card or Meta write: " + "; ".join(tg["reasons"])
+                    + ". Hand the gap to the Data head (the verdict's [→Data] card) and fix the data first.")
     live, reachable = data_head.live_problems(v, head, fetcher)
     if live and not (resolve and not reachable):
         return "H4: " + "; ".join(live) + ". Fetch a fresh record and re-run the check." + (
@@ -865,7 +926,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text)
-              or h3(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h5(tool, inp, uses)
+              or h3(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or w1(tool, inp, uses, text)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:

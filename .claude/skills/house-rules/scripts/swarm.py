@@ -19,6 +19,8 @@
   SW-CASH     north-star cash is reconciled (review 14 Dec: tracker 7d cash $0 vs Callix $11.5K): cash_mtd() takes the
               tracker plus Callix (and Whop/Stripe when given); when another source is 10%+ higher it is used and the
               gap is flagged "reconcile" so a head or push fixes the tracker. Pace, mood and the letter use it.
+              Month cash = DFY deals closed that month only (Andy 14 Dec 03:57Z; "backend cash we shouldnt count as
+              that month ROAS"): the builder's cash_mtd on both sides already means that (DH-MONTHCASH).
   SW-PROJECT  every move carries a projection with reasoning (Andy 14 Dec: "i always want projections btw for every
               move the heads make, put it in EOD reports, the CEO letters" "with reasoning"): metric, from → to, by
               when, because <why>, confidence, on TWO horizons (Andy 14 Dec: "think long term and short term ... short
@@ -172,9 +174,12 @@ def cash_mtd(tracker, callix=None, other=None, tol=0.10):
         srcs["whop_stripe"] = other
     best = max(srcs, key=lambda k: srcs[k])
     base = srcs["tracker"]
-    reconcile = best != "tracker" and srcs[best] > base * (1 + tol) + 1e-9
-    use = best if reconcile else "tracker"
-    return {"cash": round(srcs[use], 2), "source": use, "gap": round(srcs[best] - base, 2), "reconcile": reconcile}
+    higher = best != "tracker" and srcs[best] > base * (1 + tol) + 1e-9
+    # AH-TRUTH (14 Dec): a source LOWER than the tracker by 10%+ is a gap too (flagged, tracker kept as the number).
+    lower = any(k != "tracker" and v < base * (1 - tol) - 1e-9 for k, v in srcs.items())
+    use = best if higher else "tracker"
+    return {"cash": round(srcs[use], 2), "source": use, "gap": round(srcs[best] - base, 2),
+            "reconcile": higher or lower}
 
 
 def stuck(head, history, changes=(), today=None, has_move=True):
