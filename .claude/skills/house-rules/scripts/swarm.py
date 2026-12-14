@@ -16,6 +16,9 @@
   SW-KPI      each head's targets (KPIS below; Goals Board bOg43ADT60B8E6, Ad Rules v1). North star for marketing:
               cash ROAS (cash collected / total ad spend, month to date, Master Ads Tracker) of 3x or more (Andy 14 Dec).
   SW-ROAS     roas_status: behind when MTD cash ROAS is under 3.0; says how much cash 3x needs at today's spend.
+  SW-CASH     north-star cash is reconciled (review 14 Dec: tracker 7d cash $0 vs Callix $11.5K): cash_mtd() takes the
+              tracker plus Callix (and Whop/Stripe when given); when another source is 10%+ higher it is used and the
+              gap is flagged "reconcile" so a head or push fixes the tracker. Pace, mood and the letter use it.
   SW-STUCK    a head must research before proposing when its KPI missed target on the last 3 runs, or a change
               made 7+ days ago did not move its KPI the right way, or it has no move: identify the exact constraint,
               then ask Jeremy AI and study at least one outside source that fits our business type (DFY growth
@@ -122,6 +125,20 @@ def roas_status(cash_mtd, spend_mtd):
             "cash_needed_for_3x": round(max(0.0, ROAS_GOAL * spend_mtd - cash_mtd), 2)}
 
 
+def cash_mtd(tracker, callix=None, other=None, tol=0.10):
+    """Reconciled month-to-date cash: {cash, source, gap, reconcile}."""
+    srcs = {"tracker": tracker or 0.0}
+    if callix is not None:
+        srcs["callix"] = callix
+    if other is not None:
+        srcs["whop_stripe"] = other
+    best = max(srcs, key=lambda k: srcs[k])
+    base = srcs["tracker"]
+    reconcile = best != "tracker" and srcs[best] > base * (1 + tol) + 1e-9
+    use = best if reconcile else "tracker"
+    return {"cash": round(srcs[use], 2), "source": use, "gap": round(srcs[best] - base, 2), "reconcile": reconcile}
+
+
 def stuck(head, history, changes=(), today=None, has_move=True):
     """history: main-KPI values of earlier runs, oldest first. changes: [{date, before, after}] approved moves."""
     kpi, (target, up) = next(iter(KPIS[head].items()))
@@ -149,9 +166,14 @@ SOURCES = re.compile(r"\b(tracker|callix|meta|ghl|gohighlevel|whop|stripe|calend
 MOODS = ("distressed", "concerned", "proud")
 
 
-def onboarding(head, exists=os.path.exists):
+def onboarding(head, read=None):
+    """Required until the audit file exists AND passes lint (a stub doesn't count)."""
     path = ONBOARD_PATH.format(head=head)
-    return {"onboarding_required": not exists(path), "onboarding_path": path}
+    try:
+        text = read(path) if read else open(path).read()
+    except OSError:
+        text = None
+    return {"onboarding_required": text is None or bool(lint("onboarding", text)), "onboarding_path": path}
 
 
 def mood(cash_roas, hit, total):
@@ -181,6 +203,12 @@ def lint(kind, text, want_mood=None):
     probs = [f"missing section '## {n}'" for n in need if not secs.get(n, "").strip()]
     if len(set(m.group(1).lower() for m in SOURCES.finditer(secs.get("Verified against", "")))) < 2:
         probs.append("'Verified against' must name 2+ sources (tracker, Callix, Meta, GHL...)")
+    for n in ("Results so far", "The numbers vs goals", "Verified against"):
+        if n in need and len(re.findall(r"\d", secs.get(n, ""))) < 4:
+            probs.append(f"'## {n}' needs the actual numbers")
+    short = [n for n in need if 0 < len(secs.get(n, "").split()) < 8]
+    if short:
+        probs.append("too thin to be an audit: " + ", ".join(short))
     if kind == "letter":
         m = re.search(r"^Mood:\s*(\w+)", text, re.M)
         if not m or m.group(1).lower() not in MOODS:

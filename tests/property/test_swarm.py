@@ -120,16 +120,38 @@ class Letter(unittest.TestCase):
         self.assertEqual(swarm.mood(0.90, 3, 10), "distressed")
 
     def test_lint_sections_sources_and_mood(self):
-        body = "".join(f"## {n}\nx\n" for n in swarm.LETTER_SECTIONS)
+        body = "".join(f"## {n}\nWe spent 19,922 and got 18,000 back this month, a real miss.\n" for n in swarm.LETTER_SECTIONS)
         probs = swarm.lint("letter", body)
         self.assertTrue(any("2+ sources" in p for p in probs) and any("Mood" in p for p in probs))
-        ok = "Mood: concerned\n" + body.replace("## Verified against\nx", "## Verified against\ntracker + Callix")
+        ok = "Mood: concerned\n" + body.replace("## Verified against\nWe", "## Verified against\ntracker + Callix: We")
         self.assertEqual(swarm.lint("letter", ok, "concerned"), [])
         self.assertTrue(swarm.lint("letter", ok, "proud"))
-        onb = "".join(f"## {n}\nMeta and GHL\n" for n in swarm.ONBOARD_SECTIONS)
+        onb = "".join(f"## {n}\nMeta and GHL agree: 38 bookings, CPBC 291 for the week\n" for n in swarm.ONBOARD_SECTIONS)
         self.assertEqual(swarm.lint("onboarding", onb), [])
         self.assertTrue(swarm.lint("onboarding", onb.replace("## Fixes ranked", "## Other")))
 
     def test_onboarding_flag(self):
-        self.assertTrue(swarm.onboarding("ads-head", exists=lambda p: False)["onboarding_required"])
-        self.assertFalse(swarm.onboarding("show-head", exists=lambda p: True)["onboarding_required"])
+        def missing(p):
+            raise OSError
+        self.assertTrue(swarm.onboarding("ads-head", read=missing)["onboarding_required"])
+        self.assertTrue(swarm.onboarding("ads-head", read=lambda p: "## Results so far\nstub\n")["onboarding_required"])
+        good = "".join(f"## {n}\nMeta and GHL agree: 38 bookings, CPBC 291 for the week\n" for n in swarm.ONBOARD_SECTIONS)
+        self.assertFalse(swarm.onboarding("show-head", read=lambda p: good)["onboarding_required"])
+        self.assertTrue(swarm.lint("onboarding", good.replace("38 bookings, CPBC 291", "lots")))
+
+
+class Cash(unittest.TestCase):
+    """SW-CASH: north-star cash is reconciled across tracker, Callix, Whop/Stripe."""
+
+    @given(st.floats(0, 1e6), st.one_of(st.none(), st.floats(0, 1e6)), st.one_of(st.none(), st.floats(0, 1e6)))
+    @settings(max_examples=300)
+    def test_never_below_tracker_and_flags_big_gaps(self, tr, cx, ot):
+        r = swarm.cash_mtd(tr, cx, ot)
+        self.assertGreaterEqual(r["cash"], round(tr, 2) - 0.01)
+        top = max(x for x in (tr, cx, ot) if x is not None)
+        self.assertEqual(r["reconcile"], top > tr * 1.10 + 1e-9)
+
+    def test_dec14_gap(self):
+        r = swarm.cash_mtd(0.0, 11500.0)
+        self.assertTrue(r["reconcile"])
+        self.assertEqual((r["cash"], r["source"]), (11500.0, "callix"))

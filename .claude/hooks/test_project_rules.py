@@ -318,6 +318,7 @@ class H1(unittest.TestCase):
         inp = {"workflowId": "DbWsLlIWeT1sdSzj", "inputs": {"webhookData": {"body": {
             "head": "ads-head", "kind": "update", "text": "Asked to pause 120252537331900295 on the morning card."}}}}
         self.assertIsNone(self.h(self.RUN, inp, [self.CLAIM], "/nonexistent"))
+        self.assertIn("no verdict", self.h("mcp__n8n-aed53206__update_workflow", inp, [self.CLAIM], "/nonexistent"))
         inp["workflowId"] = "other"
         self.assertIn("no verdict", self.h(self.RUN, inp, [self.CLAIM], "/nonexistent"))
 
@@ -379,6 +380,19 @@ class H2(unittest.TestCase):
             uses = [u for k, u in enumerate(self.duties()) if k != drop]
             self.assertIn("H2", self.h(uses, d), drop)
 
+    def test_unclaimed_run_can_resolve_and_run_key_date(self):
+        self.assertIsNone(h2(*self.RES, [self.CLAIM], today="2026-12-15", text='{"claimed": false, "reason": "dup"}'))
+        claim = ("mcp__n8n__claim_routine_run", {"routine_key": "show-head", "run_key": "2026-12-15"})
+        uses = [claim] + self.duties()[1:]
+        self.assertIsNone(h2(*self.RES, uses, dirs=self.dirs()))
+
+    def test_research_bash_must_be_rea(self):
+        d = self.dirs(research_required=["stuck"])
+        uses = self.duties() + [("mcp__Jeremy_AI__send_message", {"message": "c"}), ("Bash", {"command": "cat already_read.txt"})]
+        self.assertIn("research", self.h(uses, d))
+        uses[-1] = ("Bash", {"command": "rea-video transcript https://youtu.be/x"})
+        self.assertIsNone(self.h(uses, d))
+
     def test_onboarding_audit_required(self):
         path = os.path.join(tempfile.mkdtemp(), "onboarding-audit.md")
         d = self.dirs(onboarding_required=True, onboarding_path=path)
@@ -387,7 +401,8 @@ class H2(unittest.TestCase):
             f.write("## Results so far\nCPBC up\n")
         self.assertIn("Verified against", self.h(self.duties(), d))
         with open(path, "w") as f:
-            f.write("## Results so far\nCPBC $291\n## What led to them\nSCALE doubled\n## Verified against\ntracker and Callix\n## Constraint now\nleads\n## Fixes ranked\n1. x\n## 30-day plan\nweek 1\n")
+            f.write("".join(f"## {n}\ntracker CPBC 291 vs Callix 292 over 7 days, checked line by line today\n" for n in ("Results so far", "What led to them", "Verified against",
+                                                         "Constraint now", "Fixes ranked", "30-day plan")))
         self.assertIsNone(self.h(self.duties(), d))
 
     def test_research_when_stuck(self):
@@ -414,9 +429,9 @@ if __name__ == "__main__":
 class H3(unittest.TestCase):
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ceo-letter"})
     RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
-    BODY = ("## How I feel\nGutted.\n## The numbers vs goals\n0.9x\n## What happened and why\nx\n"
-            "## What we got wrong\nx\n## What worked\nx\n## Verified against\ntracker, Callix\n"
-            "## Plan for next month\nx\n## What I need from Andy\nx\n")
+    BODY = "".join(f"## {n}\ntracker CPBC 291 vs Callix 292 over 7 days, checked line by line today\n" for n in ("How I feel", "The numbers vs goals", "What happened and why",
+                                                "What we got wrong", "What worked", "Verified against",
+                                                "Plan for next month", "What I need from Andy"))
 
     def run_h3(self, facts=None, letter=None):
         d = tempfile.mkdtemp()
@@ -430,6 +445,12 @@ class H3(unittest.TestCase):
 
     def test_only_letter_runs(self):
         self.assertIsNone(h3(*self.RES, []))
+
+    def test_skips_unclaimed_and_uses_run_key(self):
+        claim = ("mcp__n8n__claim_routine_run", {"routine_key": "ceo-letter", "run_key": "2026-11"})
+        self.assertIsNone(h3(*self.RES, [claim], text='{"claimed": false}'))
+        d = tempfile.mkdtemp()
+        self.assertIn("2026-11.facts.json", h3(*self.RES, [claim], letter_dir=d))
 
     def test_needs_facts_and_letter(self):
         self.assertIn("facts", self.run_h3())
