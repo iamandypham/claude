@@ -9,6 +9,7 @@
   NO-CHECK (F-020): no [CHECK] placeholders in anything sent.
   REPORT (F-002, 4 Dec jargon): times to Andy in ET never UTC/Z; no score codes like 0/5/3;
       Fathom links for anyone else are /share/, never /calls/.
+  COPY-SOURCE / ANALOGY / SEQ-* / CONTRACT-TERM (dreaming 227 + 230, 14 Dec): see the sections below.
 """
 import re
 
@@ -86,11 +87,74 @@ def report_problems(text, outsider=False):
 DISCORD_CAP = re.compile(r"\bDiscord\b|\bDISCORD\b")
 
 
+# COPY-SOURCE / ANALOGY (dreaming 227, Andy 14 Dec "Apply it all"; lessons 14 Dec Ready for January E2/E3/E5,
+# eval F-janready-e3): every tactic in lead/client copy traces to Slite "What we teach" 3mDlSZ-8EHchYx or an
+# Andy/Louis transcript, on a "Sources:" line; a trading term used as a metaphor ("your funnel has no stop loss")
+# needs an "Analogy check:" line saying it means the same thing, or it gets cut.
+SOURCES_LINE = re.compile(r"^\s*sources?\s*:\s*\S", re.I | re.M)
+TRADING_TERM = re.compile(r"\b(stop[- ]loss|take[- ]profit|drawdown|margin call|position[- ]siz\w*|leverage[ds]?"
+                          r"|risk[- ]to[- ]reward|risk[- ]reward|R:R|liquidat\w+|stopped out|blow(?:n|ing)? up (?:the|your) account)\b",
+                          re.I)
+ANALOGY_LINE = re.compile(r"^\s*analogy check\s*:\s*\S", re.I | re.M)
+
+
+def sourcing_problems(text):
+    p = [] if SOURCES_LINE.search(text) else [
+        "COPY-SOURCE: add a 'Sources:' line tying each tactic to What we teach 3mDlSZ-8EHchYx or a transcript"]
+    if not ANALOGY_LINE.search(text):
+        p += ["ANALOGY: '" + h + "' used in copy; cut it or add 'Analogy check: <same mechanism, same consequence>'"
+              for h in _hits(TRADING_TERM, text)]
+    return p
+
+
 def email_problems(text):
     p = ["EMAIL-DISCORD: " + h for h in _hits(DISCORD_CAP, text)]
     p += ["NO-CHECK: " + h for h in _hits(CHECK, text)]
     p += ["NO-GURUS: " + h for h in _hits(GURUS, text)]
+    p += sourcing_problems(text)
     return p
+
+
+# SEQUENCE (dreaming 227; lesson 14 Dec 11:12 PM E4-E6 repeated advice): a multi-email file split on "## E<n>"
+# headings. Each email names the one What-we-teach section it owns on a "Teaches:" line; no two share one.
+SECTIONS = ("reach", "capture", "nurture", "discord", "sales", "offer", "proof", "systems")
+EMAIL_HEAD = re.compile(r"^##\s*(E\d+)\b.*$", re.M | re.I)
+TEACHES = re.compile(r"^\s*teaches\s*:\s*([A-Za-z]+)", re.I | re.M)
+
+
+def sequence_problems(text):
+    heads = list(EMAIL_HEAD.finditer(text))
+    if len(heads) < 2:
+        return ["SEQ-FORMAT: split the sequence with '## E1', '## E2' ... headings"]
+    p, seen = [], {}
+    for i, h in enumerate(heads):
+        body = text[h.end():heads[i + 1].start() if i + 1 < len(heads) else len(text)]
+        name = h.group(1)
+        p += [name + " " + x for x in email_problems(body)]
+        t = TEACHES.search(body)
+        sec = t.group(1).lower() if t else None
+        if sec not in SECTIONS:
+            p.append(name + " SEQ-TEACHES: add 'Teaches: <" + "|".join(SECTIONS) + ">' (one section per email)")
+        elif sec in seen:
+            p.append(name + f" SEQ-REPEAT: '{sec}' is already {seen[sec]}'s section; give this email its own")
+        else:
+            seen[sec] = name
+    return p
+
+
+# CONTRACT (dreaming 230; lesson 13 Dec 6:40 PM HBTA pro-rated refund nobody asked for): a money term in a
+# contract or offer draft needs a "Term source:" line (the call timestamp, or Andy/Louis naming it); a new one
+# goes on a decision card first.
+MONEY_TERM = re.compile(r"\b(refund\w*|pro[- ]?rat\w+|credit(?:ed|s)?\b(?! card)|payout\w*|rebate\w*|discount\w*"
+                        r"|money[- ]back|reimburs\w+|chargeback\w*)", re.I)
+TERM_SOURCE = re.compile(r"^\s*term sources?\s*:\s*\S", re.I | re.M)
+
+
+def contract_problems(text):
+    if TERM_SOURCE.search(text):
+        return []
+    return ["CONTRACT-TERM: '" + h + "' needs a 'Term source:' line (said on the call / named by Andy or Louis);"
+            " a new money term goes on a decision card first" for h in _hits(MONEY_TERM, text)]
 
 
 

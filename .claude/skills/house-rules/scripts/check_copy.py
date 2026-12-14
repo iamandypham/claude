@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a draft against the house copy rules before it goes anywhere.
 
-usage: check_copy.py ad-text|ad-image|lead|email|report|outsider|script|message|client-script FILE
+usage: check_copy.py ad-text|ad-image|lead|email|sequence|contract|report|outsider|script|message|client-script FILE
 Prints one line per problem (rule id first) and exits 1 if any.
 """
 import os
@@ -20,6 +20,8 @@ KINDS = {
     "script": copy_rules.script_problems,
     "message": copy_rules.message_problems,
     "client-script": copy_rules.client_script_problems,
+    "sequence": copy_rules.sequence_problems,
+    "contract": copy_rules.contract_problems,
 }
 
 

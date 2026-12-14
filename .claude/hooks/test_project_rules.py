@@ -877,5 +877,84 @@ class H7(unittest.TestCase):
         self.assertEqual((row["head"], row["rule"]), ("show-head", "H2"))
 
 
+class Dreaming226to231(unittest.TestCase):
+    """W1b/W1c (226), AK1 (231), SC1 (228): Andy 14 Dec "Apply it all"."""
+    PM = "mcp__hearthbot__post_message"
+
+    CALLIX = ("mcp__Callix__get_tracking_setup", {})
+
+    def go(self, tool, inp, uses=(), said=None, thread=True, turn=()):
+        return check(tool, inp, [self.CALLIX] + list(uses), "", said=said, thread=thread, turn=list(turn))
+
+    def test_w1b_after_go_needs_wrap(self):
+        r = self.go(self.PM, {"text": "Done. PR 70 merged.", "last_message": True}, said="Apply it all.")
+        self.assertIn("W1b", r)
+        self.assertIsNone(self.go(self.PM, {"text": "Done. Nothing needed, resolving.", "last_message": True},
+                                  said="Apply it all."))
+        self.assertIsNone(self.go(self.PM, {"text": "Done. One open item: your Mac sign-in.", "last_message": True},
+                                  said="yes"))
+        # not a go, not end of turn, not a thread
+        self.assertIsNone(self.go(self.PM, {"text": "Here is the read.", "last_message": True}, said="what's CPBC?"))
+        self.assertIsNone(self.go(self.PM, {"text": "Working on it."}, said="yes"))
+        self.assertIsNone(self.go(self.PM, {"text": "Done.", "last_message": True}, said="yes", thread=False))
+
+    def test_w1c_later_read_needs_handoff(self):
+        msg = {"text": "Shipped. I'll read the first live run tomorrow at 8:30. Nothing else open.", "last_message": True}
+        self.assertIn("W1c", self.go(self.PM, msg))
+        self.assertIn("W1c", self.go(self.PM, {"text": "Built. Still open: report after the first run.",
+                                               "last_message": True}))
+        self.assertIsNone(self.go(self.PM, msg, turn=[("mcp__hearthbot__message_coordinator", {"text": "x"})]))
+
+    def test_ak1_statement_blocks_live_write(self):
+        t = "mcp__n8n-aed53206__publish_workflow"
+        said = "we want to book calls within 48h, ideally 24h"
+        self.assertIn("AK1", self.go(t, {"workflowId": "3a440u77"}, said=said))
+        for ask in ("can you cap it at 24h", "yes", "make it 24h", "cap it at 24h?", "go"):
+            self.assertIsNone(self.go(t, {"workflowId": "3a440u77"}, said=ask), ask)
+        self.assertIsNone(self.go(t, {"workflowId": "x"}, said=None))  # routine / relayed brief
+        self.assertIsNone(self.go("mcp__n8n-aed53206__search_workflows", {}, said=said))
+
+    def test_sc1_scale_needs_test_pass(self):
+        t = "mcp__Higgsfield__meta_ads_write"
+        inp = {"action": "create ad", "adset": "SCALE - winners", "creative": "newspaper static"}
+        self.assertIn("SC1", self.go(t, inp))
+        self.assertIsNone(self.go(t, dict(inp, note="test pass: 120252537008370295")))
+        self.assertIsNone(self.go(t, {"action": "create ad", "adset": "TEST - statics"}))
+        self.assertIsNone(self.go(t, {"action": "pause", "adset": "SCALE"}))
+
+
+class DC1(unittest.TestCase):
+    """DC1 (dreaming 229): one Discord message per post."""
+    def go(self, tool, inp):
+        return check(tool, inp, [("mcp__Callix__get_tracking_setup", {})], "")
+
+    def test_chunked_post_blocked(self):
+        t = "mcp__n8n-aed53206__create_workflow_from_code"
+        url = "https://discord.com/api/v10/channels/123/messages"
+        code = "const chunks = text.match(/[\\s\\S]{1,1900}/g); return chunks.map(c => ({json:{content:c}})); // " + url
+        self.assertIn("DC1", self.go(t, {"code": code}))
+        self.assertIn("DC1", self.go(t, {"code": url + " ... " + url}))
+        self.assertIn("DC1", self.go(t, {"code": url, "body": {"content": "x" * 2100}}))
+        self.assertIsNone(self.go(t, {"code": url + ' jsonBody: {"content": "Near-miss list: https://docs.google.com/d/x"}'}))
+        self.assertIn("DC1", self.go("Bash", {"command": "for c in a b; do curl -X POST " + url + "; done; curl " + url}))
+        self.assertIsNone(self.go(t, {"code": "no discord here, chunks fine"}))
+
+
+class PrincipalInfo(unittest.TestCase):
+    def test_reads_wakes_only(self):
+        from project_rules import principal_info
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        ex = '<wake><message from="human" trust="principal" author="Dana">can you also add a test?</message></wake>'
+        f.write(json.dumps({"type": "attachment", "attachment": {"type": "prompt_snapshot",
+                            "systemPrompt": ["You are Claude, working in a thread of a project. " + ex]}}) + "\n")
+        f.close()
+        self.assertEqual(principal_info(f.name), (None, True))
+        with open(f.name, "a") as g:
+            g.write(json.dumps({"type": "user", "message": {"content": [{"type": "text", "text":
+                    '<wake reason="mention"><message from="human" trust="principal" author="Andy">Apply it all.</message></wake>'}]}}) + "\n")
+            g.write(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": ex}]}}) + "\n")
+        self.assertEqual(principal_info(f.name), ("Apply it all.", True))
+
+
 if __name__ == "__main__":
     unittest.main()
