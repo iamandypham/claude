@@ -517,10 +517,10 @@ class H4(unittest.TestCase):
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "data-head", "run_key": "2026-12-15"})
     RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
-    def setup(self, tamper=None, stamp_override=None):
+    def setup(self, tamper=None, stamp_override=None, rec_date="2026-12-15"):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
         import data_head, hashlib
-        nums = {"date": "2026-12-15", "issues": [{"rule": "DH-PENDING", "severity": "medium", "text": "2 past calls"}],
+        nums = {"date": rec_date, "issues": [{"rule": "DH-PENDING", "severity": "medium", "text": "2 past calls"}],
                 "freshness": {"spend": "verified", "bookings": "verified", "cash": "verified", "meta_status": "verified"}}
         nj = json.dumps(nums)
         rec = {"head": "data", "stamp": hashlib.sha256(nj.encode()).hexdigest(), "numbers_json": nj}
@@ -574,6 +574,48 @@ class H4(unittest.TestCase):
         os.remove(os.path.join(dirs["data-head"], "2026-12-15", "record.json"))
         self.assertIn("DH-INPUTS", self.h(dirs, rec))
         self.assertIsNone(h4(*self.RES, [], dirs=dirs))
+
+class H4More(H4):
+    """Review 14 Dec: no fail-open, whole verdict compared, record dated today, builder-down resolve, card_allowed."""
+
+    def test_crash_in_head_script_blocks(self):
+        dirs, rec = self.setup()
+        path = os.path.join(dirs["data-head"], "2026-12-15", "inputs.json")
+        i = json.load(open(path))
+        i["callix_health"] = 5
+        json.dump(i, open(path, "w"))
+        self.assertIn("re-run failed", self.h(dirs, rec))
+
+    def test_stripped_duties_blocked(self):
+        dirs, rec = self.setup()
+        path = os.path.join(dirs["data-head"], "2026-12-15", "verdict.json")
+        v = json.load(open(path))
+        v["memory_pages"] = []
+        json.dump(v, open(path, "w"))
+        self.assertIn("memory_pages", self.h(dirs, rec))
+
+    def test_old_record_blocked(self):
+        self.assertIn("DH-DATE", self.h(*self.setup(rec_date="2026-12-14")))
+
+    def test_builder_down_no_record_may_resolve_not_card(self):
+        dirs, rec = self.setup()
+        os.remove(os.path.join(dirs["data-head"], "2026-12-15", "record.json"))
+        down = lambda head: (_ for _ in ()).throw(OSError("down"))
+        self.assertIsNone(self.h(dirs, rec, fetcher=down))
+        card = ("mcp__hearthbot__request_decision", {"question": "x"})
+        self.assertIn("H4", self.h(dirs, rec, fetcher=down, tool=card))
+
+    def test_card_needs_card_allowed(self):
+        dirs, rec = self.setup()
+        card = ("mcp__hearthbot__request_decision", {"question": "x"})
+        self.assertIn("card_allowed", self.h(dirs, rec, tool=card))
+
+    def test_data_head_n8n_fix_not_gated(self):
+        dirs, rec = self.setup()
+        down = lambda head: (_ for _ in ()).throw(OSError("down"))
+        upd = ("mcp__n8n-aed53206__update_workflow", {"workflowId": "SZo0v2n9LVC5BxlH", "operations": []})
+        self.assertIsNone(self.h(dirs, rec, fetcher=down, tool=upd))
+
 
 class H3(unittest.TestCase):
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ceo-letter"})

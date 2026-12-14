@@ -99,8 +99,11 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       set_thread_resolved needs, next to that day's verdict.json: record.json (the n8n builder's record, sha256 of its
       numbers_json = its stamp), inputs.json equal to the record's numbers plus only that head's context keys
       (data_head.py check_inputs), verdict.inputs_stamp = the record's stamp, the verdict's decisions equal to the
-      head's script re-run on inputs.json, and the stamp among the builder's last 3 for that head (live GET of the
-      builder endpoint). If the builder can't be reached, the run may still resolve, but no card or Meta write passes.
+      head's script re-run on inputs.json (every key but onboarding_*), the record dated today (ET), and the stamp
+      among the builder's last 30 for that head (live GET of the builder endpoint). A crash in the head script blocks
+      (never fails open). A card needs the verdict's card_allowed. Meta-write gating applies to the Ads head only.
+      If the builder can't be reached now, the run may still resolve (DH-DOWN, even with no record), but no card or
+      Meta write passes.
   H5  Sentinel dispatch (SW-DISPATCH, Andy 14 Dec 01:50Z: "It never wakes the 332k coordinator session"). In a session
       that claimed routine_key sentinel-dispatch, fire_trigger may target only a head event task, after
       `sentinel.py dispatch` ran and its records were written to swarm_dispatch, with no text; never the coordinator. Head event runs wake nobody.
@@ -667,7 +670,7 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
 
 # H4: stamped inputs (truth layer)
 STAMP_HEADS = {"ads-head": ("ads", "ads_head"), "show-head": ("show", "show_head"), "data-head": ("data", "data_head")}
-SAME_KEYS = ("card_allowed", "card", "card_question", "auto_pause", "tasks", "fixes")
+VOLATILE_KEYS = ("onboarding_required", "onboarding_path")  # depend on files the run writes after deciding
 
 
 def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
@@ -678,8 +681,8 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
     blob = json.dumps(inp)
     if tool.endswith(("__execute_workflow", "__test_workflow")) and inp.get("workflowId") == STATUS_WF:
         return None
-    meta = (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
-            or (tool == "Bash" and "graph.facebook.com" in blob))
+    meta = key == "ads-head" and (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
+                                  or (tool == "Bash" and "graph.facebook.com" in blob))
     resolve = tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True
     if not (meta or resolve or tool in CARD_TOOLS):
         return None
@@ -697,24 +700,43 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
                                     "scripts"))
     import importlib
     import data_head
+    def down_now():
+        try:
+            (fetcher or data_head.fetch)(head)
+            return False
+        except Exception:
+            return True
     try:
         with open(os.path.join(run_dir, "record.json")) as f:
             rec = json.load(f)
         with open(os.path.join(run_dir, "inputs.json")) as f:
             inputs = json.load(f)
     except (OSError, ValueError):
+        if resolve and down_now():
+            return None  # DH-DOWN: builder unreachable all run; the run card must say so; no card or Meta write
         return (f"H4 (DH-INPUTS): no record.json + inputs.json in {run_dir}. Run data_head.py fetch {head} {run_dir}, "
                 f"data_head.py inputs {run_dir} [context.json], then the head's check on {run_dir}/inputs.json.")
-    probs = data_head.verify_record(rec, head) or data_head.check_inputs(inputs, rec)
-    if not probs and v.get("inputs_stamp") != rec.get("stamp"):
-        probs.append("verdict.inputs_stamp is not the record's stamp; re-run the head's check on inputs.json")
-    if not probs:
-        again = importlib.import_module(module).decide(inputs)
-        diff = [k for k in SAME_KEYS if k in v and json.dumps(again.get(k), sort_keys=True) != json.dumps(v[k], sort_keys=True)]
-        if diff:
-            probs.append(f"the verdict's {diff} differ from {module}.py re-run on inputs.json")
+    try:
+        probs = data_head.verify_record(rec, head) or data_head.check_inputs(inputs, rec)
+        rec_date = json.loads(rec.get("numbers_json") or "{}").get("date")
+        if not probs and rec_date != today:
+            probs.append(f"DH-DATE: the record is for {rec_date}, not today {today}; fetch a fresh record")
+        if not probs and v.get("inputs_stamp") != rec.get("stamp"):
+            probs.append("verdict.inputs_stamp is not the record's stamp; re-run the head's check on inputs.json")
+        if not probs:
+            again = importlib.import_module(module).decide(inputs)
+            diff = sorted(k for k in again if k not in VOLATILE_KEYS
+                          and json.dumps(again[k], sort_keys=True) != json.dumps(v.get(k), sort_keys=True))
+            if diff:
+                probs.append(f"the verdict's {diff} differ from {module}.py re-run on inputs.json")
+    except Exception as e:  # never fail open: a crash in the head script blocks with the reason
+        probs = [f"{module}.py re-run failed on inputs.json ({type(e).__name__}: {str(e)[:120]})"]
     if probs:
+        if resolve and rec.get("stamp") and down_now() and not any("differ" in p or "re-run failed" in p for p in probs):
+            return None  # DH-DOWN: can't refresh; resolve only
         return "H4: inputs don't match the builder's stamp: " + "; ".join(probs) + "."
+    if tool in CARD_TOOLS and v.get("card_allowed") is False:
+        return f"H4: {key}'s verdict says card_allowed false; no card this run."
     live, reachable = data_head.live_problems(v, head, fetcher)
     if live and not (resolve and not reachable):
         return "H4: " + "; ".join(live) + ". Fetch a fresh record and re-run the check." + (

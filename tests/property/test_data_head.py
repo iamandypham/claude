@@ -138,8 +138,8 @@ def summary(sync="12/14/2026, 11:30:00 AM · 0 changes", cash7="$0", cash_mtd="$
     return rows
 
 
-def nodes(pay_names=("ZZTEST Payer",), cash7="$0", sync=None, meta_ok=True):
-    pays = [{"_id": f"p{i}", "amount": 6000, "prospectId": None, "occurredAt": NOW - 86400000, "status": "succeeded",
+def nodes(pay_names=("ZZTEST Payer",), cash7="$0", sync=None, meta_ok=True, rows=None, pays=None):
+    pays = pays if pays is not None else [{"_id": f"p{i}", "amount": 6000, "prospectId": None, "occurredAt": NOW - 86400000, "status": "succeeded",
              "customerName": n, "productName": "DFY"} for i, n in enumerate(pay_names)]
     meta = {"data": [{"id": "1", "name": "SCALE | a", "adset_id": "9", "effective_status": "ACTIVE",
                       "created_time": "2026-12-01", "creative": {"url_tags": "utm_source=fb&utm_content={{ad.id}}"}}]}
@@ -147,7 +147,7 @@ def nodes(pay_names=("ZZTEST Payer",), cash7="$0", sync=None, meta_ok=True):
     return {
         "Config": [{"bookedEvent": "event:x"}],
         "Tracker summary": [{"values": summary(cash7=cash7, **({"sync": sync} if sync else {}))}],
-        "Tracker rows": [{"values": [["Lead A", "2026-12-12", "Meta", "", "1", "", "2026-12-12", "2026-12-13", "", "showed"]]}],
+        "Tracker rows": [{"values": rows or [["Lead A", "2026-12-12", "Meta", "", "1", "", "2026-12-12", "2026-12-13", "", "showed"]]}],
         "Meta ads": [meta if meta_ok else {"error": {"message": "token"}}], "Meta ad sets": [{"data": [{"id": "9", "name": "SCALE | s", "effective_status": "ACTIVE", "daily_budget": "57600"}]}],
         "Meta insights 7d": [ins], "Meta insights 14d": [ins], "Meta insights 30d": [ins], "Meta insights life": [ins],
         "Callix 7d metrics": [{"data": [{"key": "event:x", "value": 46, "uniqueProspects": 43}]}],
@@ -161,8 +161,34 @@ def nodes(pay_names=("ZZTEST Payer",), cash7="$0", sync=None, meta_ok=True):
 
 @needs_node
 class Builder(unittest.TestCase):
-    def run_build(self, static=None, **kw):
-        return n8n_node.run(n8n_node.code(WF, "Build inputs"), nodes(**kw), now_ms=NOW, static=static or {}, full=True)
+    def run_build(self, static=None, now=NOW, **kw):
+        return n8n_node.run(n8n_node.code(WF, "Build inputs"), nodes(**kw), now_ms=now, static=static or {}, full=True)
+
+    def heads(self, **kw):
+        return {o["head"]: json.loads(o["numbers_json"]) for o in self.run_build(**kw)["out"]}
+
+    def test_morning_uses_last_nights_sync(self):
+        """Review 14 Dec: the tracker sync runs 8 AM-11 PM ET; a 7:11 build on a 10:30 PM sync is fresh."""
+        out = self.heads(now=NOW - 5 * 3600e3, sync="12/13/2026, 10:30:00 PM · 0 changes")
+        self.assertEqual(out["ads"]["freshness"]["bookings"], "verified")
+        out = self.heads(now=NOW - 5 * 3600e3, sync="12/13/2026, 6:00:00 PM · 0 changes")
+        self.assertEqual(out["ads"]["freshness"]["bookings"], "stale")
+
+    def test_pending_qualification_not_counted_as_unqualified(self):
+        """Review 14 Dec: 'pending' made SCALE read '4 held calls, 0 qualified' (AH-R5-QUALITY pause)."""
+        row = lambda q: ["Lead", "2026-12-10", "Meta", "", "1", "", "2026-12-10", "2026-12-11", "", "showed", "", q]
+        out = self.heads(rows=[row("pending")] * 4 + [row("not_qualified"), row("qualified")])
+        ad = next(a for a in out["ads"]["ads"] if str(a["id"]) == "1")
+        self.assertEqual((ad["held_calls"], ad["qualified"]), (2, 1))
+
+    def test_payments_net_of_refunds_and_5k_source_flag(self):
+        pays = [{"_id": "a", "amount": 6000, "refundedAmount": 1000, "prospectId": "x", "occurredAt": NOW - 86400000,
+                 "status": "succeeded"},
+                {"_id": "b", "amount": 3000, "refundedAmount": 3000, "prospectId": "y", "occurredAt": NOW - 86400000,
+                 "status": "refunded"}]
+        out = self.heads(pays=pays)
+        self.assertEqual(out["ads"]["callix"]["cash_7d"], 5000)
+        self.assertTrue(any(i["rule"] == "DH-5K" for i in out["data"]["issues"]))
 
     def test_three_records_and_first_queue(self):
         r = self.run_build()
@@ -191,19 +217,19 @@ class Builder(unittest.TestCase):
         self.assertEqual(out["ads"]["freshness"]["meta_status"], "missing")
         self.assertTrue(any(i["rule"] == "DH-FRESH" for i in out["data"]["issues"]))
 
-    def test_keep_latest_holds_three_newest_first(self):
+    def test_keep_latest_three_records_thirty_stamps(self):
         static = {}
-        for k in range(5):
+        for k in range(35):
             items = [{"head": "ads", "stamp": f"s{k}", "built_at": str(k), "et_date": "2026-12-14", "numbers_json": "{}"}]
             r = n8n_node.run(n8n_node.code(WF, "Keep latest"), input_items=items, now_ms=NOW, static=static, full=True,
                              execution={"id": "t", "mode": "trigger"})
             static = r["staticData"]
-        self.assertEqual([x["stamp"] for x in static["latest"]["ads"]], ["s4", "s3", "s2"])
+        self.assertEqual([x["stamp"] for x in static["latest"]["ads"]], ["s34", "s33", "s32"])
         self.assertFalse(r["out"][0]["archive"])  # 12:11 ET trigger run: not archived
         served = n8n_node.run(n8n_node.code(WF, "Serve record"), input_items=[{"query": {"head": "ads"}}],
                               static=static)
-        self.assertEqual(served[0]["stamp"], "s4")
-        self.assertEqual(served[0]["recent"], ["s4", "s3", "s2"])
+        self.assertEqual(served[0]["stamp"], "s34")
+        self.assertEqual(served[0]["recent"], [f"s{k}" for k in range(34, 4, -1)])
 
 
 if __name__ == "__main__":
