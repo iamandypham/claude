@@ -190,6 +190,53 @@ class Builder(unittest.TestCase):
         self.assertTrue(any(i["rule"] == "DH-BOOK-ID" for i in out["data"]["issues"]))
         self.assertEqual(self.heads(cx14=1)["ads"]["sets"][0]["bookings_check"], "ok")
 
+    def test_book_uniq_counts_unique_bookers_per_last_ad(self):
+        """DH-BOOK-UNIQ (Data head catch-up 14 Dec 9:41 AM ET): Callix booked_calls per ad counts booking EVENTS, so a
+        re-book counts twice (14d per-set sum 107 > every tracker booking). Unique booked prospects per last ad instead."""
+        import hashlib
+        h = lambda e: hashlib.sha256(e.encode()).hexdigest()
+        nd = nodes(cx14=5, rows=[["zztest-a@example.com|1", "2026-12-10", "Meta direct", "", "1", "", "2026-12-10", "2026-12-11", "", "showed"],
+                                 ["zztest-b@example.com|2", "2026-12-10", "Meta direct", "", "", "", "2026-12-10", "2026-12-11", "", "showed"]])
+        ev = lambda pid, days: {"eventType": "call_booked", "eventTypeId": "x", "prospectId": pid, "occurredAt": NOW - days * 86400000}
+        nd["Callix booked 14d"] = [{"data": [ev("pA", 3), ev("pA", 1), ev("pB", 2), ev("pC", 2), {"eventType": "call_booked", "prospectId": None, "occurredAt": NOW},
+                                             ev("pOld", 20), {"eventType": "lead_created", "prospectId": "pL", "occurredAt": NOW}]}]
+        nd["Booker prospects"] = [{"data": {"_id": "pA", "email": "ZZTEST-A@example.com", "lastAdId": "1", "lastAdIdSource": "click"}},
+                                  {"_id": "pB", "email": "zztest-b@example.com", "lastAdId": "1"},
+                                  {"_id": "pC", "email": "zztest-c@example.com", "aliasEmails": [{"email": "x@example.com"}], "lastAdId": "1"}]
+        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        s, ad = out["ads"]["sets"][0], out["ads"]["ads"][0]
+        self.assertEqual((s["callix_bookings_14d"], s["callix_booking_events_14d"]), (3, 5))
+        self.assertEqual(ad["callix_bookings_14d"], 3)
+        self.assertEqual(out["data"]["booker_match"], {"basis": "unique_prospects", "events": 5, "events_no_prospect": 1, "bookers": 3,
+                                                       "prospect_read": 3, "with_ad": 3, "same_ad": 1, "other_ad": 0, "tracker_no_ad": 1, "not_in_tracker": 1})
+        self.assertEqual(sorted(res["staticData"]["book_px"]["pA"]["h"]), [h("zztest-a@example.com")])
+        self.assertNotIn("zztest", json.dumps(out))  # counts only: the record is served on a public URL
+
+    def test_book_uniq_falls_back_to_events(self):
+        """DH-BOOK-UNIQ: no event read, or under 90% of bookers with a prospect read -> booking events, as before."""
+        out = self.heads(cx14=5)
+        self.assertEqual(out["ads"]["sets"][0]["callix_bookings_14d"], 5)
+        self.assertEqual(out["data"]["booker_match"]["basis"], "events")
+        self.assertFalse(out["ads"]["sources"]["callix_bookers"]["ok"])
+        nd = nodes(cx14=5)
+        nd["Callix booked 14d"] = [{"data": [{"eventType": "call_booked", "prospectId": f"p{i}", "occurredAt": NOW} for i in range(10)]}]
+        nd["Booker prospects"] = [{"_id": f"p{i}", "email": f"zztest{i}@example.com", "lastAdId": "1"} for i in range(8)]
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)["out"]}
+        self.assertEqual(out["ads"]["sets"][0]["callix_bookings_14d"], 5)
+        nd["Booker prospects"] += [{"_id": "p8", "email": "zztest8@example.com", "lastAdId": "1"}]
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)["out"]}
+        self.assertEqual(out["ads"]["sets"][0]["callix_bookings_14d"], 9)
+
+    def test_booker_ids_skips_cached_today(self):
+        """DH-BOOK-UNIQ: only bookers not cached today are read again; never an empty item list."""
+        today = "2026-12-14"
+        nd = {"Callix booked 14d": [{"data": [{"eventType": "call_booked", "prospectId": "pA"}, {"eventType": "call_booked", "prospectId": "pB"},
+                                              {"eventType": "lead_created", "prospectId": "pL"}]}]}
+        out = n8n_node.run(n8n_node.code(WF, "Booker ids"), nd, now_ms=NOW, static={"book_px": {"pA": {"at": today}}})
+        self.assertEqual(out, [{"id": "pB"}])
+        self.assertEqual(n8n_node.run(n8n_node.code(WF, "Booker ids"), {}, now_ms=NOW, static={}), [{"id": "none"}])
+
     def test_ad_name_rows_resolve_to_their_ad(self):
         """DH-ADNAME (Data head run 14 Dec 6:41 AM ET): the tracker writes the ad NAME in col E on many Meta bookings
         ("CA10 | S2 tweet card ... | 1203"); the builder dropped them (GEO-CA10 tracker 1 vs Callix 9)."""
