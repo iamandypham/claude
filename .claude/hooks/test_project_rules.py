@@ -314,6 +314,13 @@ class H1(unittest.TestCase):
     def test_needs_verdict(self):
         self.assertIn("no verdict", self.h(*self.CARD, [self.CLAIM], "/nonexistent"))
 
+    def test_status_post_exempt(self):
+        inp = {"workflowId": "DbWsLlIWeT1sdSzj", "inputs": {"webhookData": {"body": {
+            "head": "ads-head", "kind": "update", "text": "Asked to pause 120252537331900295 on the morning card."}}}}
+        self.assertIsNone(self.h(self.RUN, inp, [self.CLAIM], "/nonexistent"))
+        inp["workflowId"] = "other"
+        self.assertIn("no verdict", self.h(self.RUN, inp, [self.CLAIM], "/nonexistent"))
+
     def test_card_rules(self):
         d = self.verdict()
         self.assertIsNone(self.h(*self.CARD, [self.CLAIM], d))

@@ -158,6 +158,8 @@ GHL_SEND = re.compile(r"conversations?.*(send|message)|send.*(sms|email|message)
 
 
 CARD_TOOLS = {"mcp__hearthbot__request_decision", "mcp__hearthbot__post_widget"}
+# n8n "BG — Swarm status post (#marketing-team)": posts status text only (Andy 14 Dec card), never touches Meta.
+STATUS_WF = "DbWsLlIWeT1sdSzj"
 CARDS_LINE = re.compile(r"Cards?:\s*((?:cmsg_[A-Za-z0-9]+[\s,;/]*(?:and\s+)?)+)")
 CMSG = re.compile(r"cmsg_[A-Za-z0-9]+")
 THREAD_MARK = "You are a Thread Session"
@@ -503,6 +505,8 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
     if not ads_head_session(uses):
         return None
     blob = json.dumps(inp)
+    if N8N_RUN.match(tool) and inp.get("workflowId") == STATUS_WF:
+        return None
     meta = (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
             or (tool == "Bash" and "graph.facebook.com" in blob))
     if tool not in CARD_TOOLS and not (meta and (AD_ID.search(blob) or AD_PAUSE_ONLY.search(blob))):
