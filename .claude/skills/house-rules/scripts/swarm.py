@@ -57,13 +57,13 @@ import sys
 HQ_PROJECT = "1221449606297430"
 SECTIONS = {"ads-head": "1221449518265876", "show-head": "1221449350690402", "close-head": "1221449518256016",
             "cash-head": "1221449606328488", "joint": "1221449477814355", "done": "1221449405989684"}
-LABEL = {"ads-head": "Ads", "show-head": "Show", "close-head": "Close", "cash-head": "Cash"}
+LABEL = {"ads-head": "Ads", "show-head": "Show", "close-head": "Close", "cash-head": "Cash", "data-head": "Data"}
 CPBC_GOAL = 250.0
 SHOW_GOAL = 0.60
 ROAS_GOAL = 3.0
 STUCK_RUNS = 3
 CHANGE_DAYS = 7
-MEMORY = {"shared": "hcWGSitznQNPoD", "ads-head": "2v3nJ6s1wr1y_U", "show-head": "2jcdqkQ8I8U4qm"}
+MEMORY = {"shared": "hcWGSitznQNPoD", "ads-head": "2v3nJ6s1wr1y_U", "show-head": "2jcdqkQ8I8U4qm", "close-head": "ccZE_1IDPt1Z5B"}
 # kpi: (target, higher_is_better); main KPI first. Goals Board values unless noted.
 KPIS = {
     "ads-head": {"cpbc": (250.0, False), "booked_per_day": (12, True), "cost_per_lead": (100.0, False),

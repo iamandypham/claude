@@ -362,7 +362,7 @@ class H2(unittest.TestCase):
         os.makedirs(os.path.join(d, "2026-12-15"))
         with open(os.path.join(d, "2026-12-15", "verdict.json"), "w") as f:
             json.dump(v, f)
-        return {"show-head": d, "ads-head": d}
+        return {"show-head": d, "ads-head": d, "close-head": d}
 
     def duties(self):
         return [self.CLAIM,
@@ -435,6 +435,27 @@ class H2(unittest.TestCase):
 
     def test_no_verdict(self):
         self.assertIn("no verdict", self.h([self.CLAIM], {"show-head": "/nonexistent"}))
+
+    CLOSE = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "close-head"})
+
+    def test_close_head_never_sends(self):
+        """CH-SEND: no lead, client or closer message from a Close head run, whatever the verdict says."""
+        d = self.dirs(card_allowed=True)
+        for tool, inp in [("mcp__Project_Blue__send_message", {"to": "x", "text": "hi"}),
+                          ("mcp__Gmail__send_message", {"to": "x"}), ("mcp__Gmail__reply", {}),
+                          ("mcp__Slack__slack_send_message", {"text": "Jay, do X"}),
+                          ("mcp__Whop__create_message", {}), ("mcp__Project_Blue__enroll_contact_in_flow", {}),
+                          ("mcp__GoHighLevel__execute_operation", {"operation": "conversations.sendMessage"})]:
+            self.assertIn("CH-SEND", self.h([self.CLOSE], d, tool, inp), tool)
+        self.assertIsNone(self.h([self.CLAIM], d, "mcp__Gmail__send_message", {}))  # other heads: other rules
+        self.assertIsNone(self.h([self.CLOSE], d, "mcp__Gmail__create_draft", {}))
+        self.assertIsNone(self.h([self.CLOSE], d, "mcp__GoHighLevel__execute_operation", {"operation": "contacts.get"}))
+
+    def test_close_card_gate(self):
+        q = "[Close head] Approve these re-close drafts? (Andy or Louis)"
+        card = ("mcp__hearthbot__request_decision", {"question": q})
+        self.assertIn("H2", self.h([self.CLOSE], self.dirs(), *card))
+        self.assertIsNone(self.h([self.CLOSE], self.dirs(card_allowed=True, card_question=q), *card))
 
 
 if __name__ == "__main__":

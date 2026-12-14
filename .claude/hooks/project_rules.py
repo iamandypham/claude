@@ -83,11 +83,12 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       question; a write may name only the verdict's pause targets, after the card was posted.
   H2  Swarm head runs finish their duties (Andy 14 Dec: heads assign each other tasks, research when stuck,
       "everything will be stored in Slite, so we never have to remake mistakes"). In a session that claimed
-      routine_key ads-head or show-head, set_thread_resolved needs that day's verdict and: its run card
+      routine_key ads-head, show-head or close-head, set_thread_resolved needs that day's verdict and: its run card
       posted to Swarm HQ (create_tasks naming verdict.run_card); a comment on every verdict.must_answer card;
       when verdict.research_required is non-empty, a Jeremy AI message plus an outside source on our business
       type (YouTube transcripts: Hormozi, Ravi Abuvala, Jeremy Haynes, Cole Gordon, anyone on point); every verdict.memory_pages page read and a line appended to the head's own.
-      A Show head card must be allowed by its verdict and carry verdict.card_question. When
+      A Show or Close head card must be allowed by its verdict and carry verdict.card_question. A Close
+      head run can't call a send tool (texts, email, Slack, Whop/Kajabi DMs, GHL message ops): CH-SEND. When
       verdict.onboarding_required, the head's onboarding audit file must pass swarm.py lint onboarding
       (SW-ONBOARD, Andy 14 Dec: a new head audits like a new C-suite hire).
   H3  Monthly CEO letter (SW-LETTER, Andy 14 Dec). In a session that claimed routine_key ceo-letter,
@@ -552,7 +553,12 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
 
 
 # H2: swarm head duties
-HEAD_DIRS = {"ads-head": VERDICT_DIR, "show-head": "/mnt/project-files/swarm/show-head/runs"}
+HEAD_DIRS = {"ads-head": VERDICT_DIR, "show-head": "/mnt/project-files/swarm/show-head/runs",
+             "close-head": "/mnt/project-files/swarm/close-head/runs"}
+# CH-SEND: tools that message a lead, client or closer; never callable in a Close head run (drafts only).
+SEND_TOOLS = re.compile(r"^mcp__(Project_Blue__(send_message|send_group_message|enroll_contact_in_flow|start_facetime_call)"
+                        r"|Gmail__(send_message|reply|forward)|Slack__slack_(send_message|schedule_message)"
+                        r"|Whop__(create_message|send_notification)|Tony_Kajabi__send_dm)$")
 REA_CMD = re.compile(r"setup_rea\.sh|\brea-video\b|\bvideomd\b|\bcapsule-cinema\b|\brea-agents\b")
 MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\bno move\b",
                        re.I | re.S)  # = swarm.MOVE_LINE
@@ -589,7 +595,11 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
         return None
     if today is None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", run_key):
         today = run_key
-    is_card = tool in CARD_TOOLS and head == "show-head"
+    if head == "close-head" and (SEND_TOOLS.match(tool) or (tool == "mcp__GoHighLevel__execute_operation"
+                                                          and re.search(r"message|email|sms", json.dumps(inp), re.I))):
+        return ("H2 (CH-SEND): the Close head never messages leads, clients or closers. Write the draft into the run "
+                "card's MORNING ASK; Andy or Louis sends it.")
+    is_card = tool in CARD_TOOLS and head in ("show-head", "close-head")
     if not is_card and not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
         return None
     if today is None:
@@ -600,7 +610,7 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
         return f"H2: no verdict for {today} at {path}. Run the head's script (check) first and act on its output."
     if is_card:
         if not v.get("card_allowed") or (v.get("card_question") or "\0") not in json.dumps(inp):
-            return f"H2: today's Show head verdict allows no card, or the card must use {v.get('card_question')!r}."
+            return f"H2: today's {head} verdict allows no card, or the card must use {v.get('card_question')!r}."
         return None
     blobs = [(n, json.dumps(i)) for n, i in uses]
     missing = []
