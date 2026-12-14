@@ -249,7 +249,7 @@ def decide(inp):
     cards = swarm.new_cards(wanted, inp.get("open_cards", []))
     allowed = bool(near) and not inp.get("pending_card")
     return {
-        "date": inp["date"], "head": "close-head",
+        "date": inp["date"], "head": "close-head", "inputs_stamp": inp.get("_stamp"),
         "close_rate_30d": close, "close_rate_prior_30d": rate(prev), "held_30d": len(hw),
         "close_by_closer": {k: {"held": len(held(v)), "close": rate(v)} for k, v in by(win, lambda c: c.get("closer") or "unknown").items()},
         "close_by_tier": {k: {"held": len(held(v)), "close": rate(v)} for k, v in by(win, tier).items()},

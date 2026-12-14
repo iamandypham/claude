@@ -75,6 +75,10 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | No score codes (0/5/3) to Andy; Fathom /share/ links for outsiders | copy_rules.report_problems | Reports |
 | Video house rules (hook, captions, loudness) | claude-editor check_brief / check_render (PR 27) | tests/test_editor.py |
 | COPY-REF copy of a reference (ad/page) shown only after a measured compare, picture + sound, mismatches fixed or named (dreaming 200, F-054-F-056) | claude-editor ref_compare.py + check_render gate; house-rules page_compare.py | test_ref_compare |
+| DH-STAMP / DH-INPUTS / DH-LIVE: heads decide only on the n8n builder's sha256-stamped record; a changed number, foreign key or stale stamp is refused (Andy 14 Dec "n8n builds the numbers, the bot only judges") | data_head.verify_record, make_inputs, check_inputs, live_problems; hook H4 | test_data_head.Stamp; test_project_rules.H4 |
+| DH-ROUTE / DH-SCORE: each data issue is a fix or one owner task, never re-created while open; health = 100 - 15/5/2 | data_head.decide | test_data_head.Route |
+| Builder (n8n SZo0v2n9LVC5BxlH): DH-FRESH (bookings 6h, spend/cash 26h, Meta read), DH-CASH, DH-UNLINK, no person names in served records, last 3 records kept | Build inputs, Keep latest, Serve record Code nodes | test_data_head.Builder |
+| AH-DATA: no auto-pause unless inputs are the stamped record with spend/bookings/Meta verified | ads_head.data_verified | test_ads_head.AutoPause |
 
 ## Testable but not covered yet
 

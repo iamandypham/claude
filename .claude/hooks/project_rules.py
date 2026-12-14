@@ -94,9 +94,16 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
   H3  Monthly CEO letter (SW-LETTER, Andy 14 Dec). In a session that claimed routine_key ceo-letter,
       set_thread_resolved needs swarm/letters/<last month>.facts.json and <last month>.md passing
       swarm.py lint letter with the mood the numbers give (swarm.mood: distressed / concerned / proud).
+  H4  Stamped inputs (Andy 14 Dec: "The hook blocks any verdict whose inputs don't match the builder's stamp, so the bot
+      can't change the numbers"). In a session that claimed ads-head, show-head or data-head, a card, a Meta write or
+      set_thread_resolved needs, next to that day's verdict.json: record.json (the n8n builder's record, sha256 of its
+      numbers_json = its stamp), inputs.json equal to the record's numbers plus only that head's context keys
+      (data_head.py check_inputs), verdict.inputs_stamp = the record's stamp, the verdict's decisions equal to the
+      head's script re-run on inputs.json, and the stamp among the builder's last 3 for that head (live GET of the
+      builder endpoint). If the builder can't be reached, the run may still resolve, but no card or Meta write passes.
   H5  Sentinel dispatch (SW-DISPATCH, Andy 14 Dec 01:50Z: "It never wakes the 332k coordinator session"). In a session
       that claimed routine_key sentinel-dispatch, fire_trigger may target only a head event task, after
-      `sentinel.py dispatch` ran, with the events in the text; never the coordinator. Head event runs wake nobody.
+      `sentinel.py dispatch` ran and its records were written to swarm_dispatch, with no text; never the coordinator. Head event runs wake nobody.
   H6  Head event runs keep memory (SW-EVENTRUN; Andy: "as long as this can keep memory via slite"). In a session
       that claimed ads-head-event, show-head-event, close-head-event or data-head-event, set_thread_resolved needs the shared and
       own Slite memory pages read and a line appended to the own page with a projection or "no move". Only the
@@ -565,7 +572,7 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
 
 # H2: swarm head duties
 HEAD_DIRS = {"ads-head": VERDICT_DIR, "show-head": "/mnt/project-files/swarm/show-head/runs",
-             "close-head": "/mnt/project-files/swarm/close-head/runs"}
+             "close-head": "/mnt/project-files/swarm/close-head/runs", "data-head": "/mnt/project-files/swarm/data-head/runs"}
 # CH-SEND: tools that message a lead, client or closer; never callable in a Close head run (drafts only).
 SEND_TOOLS = re.compile(r"^mcp__(Project_Blue__(send_message|send_group_message|enroll_contact_in_flow|start_facetime_call)"
                         r"|Gmail__(send_message|reply|forward)|Slack__slack_(send_message|schedule_message)"
@@ -655,6 +662,63 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
                            + ": " + problem)
     if missing:
         return "H2: before this head run finishes: " + "; ".join(missing) + "."
+    return None
+
+
+# H4: stamped inputs (truth layer)
+STAMP_HEADS = {"ads-head": ("ads", "ads_head"), "show-head": ("show", "show_head"), "data-head": ("data", "data_head")}
+SAME_KEYS = ("card_allowed", "card", "card_question", "auto_pause", "tasks", "fixes")
+
+
+def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
+    """H4: a head's card, Meta write or wrap-up needs its verdict built from the builder's stamped record."""
+    key, run_key = claim_of(uses, STAMP_HEADS)
+    if not key or NOT_CLAIMED.search(text or ""):
+        return None
+    blob = json.dumps(inp)
+    if tool.endswith(("__execute_workflow", "__test_workflow")) and inp.get("workflowId") == STATUS_WF:
+        return None
+    meta = (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
+            or (tool == "Bash" and "graph.facebook.com" in blob))
+    resolve = tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True
+    if not (meta or resolve or tool in CARD_TOOLS):
+        return None
+    if today is None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", run_key):
+        today = run_key
+    if today is None:
+        from zoneinfo import ZoneInfo
+        today = datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    v, path = load_verdict(key, today, dirs)
+    if v is None:
+        return None  # H1/H2 already require the verdict
+    run_dir = os.path.dirname(path)
+    head, module = STAMP_HEADS[key]
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules",
+                                    "scripts"))
+    import importlib
+    import data_head
+    try:
+        with open(os.path.join(run_dir, "record.json")) as f:
+            rec = json.load(f)
+        with open(os.path.join(run_dir, "inputs.json")) as f:
+            inputs = json.load(f)
+    except (OSError, ValueError):
+        return (f"H4 (DH-INPUTS): no record.json + inputs.json in {run_dir}. Run data_head.py fetch {head} {run_dir}, "
+                f"data_head.py inputs {run_dir} [context.json], then the head's check on {run_dir}/inputs.json.")
+    probs = data_head.verify_record(rec, head) or data_head.check_inputs(inputs, rec)
+    if not probs and v.get("inputs_stamp") != rec.get("stamp"):
+        probs.append("verdict.inputs_stamp is not the record's stamp; re-run the head's check on inputs.json")
+    if not probs:
+        again = importlib.import_module(module).decide(inputs)
+        diff = [k for k in SAME_KEYS if k in v and json.dumps(again.get(k), sort_keys=True) != json.dumps(v[k], sort_keys=True)]
+        if diff:
+            probs.append(f"the verdict's {diff} differ from {module}.py re-run on inputs.json")
+    if probs:
+        return "H4: inputs don't match the builder's stamp: " + "; ".join(probs) + "."
+    live, reachable = data_head.live_problems(v, head, fetcher)
+    if live and not (resolve and not reachable):
+        return "H4: " + "; ".join(live) + ". Fetch a fresh record and re-run the check." + (
+            "" if reachable else " (No card or Meta write until the builder answers.)")
     return None
 
 
@@ -773,8 +837,8 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text)
-              or h3(tool, inp, uses, text=text) or h5(tool, inp, uses) or h6(tool, inp, uses, text=text)
-              or w1(tool, inp, uses, text)
+              or h3(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h5(tool, inp, uses)
+              or h6(tool, inp, uses, text=text) or w1(tool, inp, uses, text)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason
