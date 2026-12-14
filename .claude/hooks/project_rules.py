@@ -527,6 +527,12 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
         return (f"H1: no verdict for {today}. Run ads_head.py check <inputs.json> {path} first and act only on "
                 "its output.")
     card = verdict.get("card") or {}
+    auto_ids = {str(a["id"]) for a in verdict.get("auto_pause", [])}
+    if tool not in CARD_TOOLS and auto_ids and AD_ID.search(blob):
+        extra = sorted(set(AD_ID.findall(blob)) - auto_ids - set(map(str, card.get("targets", []))))
+        if not extra and not (AD_EDGE.search(blob) and not AD_PAUSE_ONLY.search(blob)):
+            if set(AD_ID.findall(blob)) <= auto_ids:
+                return None  # AH-AUTO-700 standing rule (Andy 14 Dec): verified $700/0 pauses need no card
     if verdict.get("change_day"):
         return "H1 (AH-MONTHU): change day. Write the hand-off to watchlist.md instead of a card or a change."
     if not verdict.get("card_allowed"):
@@ -548,6 +554,8 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
 # H2: swarm head duties
 HEAD_DIRS = {"ads-head": VERDICT_DIR, "show-head": "/mnt/project-files/swarm/show-head/runs"}
 REA_CMD = re.compile(r"setup_rea\.sh|\brea-video\b|\bvideomd\b|\bcapsule-cinema\b|\brea-agents\b")
+MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\bno move\b",
+                       re.I | re.S)  # = swarm.MOVE_LINE
 NOT_CLAIMED = re.compile(r'"claimed"\s*:\s*false')
 RESEARCH_TOOLS = re.compile(r"^(WebSearch|WebFetch|mcp__(Virlo_AI__(raw_transcript|analyze_video|raw_creator_videos"
                             r"|find_videos|raw_search)|n8n__research|n8n__scout_hooks))$")
@@ -612,8 +620,13 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
     pages = v.get("memory_pages", [])
     if any(p not in read for p in pages):
         missing.append(f"read the Slite memory pages {pages}")
-    if pages and not any(n == "mcp__Slite__append-blocks" and i.get("noteId") == pages[0] for n, i in uses):
+    lines = [i.get("sliteml") or "" for n, i in uses if n == "mcp__Slite__append-blocks" and i.get("noteId") == pages[0]] \
+        if pages else []
+    if pages and not lines:
         missing.append(f"append this run's line to Slite {pages[0]}")
+    elif pages and not any(MOVE_LINE.search(t) for t in lines):
+        missing.append("give every move a projection with reasoning in the Slite line (SW-PROJECT: 'projection: <metric> short "
+                       "<7-day number> long <30-day number> because <why>', or 'no move')")
     if v.get("onboarding_required"):
         problem = doc_problems("onboarding", v.get("onboarding_path", ""))
         if problem:
