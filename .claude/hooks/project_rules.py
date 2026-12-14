@@ -510,7 +510,7 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
     if not ads_head_session(uses):
         return None
     blob = json.dumps(inp)
-    if N8N_RUN.match(tool) and inp.get("workflowId") == STATUS_WF:
+    if tool.endswith(("__execute_workflow", "__test_workflow")) and inp.get("workflowId") == STATUS_WF:
         return None
     meta = (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
             or (tool == "Bash" and "graph.facebook.com" in blob))
@@ -547,15 +547,22 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
 
 # H2: swarm head duties
 HEAD_DIRS = {"ads-head": VERDICT_DIR, "show-head": "/mnt/project-files/swarm/show-head/runs"}
+REA_CMD = re.compile(r"setup_rea\.sh|\brea-video\b|\bvideomd\b|\bcapsule-cinema\b|\brea-agents\b")
+NOT_CLAIMED = re.compile(r'"claimed"\s*:\s*false')
 RESEARCH_TOOLS = re.compile(r"^(WebSearch|WebFetch|mcp__(Virlo_AI__(raw_transcript|analyze_video|raw_creator_videos"
                             r"|find_videos|raw_search)|n8n__research|n8n__scout_hooks))$")
 
 
 def head_of(uses):
+    return claim_of(uses, HEAD_DIRS)[0]
+
+
+def claim_of(uses, keys):
+    """(routine_key, run_key) of this session's claim, if it claimed one of keys."""
     for n, i in uses:
-        if n == "mcp__n8n__claim_routine_run" and i.get("routine_key") in HEAD_DIRS:
-            return i["routine_key"]
-    return None
+        if n == "mcp__n8n__claim_routine_run" and i.get("routine_key") in keys:
+            return i["routine_key"], str(i.get("run_key") or "")
+    return None, ""
 
 
 def load_verdict(head, today, dirs=None):
@@ -567,11 +574,13 @@ def load_verdict(head, today, dirs=None):
         return None, path
 
 
-def h2(tool, inp, uses, dirs=None, today=None):
+def h2(tool, inp, uses, dirs=None, today=None, text=""):
     """H2: a swarm head run can't finish without its duties; Show head cards follow its verdict."""
-    head = head_of(uses)
-    if not head:
+    head, run_key = claim_of(uses, HEAD_DIRS)
+    if not head or NOT_CLAIMED.search(text or ""):
         return None
+    if today is None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", run_key):
+        today = run_key
     is_card = tool in CARD_TOOLS and head == "show-head"
     if not is_card and not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
         return None
@@ -596,7 +605,7 @@ def h2(tool, inp, uses, dirs=None, today=None):
         missing.append(f"comment an answer on HQ cards {unanswered}")
     if v.get("research_required"):
         if not any(n.startswith("mcp__Jeremy_AI__send_message") for n, _ in uses) or \
-                not any(RESEARCH_TOOLS.match(n) or (n == "Bash" and "rea" in b) for n, b in blobs):
+                not any(RESEARCH_TOOLS.match(n) or (n == "Bash" and REA_CMD.search(b)) for n, b in blobs):
             missing.append("research (stuck: " + "; ".join(v["research_required"]) + "): ask Jeremy AI and study an outside "
                            "source on our business type (Hormozi, Ravi Abuvala, Jeremy Haynes, Cole Gordon or similar)")
     read = {i.get("noteId") for n, i in uses if n == "mcp__Slite__get-note"}
@@ -631,14 +640,18 @@ def doc_problems(kind, path, want_mood=None):
 LETTER_DIR = "/mnt/project-files/swarm/letters"
 
 
-def h3(tool, inp, uses, letter_dir=LETTER_DIR, month=None):
+def h3(tool, inp, uses, letter_dir=LETTER_DIR, month=None, text=""):
     """H3: the CEO letter run can't finish until last month's letter passes swarm.py lint with the numbers' mood."""
-    if not any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") == "ceo-letter" for n, i in uses):
+    key, run_key = claim_of(uses, {"ceo-letter"})
+    if not key or NOT_CLAIMED.search(text or ""):
         return None
+    if month is None and re.fullmatch(r"\d{4}-\d{2}", run_key):
+        month = run_key
     if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
         return None
     if month is None:
-        first = datetime.date.today().replace(day=1)
+        from zoneinfo import ZoneInfo
+        first = datetime.datetime.now(ZoneInfo("America/New_York")).date().replace(day=1)
         month = (first - datetime.timedelta(days=1)).strftime("%Y-%m")
     facts_path = os.path.join(letter_dir, month + ".facts.json")
     try:
@@ -660,7 +673,8 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
-              or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses) or h3(tool, inp, uses) or w1(tool, inp, uses, text)
+              or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text)
+              or h3(tool, inp, uses, text=text) or w1(tool, inp, uses, text)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason

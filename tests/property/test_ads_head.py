@@ -1,6 +1,6 @@
 """Property tests for the Ads head rule engine (house-rules/scripts/ads_head.py; Andy 14 Dec "write all of it into
 code"). Rule ids: AH-R5-700, AH-R5-QUALITY, AH-R7-TEST, AH-R5-SCALE, AH-R10, AH-APPROACH, AH-ACCOUNT, AH-VERIFY-*,
-AH-ALARM-LEADS, AH-MONTHU, AH-ONECARD.
+AH-ALARM-LEADS, AH-MONTHU, AH-ONECARD, AH-SCALE-UP, AH-RANK, AH-TEST-VELOCITY, AH-R7-5K.
 """
 import datetime as dt
 import os
@@ -132,3 +132,49 @@ class Verify(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Offense(unittest.TestCase):
+    """AH-SCALE-UP, AH-RANK, AH-TEST-VELOCITY, AH-R7-5K (independent review 14 Dec: the head must scale winners and
+    keep tests moving, not only kill)."""
+
+    @given(days, st.floats(min_value=0, max_value=250), st.integers(5, 40), st.integers(1, 5))
+    def test_winner_gets_scale_up_never_pause(self, d, c, bk, shows):
+        r = {"id": "7", "spend_14d": c * bk, "bookings_14d": bk, "spend_life": c * bk, "bookings_life": bk,
+             "five_k_shows_14d": shows, "role": "scale"}
+        v = run(d, sets=[r])
+        acts = [(b["rule"], b["action"]) for b in v["breaches"] + v["handoff"] if b["id"] == "7"]
+        self.assertIn(("AH-SCALE-UP", "raise_20"), acts)
+        self.assertNotIn("7", v.get("card", None) and v["card"]["targets"] or [])
+
+    @given(days, st.floats(min_value=250.01, max_value=2000), st.integers(0, 40))
+    def test_no_scale_up_over_target(self, d, c, bk):
+        r = {"id": "8", "spend_14d": c * max(bk, 1), "bookings_14d": bk, "five_k_shows_14d": 3, "role": "scale"}
+        v = run(d, sets=[r])
+        self.assertFalse([b for b in v["handoff"] if b["rule"] == "AH-SCALE-UP"])
+
+    def test_ranking_by_cash_roas(self):
+        sets = [{"id": "1", "spend_14d": 1000, "bookings_14d": 2, "cash_14d": 500},
+                {"id": "2", "spend_14d": 1000, "bookings_14d": 2, "cash_14d": 4000, "five_k_shows_14d": 2}]
+        v = run(dt.date(2026, 12, 15), sets=sets)
+        self.assertEqual([r["id"] for r in v["ranking"]], ["2", "1"])
+        self.assertEqual(v["ranking"][0]["cost_per_5k_show"], 500)
+
+    def test_test_velocity(self):
+        v = run(dt.date(2027, 1, 5), tests_launched_7d=1)
+        self.assertEqual([b["action"] for b in v["handoff"] if b["rule"] == "AH-TEST-VELOCITY"], ["test_pack"])
+        v = run(dt.date(2026, 12, 15), tests_launched_7d=1)
+        self.assertEqual([b["action"] for b in v["handoff"] if b["rule"] == "AH-TEST-VELOCITY"], ["ask"])
+        self.assertFalse([b for b in run(dt.date(2027, 1, 5), tests_launched_7d=6)["handoff"]
+                          if b["rule"] == "AH-TEST-VELOCITY"])
+
+    def test_five_bookings_no_5k_show_is_flagged(self):
+        r = {"id": "9", "spend_life": 1200, "bookings_life": 5, "five_k_shows": 0, "role": "test"}
+        v = run(dt.date(2027, 1, 5), sets=[r])
+        self.assertEqual([(b["rule"], b["action"]) for b in v["handoff"] if b["id"] == "9"], [("AH-R7-5K", "ask")])
+
+    def test_cash_reconcile_flag(self):
+        v = run(dt.date(2026, 12, 15), tracker={"spend_7d": 1000, "bookings_7d": 4, "cash_mtd": 0, "spend_mtd": 5000},
+                callix={"spend_7d": 1000, "unique_bookers_7d": 4, "cash_mtd": 11500})
+        self.assertTrue(any(f.startswith("AH-CASH-RECONCILE") for f in v["flags"]))
+        self.assertEqual(v["roas"]["cash"]["cash"], 11500)

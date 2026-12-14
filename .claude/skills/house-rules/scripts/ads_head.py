@@ -9,6 +9,14 @@ it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy
                  extension to $2,100 (hand-off), over $2,100 without graduating = pause.
   AH-R5-SCALE    (R5) a scale set over $576 CPBC on the trailing 14 days = step down 20% (budget move, so a
                  change-day hand-off); the 3rd straight read over = pause.
+  AH-SCALE-UP    (offense, review 14 Dec) a set with 5+ bookings in 14 days, 14d CPBC at or under $250 and a $5K+ show
+                 = propose +20% (house cap 30%/day, ads_math.raise_ok) as a change-day hand-off.
+  AH-RANK        every row with 14d cash gets cash ROAS and cost per $5K+ show; the verdict ranks rows by cash ROAS
+                 (Andy's rule: judge on cash and $5K+ shows, not CPBC alone).
+  AH-TEST-VELOCITY under 5 new creatives launched in the last 7 days = hand the change day a test pack (inside R10 the
+                 hand-off is a question for Andy).
+  AH-R7-5K       a test with 5+ bookings at CPBC under $576 but no $5K+ show yet = flagged for the change day
+                 (no rule yet says graduate or pause; Andy to rule).
   AH-R10         (R10) 14 Dec-1 Jan tests are paused: a live test is a hand-off question, never a card
                  (open conflict: tests ran 10 Dec; Andy has not ruled).
   AH-APPROACH    $450-699 spend with 0 bookings = watch (no action).
@@ -46,6 +54,9 @@ CAP = 576.0
 BREAK_EVEN = 454.0
 Q4_LINE = 400.0
 TARGET = 250.0
+SCALE_UP_BOOKINGS = 5
+SCALE_UP_STEP = 0.20
+TESTS_PER_WEEK = 5
 QUALITY_HELD = 4
 SCALE_OFF_READS = 3
 GAP = 0.10
@@ -92,6 +103,8 @@ def judge_test(row):
         return None
     if bk >= TEST_JUDGE_BOOKINGS and row.get("five_k_shows", 0) >= 1 and cpbc(spend, bk) <= CAP:
         return ("AH-R7-TEST", "graduate", f"{bk} bookings at ${spend:,.0f} with a $5K+ show")
+    if bk >= TEST_JUDGE_BOOKINGS and cpbc(spend, bk) <= CAP and not row.get("five_k_shows", 0):
+        return ("AH-R7-5K", "ask", f"{bk} bookings at ${spend:,.0f}, CPBC under $576, no $5K+ show yet")
     if 3 <= bk <= 4 and spend <= TEST_EXTENSION:
         return ("AH-R7-TEST", "extend", f"{bk} bookings at ${spend:,.0f}: one extension to $2,100")
     if cpbc(spend, bk) > CAP:
@@ -127,6 +140,13 @@ def decide(inp):
             if j:
                 add(j[0], row, j[1], j[2])
                 continue
+        if row["kind"] == "set" and row.get("role") != "test":
+            c14 = cpbc(row.get("spend_14d", 0.0), row.get("bookings_14d", 0))
+            if (row.get("bookings_14d", 0) >= SCALE_UP_BOOKINGS and c14 <= TARGET
+                    and row.get("five_k_shows_14d", row.get("five_k_shows", 0)) >= 1):
+                add("AH-SCALE-UP", row, "raise_20", f"14d CPBC ${c14:,.0f} on {row['bookings_14d']} bookings with a "
+                    "$5K+ show: +20% (cap 30%/day)")
+                continue
         if row.get("role") == "scale" and row["kind"] == "set":
             c = cpbc(row.get("spend_14d", 0.0), row.get("bookings_14d", 0))
             if c > CAP:
@@ -142,6 +162,21 @@ def decide(inp):
                 approaching.append({"rule": "AH-APPROACH", "id": str(row["id"]), "name": row.get("name", ""),
                                     "spend": spend, "window": window})
                 break
+
+    ranking = []
+    for row in rows:
+        if row.get("status", "ACTIVE") == "ACTIVE" and row.get("cash_14d") is not None and row.get("spend_14d"):
+            shows = row.get("five_k_shows_14d", row.get("five_k_shows", 0))
+            ranking.append({"id": str(row["id"]), "name": row.get("name", ""), "kind": row["kind"],
+                            "cash_roas_14d": round(row["cash_14d"] / row["spend_14d"], 2),
+                            "cost_per_5k_show": None if not shows else round(row["spend_14d"] / shows, 2)})
+    ranking.sort(key=lambda r: -r["cash_roas_14d"])
+    tests_7d = inp.get("tests_launched_7d")
+    if tests_7d is not None and tests_7d < TESTS_PER_WEEK:
+        handoff.append({"rule": "AH-TEST-VELOCITY", "id": "", "name": "test pack",
+                        "action": "ask" if r10 else "test_pack",
+                        "why": f"{tests_7d} new creatives in 7 days, goal {TESTS_PER_WEEK}+"
+                               + ("; tests are paused 14 Dec-1 Jan (R10): Andy to rule" if r10 else "")})
 
     t, c = inp.get("tracker", {}), inp.get("callix", {})
     account = cpbc(t.get("spend_7d", 0.0), t.get("bookings_7d", 0))
@@ -175,7 +210,12 @@ def decide(inp):
                 "targets": [b["id"] for b in breaches], "lines": lines}
     if change_day:
         handoff += [dict(b, action="pause (change day)") for b in breaches]
-    roas = swarm.roas_status(t.get("cash_mtd", 0.0), t.get("spend_mtd", 0.0)) if "spend_mtd" in t else None
+    roas = None
+    if "spend_mtd" in t:  # SW-CASH: reconcile tracker cash with Callix (and Whop/Stripe) before pace uses it
+        cash = swarm.cash_mtd(t.get("cash_mtd", 0.0), inp.get("callix", {}).get("cash_mtd"), inp.get("other_cash_mtd"))
+        roas = {**swarm.roas_status(cash["cash"], t["spend_mtd"]), "cash": cash}
+        if cash["reconcile"]:
+            flags.append(f"AH-CASH-RECONCILE: {cash['source']} shows ${cash['gap']:,.0f} more cash than the tracker MTD")
     research = swarm.stuck("ads-head", inp.get("kpi_history", []), inp.get("changes", []), inp["date"])
     actions = ["read", "handoff", "scoreboard"] + (["card", "pause_on_tap"] if card_allowed else [])
     return {
@@ -185,7 +225,7 @@ def decide(inp):
         "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "research_required": research, "roas": roas, "memory_pages": [swarm.MEMORY["ads-head"], swarm.MEMORY["shared"]],
         **swarm.onboarding("ads-head"),
-        "breaches": breaches, "handoff": handoff, "approaching": approaching, "flags": flags,
+        "breaches": breaches, "handoff": handoff, "ranking": ranking, "approaching": approaching, "flags": flags,
         "account": {"cpbc_7d": None if math.isinf(account) else round(account, 2), "band": band(account),
                     "headline_source": "tracker",
                     "callix_cpbc_7d": None if c_cpbc is None or math.isinf(c_cpbc) else round(c_cpbc, 2)},
