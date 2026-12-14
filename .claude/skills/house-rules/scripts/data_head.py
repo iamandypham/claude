@@ -12,7 +12,8 @@ issued.
   DH-STAMP    a record whose sha256(numbers_json) differs from its stamp is refused.
   DH-INPUTS   inputs.json = the record's numbers + "_stamp" + only that head's CONTEXT keys; a context key that would
               overwrite a builder number is refused, and any builder number that differs from the record fails.
-  DH-LIVE     the verdict's inputs_stamp must be one of the builder's recent stamps for that head (last 3 runs).
+  DH-LIVE     the verdict's inputs_stamp must be one of the builder's recent stamps for that head (last 30 runs) and,
+              in hook H4, the record's date must be the run's ET date (DH-DATE).
   DH-FRESH    spend and cash older than 26h, bookings older than 6h, or a failed source = not verified (builder).
   DH-CASH / DH-SPEND / DH-BOOK / DH-UNLINK / DH-UNKNOWN / DH-HEALTH / DH-PENDING   builder issues (see the n8n node).
   DH-ROUTE    each issue is a FIX (the Data head fixes it under the standing approval: backup first, rollback named,
@@ -126,7 +127,7 @@ def check_inputs(inputs, rec):
     for k, v in numbers.items():
         if inputs.get(k, "\0missing") != v:
             probs.append(f"DH-INPUTS: {k} differs from the builder record")
-    extra = [k for k in inputs if k not in numbers and k not in allowed and not k.startswith("_")]
+    extra = [k for k in inputs if k not in numbers and k not in allowed and k not in ("_stamp", "_built_at", "_head")]
     if extra:
         probs.append(f"DH-INPUTS: keys not from the builder or allowed context: {sorted(extra)}")
     return probs
