@@ -1,0 +1,328 @@
+"""Property tests for the swarm sentinel, dispatcher and Meta executor (Andy 14 Dec 2026 01:50Z / 01:52Z).
+Rule ids: SW-SENTINEL, SW-DISPATCH, SW-COST, SW-KILL, SW-EXEC, SW-EVENTRUN (house-rules/scripts/sentinel.py), plus the
+n8n Code nodes copied to tests/fixtures/n8n/23Jw80ESPSQMr2mn.json (executor) and BeiqAgsXeOCRoDZN.json (sentinel).
+"""
+import datetime as dt
+import json
+import os
+import sys
+import unittest
+
+from hypothesis import assume, given, settings, strategies as st
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
+sys.path.insert(0, HERE)
+import n8n_node  # noqa: E402
+import sentinel  # noqa: E402
+
+needs_luxon = unittest.skipUnless(n8n_node.node_available() and n8n_node.luxon_available(),
+                                  "luxon missing: npm install --prefix tests")
+NOW = dt.datetime(2026, 12, 15, 17, 20, tzinfo=dt.timezone.utc)  # 12:20 PM ET Tue
+NOW_MS = int(NOW.timestamp() * 1000)
+TODAY_ET = "2026-12-15"
+CTL_ON = [{"key": "swarm", "mode": "on", "changed_at": "2026-12-14T02:22:30Z"}]
+SIGNALS = ["kill_line", "leads_pace", "test_booking", "cpbc_band", "roas_band", "payment", "hq_card"]
+OWNERS = ["ads-head", "show-head", "close-head", "cash-head", "none", "data-head"]
+
+event = st.fixed_dictionaries({
+    "event_key": st.text("abcdef0123456789:", min_size=3, max_size=12),
+    "signal": st.sampled_from(SIGNALS + ["cpbc_baseline"]),
+    "owner": st.sampled_from(OWNERS),
+    "created_at": st.integers(0, 40).map(lambda h: (NOW - dt.timedelta(hours=h)).isoformat()),
+    "test": st.booleans(),
+    "summary": st.just("s"), "payload": st.just("{}")}).map(
+    lambda e: {**e, "event_key": ("test:" if e["test"] else "") + e["event_key"]})  # as the n8n sentinel writes them
+
+
+class Dispatch(unittest.TestCase):
+    @settings(max_examples=200)
+    @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=25), st.lists(st.sampled_from(["on", "off"]), min_size=1, max_size=3))
+    def test_never_coordinator_and_only_head_tasks(self, events, modes):
+        ctl = [{"key": "swarm", "mode": m, "changed_at": f"2026-12-14T0{i}:00:00Z"} for i, m in enumerate(modes)]
+        out = sentinel.dispatch(events, [], ctl, NOW)
+        for w in out["wakes"]:
+            self.assertNotIn(w["trigger_id"], sentinel.COORDINATOR_TRIGGERS)  # SW-DISPATCH
+            self.assertEqual(sentinel.HEAD_TRIGGERS[w["head"]], w["trigger_id"])
+        if modes[-1] != "on":  # SW-KILL: newest row wins
+            self.assertEqual(out["wakes"], [])
+
+    @settings(max_examples=200)
+    @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=30), st.integers(0, 6), st.integers(0, 10))
+    def test_caps_hold(self, events, cap_head, cap_total):
+        ctl = [{**CTL_ON[0], "cap_ads_head": cap_head, "cap_show_head": cap_head, "cap_close_head": cap_head,
+                "cap_data_head": cap_head, "cap_total": cap_total}]
+        rows, total = [], 0
+        for hour in range(12):  # SW-COST: replay a day, hour by hour
+            now = NOW.replace(hour=5) + dt.timedelta(hours=hour)
+            batch = [{**e, "event_key": f"{e['event_key']}-{hour}", "created_at": now.isoformat()} for e in events]
+            out = sentinel.dispatch(batch, rows, ctl, now)
+            rows += [{**r, "at": now.isoformat()} for r in out["records"]]
+            total = out["wakes_today"]
+        per = {}
+        for r in rows:
+            if r["outcome"] == "woke":
+                per.setdefault(r["owner"], set()).add(r["run_ref"])
+        self.assertTrue(all(len(v) <= cap_head for v in per.values()))
+        self.assertLessEqual(sum(len(v) for v in per.values()), cap_total)
+        self.assertLessEqual(total, cap_total)
+
+    @given(st.lists(event, unique_by=lambda e: e["event_key"], min_size=1, max_size=20))
+    def test_each_event_handled_once(self, events):
+        out1 = sentinel.dispatch(events, [], CTL_ON, NOW)
+        rows = [{**r, "at": NOW.isoformat()} for r in out1["records"]]
+        out2 = sentinel.dispatch(events, rows, CTL_ON, NOW + dt.timedelta(hours=1))
+        self.assertEqual(out2["wakes"], [])  # dedupe by event_key
+        keys = [r["event_key"] for r in out1["records"]]
+        self.assertEqual(len(keys), len(set(keys)))
+
+    @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=20))
+    def test_baselines_tests_and_expired_never_wake(self, events):
+        out = sentinel.dispatch(events, [], CTL_ON, NOW)
+        woke = {e["event_key"] for w in out["wakes"] for e in w["events"]}
+        for e in events:
+            if e["owner"] == "none" or e["test"] or NOW - dt.datetime.fromisoformat(e["created_at"]) > dt.timedelta(hours=24):
+                self.assertNotIn(e["event_key"], woke)
+
+    def test_payment_goes_to_close_head_and_unknown_owner_queues(self):
+        evs = [{"event_key": "pay:1", "signal": "payment", "owner": "cash-head", "created_at": NOW.isoformat()},
+               {"event_key": "x:1", "signal": "hq_card", "owner": "hr-head", "created_at": NOW.isoformat()}]
+        out = sentinel.dispatch(evs, [], CTL_ON, NOW)
+        self.assertEqual([w["head"] for w in out["wakes"]], ["close-head"])
+        self.assertIn({"event_key": "x:1", "owner": "hr-head", "outcome": "queued_no_head"}, out["records"])
+
+    def test_missing_control_is_off(self):
+        evs = [{"event_key": "k", "signal": "kill_line", "owner": "ads-head", "created_at": NOW.isoformat()}]
+        self.assertEqual(sentinel.dispatch(evs, [], [], NOW)["wakes"], [])
+
+    @given(st.text(max_size=30), st.sampled_from(["Ads", "Show", "Close", "Cash", "Coordinator", "HR"]))
+    def test_hq_event_owner_is_card_target(self, rest, to):
+        row = sentinel.hq_event("1221", f"[Coordinator→{to}] {rest}")
+        if to in sentinel.HQ_LABEL_OWNER:
+            self.assertEqual(row["owner"], sentinel.HQ_LABEL_OWNER[to])
+            self.assertEqual(row["event_key"], "hq:1221")
+        else:
+            self.assertIsNone(row)
+
+
+BG = {"account_id": sentinel.ACCOUNT, "status": "ACTIVE", "effective_status": "ACTIVE", "daily_budget": 30000}
+BREACH = {"sync_h": 2, "windows": [{"spend": 900, "bookings": 0}]}
+
+
+class ExecCheck(unittest.TestCase):
+    @given(st.integers(500, 10_000_00), st.floats(0.5, 2.0))
+    def test_raise_cap_30(self, old, mult):
+        req = {"action": "budget", "head": "ads-head", "approval": "card:x", "daily_budget_usd": round(old * mult) / 100}
+        ok, _ = sentinel.exec_check(req, {**BG, "daily_budget": old}, TODAY_ET)
+        self.assertEqual(ok, round(old * mult) <= int(old * 1.30) and round(old * mult) >= 500)
+
+    @given(st.sampled_from(["pause", "resume", "budget", "draft"]), st.text("0123456789", min_size=1, max_size=16))
+    def test_other_accounts_always_refused(self, action, acct):
+        assume(acct != sentinel.ACCOUNT)
+        req = {"action": action, "head": "h", "approval": "andy:yes", "daily_budget_usd": 300, "adset_id": "1",
+               "creative_id": "2"}
+        self.assertFalse(sentinel.exec_check(req, {**BG, "account_id": acct}, TODAY_ET, reads=BREACH)[0])
+
+    @given(st.sampled_from(["resume", "budget", "draft"]), st.text(max_size=8))
+    def test_spend_actions_need_approval(self, action, junk):
+        assume(not junk.startswith(sentinel.APPROVAL_PREFIX))
+        req = {"action": action, "head": "h", "approval": junk, "daily_budget_usd": 300, "rule": "AH-AUTO-700",
+               "verdict_date": TODAY_ET}
+        self.assertFalse(sentinel.exec_check(req, BG, TODAY_ET, reads=BREACH)[0])
+
+    @given(st.integers(0, 2000), st.integers(0, 3), st.floats(0, 60), st.sampled_from(["ACTIVE", "PAUSED"]))
+    def test_auto_pause_only_on_own_verified_breach(self, spend, bk, sync, status):
+        req = {"action": "pause", "head": "ads-head", "rule": "AH-AUTO-700", "verdict_date": TODAY_ET}
+        reads = {"sync_h": sync, "windows": [{"spend": spend, "bookings": bk}]}
+        ok, _ = sentinel.exec_check(req, {**BG, "status": status, "effective_status": status}, TODAY_ET, reads=reads)
+        self.assertEqual(ok, spend >= 700 and bk == 0 and sync < 26 and status == "ACTIVE")
+
+    def test_auto_pause_needs_todays_verdict_and_kill_switch(self):
+        req = {"action": "pause", "head": "ads-head", "rule": "AH-AUTO-700", "verdict_date": "2026-12-14"}
+        self.assertFalse(sentinel.exec_check(req, BG, TODAY_ET, reads=BREACH)[0])
+        req["verdict_date"] = TODAY_ET
+        self.assertTrue(sentinel.exec_check(req, BG, TODAY_ET, reads=BREACH)[0])
+        off = [{"key": "swarm", "mode": "off", "changed_at": "2026-12-15T00:00:00Z"}]
+        self.assertFalse(sentinel.exec_check(req, BG, TODAY_ET, ctl_rows=off, reads=BREACH)[0])
+
+
+# ---- n8n Code nodes (executor 23Jw80ESPSQMr2mn) ----
+EXE = "23Jw80ESPSQMr2mn"
+KEY = "KEY_PLACEHOLDER"
+
+
+def validate(body, headers=None, ctl=CTL_ON):
+    return n8n_node.run(n8n_node.code(EXE, "Validate"), {"Exec in": [{"body": body, "headers": headers or {}}],
+                        "Control": ctl}, now_ms=NOW_MS, execution={"id": "1", "mode": "production"})
+
+
+def tracker(sync="12/15/2026, 11:00:00 AM · 0 changes", rows=()):
+    head = [[""] * 8 for _ in range(26)]
+    head[1] = ["", "", "", "", "", "", sync, ""]
+    return [{"values": head + [list(r) for r in rows]}]
+
+
+def guard(v, before, spend=None, trk=None):
+    nodes = {"Validate": v, "Before": before, "Auto spend": spend or [{"data": []}] * len(before),
+             "Auto tracker": trk or tracker()}
+    return n8n_node.run(n8n_node.code(EXE, "Guard"), nodes, now_ms=NOW_MS, execution={"id": "1", "mode": "production"})
+
+
+@needs_luxon
+class ExecutorNodes(unittest.TestCase):
+    def test_validate_refusals(self):
+        base = {"action": "pause", "head": "ads-head", "ids": ["120252596988510295"], "approval": "card:1"}
+        self.assertEqual(validate(base)[0]["refusal"], "bad or missing key")
+        off = [{"key": "swarm", "mode": "off", "changed_at": "2026-12-15T00:00:00Z"}]
+        self.assertIn("kill switch", validate(base, {"x-swarm-key": KEY}, off)[0]["refusal"])
+        self.assertIn("kill switch", validate(base, {"x-swarm-key": KEY}, [])[0]["refusal"])
+        self.assertFalse(validate(base, {"x-swarm-key": KEY})[0]["refused"])
+        nobody = {**base, "approval": ""}
+        self.assertIn("AH-AUTO-700", validate(nobody, {"x-swarm-key": KEY})[0]["refusal"])
+        auto = {**nobody, "rule": "AH-AUTO-700", "verdict_date": TODAY_ET}
+        self.assertFalse(validate(auto, {"x-swarm-key": KEY})[0]["refused"])
+        for action in ("resume", "budget", "draft"):
+            b = {**auto, "action": action, "daily_budget_usd": 300, "adset_id": "120252486473730295",
+                 "creative_id": "5071194169775098", "name": "n"}
+            self.assertTrue(validate(b, {"x-swarm-key": KEY})[0]["refused"], action)
+        sneak = {**base, "approval": "test:x"}  # a test: ref never pauses a live ad in production
+        self.assertIn("test: approvals", validate(sneak, {"x-swarm-key": KEY})[0]["refusal"])
+        self.assertFalse(validate({**sneak, "dry_run": True}, {"x-swarm-key": KEY})[0]["refused"])
+
+    @given(st.text("0123456789", min_size=1, max_size=16))
+    @settings(max_examples=25, deadline=None)
+    def test_guard_refuses_other_accounts(self, acct):
+        assume(acct != sentinel.ACCOUNT)
+        v = [{"action": "pause", "id": "1", "approval": "card:1", "dry_run": True}]
+        out = guard(v, [{"id": "1", "account_id": acct, "status": "ACTIVE"}])
+        self.assertTrue(out[0]["refused"])
+
+    @given(st.integers(500, 100_000), st.integers(50, 200))
+    @settings(max_examples=40, deadline=None)
+    def test_guard_raise_cap(self, old, pct):
+        new_usd = round(old * pct / 100) / 100
+        v = [{"action": "budget", "id": "1", "approval": "card:1", "dry_run": True, "daily_budget_usd": new_usd}]
+        out = guard(v, [{"id": "1", "account_id": sentinel.ACCOUNT, "status": "ACTIVE", "daily_budget": str(old)}])[0]
+        self.assertEqual(not out.get("refused"), round(new_usd * 100) <= int(old * 1.30))
+
+    def _auto(self, status="ACTIVE", spend="900", tracker_rows=(), sync=None):
+        v = [{"action": "pause", "id": "111111111111111", "approval": "", "rule": "AH-AUTO-700", "dry_run": False}]
+        before = [{"id": "111111111111111", "account_id": sentinel.ACCOUNT, "status": status, "effective_status": status}]
+        spend_rows = [{"data": [{"ad_id": "111111111111111", "spend": spend, "date_start": "2026-12-02"},
+                                {"ad_id": "111111111111111", "spend": spend, "date_start": "2026-10-15"}]}]
+        trk = tracker(sync, tracker_rows) if sync else tracker(rows=tracker_rows)
+        return guard(v, before, spend_rows, trk)[0]
+
+    def test_guard_auto_pause_recheck(self):
+        self.assertEqual(self._auto()["post"], {"status": "PAUSED"})  # $900, 0 bookings, synced 1h20 ago
+        self.assertIn("not ACTIVE", self._auto(status="PAUSED")["refusal"])
+        self.assertIn("no $700", self._auto(spend="650")["refusal"])
+        booked = [["p", "", "Meta", "", "111111111111111", "", "2026-12-10"]]
+        self.assertIn("no $700", self._auto(tracker_rows=booked)["refusal"])
+        self.assertIn("tracker sync", self._auto(sync="12/13/2026, 9:00:04 PM · 0 changes")["refusal"])
+
+
+# ---- n8n Code node (sentinel BeiqAgsXeOCRoDZN Decide) ----
+SEN = "BeiqAgsXeOCRoDZN"
+
+
+def record(ads=(), fresh="verified", cpbc=291.47, cash=18000, spend=19921.72, age_min=6, tamper=False, leads=None):
+    import hashlib
+    nums = {"ads": list(ads), "sets": [], "account": {"cpbc_7d": cpbc}, "leads_today": leads,
+            "tracker": {"synced_hours_ago": 1, "cash_mtd": cash, "spend_mtd": spend},
+            "freshness": {"spend": fresh, "bookings": fresh, "meta_status": fresh}}
+    nj = json.dumps(nums)
+    stamp = hashlib.sha256(nj.encode()).hexdigest()
+    return {"numbers_json": nj, "stamp": stamp, "record_hash": ("0" * 64 if tamper else stamp),
+            "built_at": (NOW - dt.timedelta(minutes=age_min)).isoformat()}
+
+
+def decide(rec, recent=(), tracker_rows=(), mode="production", leads_actions=None, now=None):
+    nodes = {"Control": CTL_ON, "Recent events": list(recent), "Record hash": [rec],
+             "Tracker rows": [{"values": [list(r) for r in tracker_rows]}],
+             "Meta today": [{"data": leads_actions or []}]}
+    now_ms = int(now.timestamp() * 1000) if now else NOW_MS
+    out = n8n_node.run(n8n_node.code(SEN, "Decide"), nodes, now_ms=now_ms, execution={"id": "1", "mode": mode})
+    return [o for o in out if not o.get("_none")], out[0]["_status"]
+
+
+AD = {"id": "120252596988510295", "name": "NOFILM-T2 | K3b", "meta_status": "ACTIVE", "spend_14d": 820,
+      "bookings_14d": 0, "spend_life": 820, "bookings_life": 0, "callix_bookings_14d": 0}
+
+
+@needs_luxon
+class SentinelDecide(unittest.TestCase):
+    def test_kill_line_from_verified_record_once(self):
+        evs, st_ = decide(record([AD], leads=5))
+        kill = [e for e in evs if e["signal"] == "kill_line"]
+        self.assertEqual(len(kill), 1)
+        self.assertEqual(kill[0]["owner"], "ads-head")
+        again, _ = decide(record([AD], leads=5), recent=[{**e, "test": False} for e in evs])
+        self.assertEqual([e for e in again if e["owner"] != "none"], [])  # deduped, nothing new
+
+    def test_no_events_from_bad_record(self):
+        for rec in (record([AD], tamper=True), record([AD], age_min=120), record([AD], fresh="stale")):
+            evs, _ = decide(rec)
+            self.assertFalse([e for e in evs if e["signal"] == "kill_line"])
+
+    @given(st.floats(100, 900), st.floats(0.2, 4))
+    @settings(max_examples=30, deadline=None)
+    def test_still_behind_never_wakes(self, cpbc, roas):
+        """Same bands as the last baseline = no owner event (SW-SENTINEL: 'still behind' is never an event)."""
+        first, _ = decide(record(cpbc=cpbc, cash=roas * 10000, spend=10000, leads=8))
+        recent = [{**e, "test": False, "created_at": (NOW - dt.timedelta(hours=1)).isoformat()} for e in first]
+        later, _ = decide(record(cpbc=cpbc, cash=roas * 10000, spend=10000, leads=8), recent=recent)
+        self.assertTrue(all(e["owner"] == "none" for e in first))
+        self.assertEqual(later, [])
+
+    def test_roas_drop_wakes_rise_does_not(self):
+        base = [{"event_key": "roasbase:2026-12:1x:x", "signal": "roas_baseline", "owner": "none", "test": False,
+                 "payload": json.dumps({"band": "1x"}), "created_at": (NOW - dt.timedelta(hours=1)).isoformat()}]
+        down, _ = decide(record(cash=9000, spend=10000, leads=8), recent=base)
+        self.assertEqual([e["signal"] for e in down if e["owner"] != "none"], ["roas_band"])
+        up, _ = decide(record(cash=25000, spend=10000, leads=8), recent=base)
+        self.assertEqual([e for e in up if e["owner"] != "none"], [])
+
+    def test_test_runs_never_touch_real_keys(self):
+        evs, st_ = decide(record([AD], leads=5), mode="manual")
+        self.assertTrue(st_["test"])
+        self.assertTrue(all(e["event_key"].startswith("test:") and e["test"] for e in evs))
+
+    def test_payment_event(self):
+        row = ["P", "", "Meta", "", "1", "", "2026-12-01", "", "", "", "", "", "$5,000", "2026-12-15"]
+        evs, _ = decide(record(leads=8), tracker_rows=[row])
+        pay = [e for e in evs if e["signal"] == "payment"]
+        self.assertEqual(len(pay), 1)
+        self.assertEqual(pay[0]["owner"], "cash-head")
+
+    @given(st.integers(0, 23), st.integers(0, 3))
+    @settings(max_examples=24, deadline=None)
+    def test_leads_pace_only_noon_to_5pm_et(self, hour_et, leads):
+        """SW-SENTINEL leads_pace: under 4 leads wakes the Ads head only between 12:00 and 16:59 ET."""
+        now = dt.datetime(2026, 12, 15, hour_et, 20, tzinfo=dt.timezone(dt.timedelta(hours=-5)))
+        rec = record(leads=leads)
+        rec["built_at"] = (now - dt.timedelta(minutes=6)).isoformat()
+        evs, _ = decide(rec, now=now)
+        fired = [e for e in evs if e["signal"] == "leads_pace"]
+        self.assertEqual(len(fired), 1 if 12 <= hour_et < 17 else 0)
+
+    def test_builder_stale_wakes_data_head(self):
+        """Data head ask 14 Dec: record over 2h old, or 2 misses in a row, wakes data-head once per 6h."""
+        old, _ = decide(record(leads=8, age_min=150))
+        b = lambda evs: [(e["signal"], e["owner"]) for e in evs if e["signal"].startswith("builder")]
+        self.assertEqual(b(old), [("builder_stale", "data-head")])
+        again, _ = decide(record(leads=8, age_min=210), recent=[{**e, "test": False} for e in old])
+        self.assertEqual(b(again), [])  # same 6h bucket
+        missing = {"error": "timeout"}
+        one, _ = decide(missing)
+        self.assertEqual(b(one), [("builder_miss", "none")])  # one miss never wakes
+        miss_row = [{**[e for e in one if e["signal"] == "builder_miss"][0], "test": False, "created_at": (NOW - dt.timedelta(hours=1)).isoformat()}]
+        two, _ = decide(missing, recent=miss_row)
+        self.assertEqual(b(two), [("builder_stale", "data-head")])
+        fresh, _ = decide(record(leads=8))
+        self.assertFalse([e for e in fresh if e["signal"].startswith("builder")])
+
+
+if __name__ == "__main__":
+    unittest.main()

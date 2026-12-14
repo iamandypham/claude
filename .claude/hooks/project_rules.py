@@ -94,6 +94,13 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
   H3  Monthly CEO letter (SW-LETTER, Andy 14 Dec). In a session that claimed routine_key ceo-letter,
       set_thread_resolved needs swarm/letters/<last month>.facts.json and <last month>.md passing
       swarm.py lint letter with the mood the numbers give (swarm.mood: distressed / concerned / proud).
+  H5  Sentinel dispatch (SW-DISPATCH, Andy 14 Dec 01:50Z: "It never wakes the 332k coordinator session"). In a session
+      that claimed routine_key sentinel-dispatch, fire_trigger may target only a head event task, after
+      `sentinel.py dispatch` ran, with the events in the text; never the coordinator. Head event runs wake nobody.
+  H6  Head event runs keep memory (SW-EVENTRUN; Andy: "as long as this can keep memory via slite"). In a session
+      that claimed ads-head-event, show-head-event, close-head-event or data-head-event, set_thread_resolved needs the shared and
+      own Slite memory pages read and a line appended to the own page with a projection or "no move". Only the
+      Ads head calls the executor, and only to pause (H1 also covers ads-head-event); CH-SEND holds for Close.
   R1  Meta writes go through n8n before Grokbot (dreaming 215; lesson 11 Dec, the Dmytrii swap sat
       85 min on an unanswered Grokbot job). A Grokbot operate/ask job that changes Meta ads, ad sets,
       creatives or budgets is blocked until this session tried the n8n route (a temp workflow with the
@@ -503,7 +510,8 @@ CARD_TOOLS = {"mcp__hearthbot__request_decision", "mcp__hearthbot__post_widget"}
 
 
 def ads_head_session(uses):
-    return any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") == "ads-head" for n, i in uses)
+    return any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") in ("ads-head", "ads-head-event")
+               for n, i in uses)
 
 
 def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
@@ -513,8 +521,11 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
     blob = json.dumps(inp)
     if tool.endswith(("__execute_workflow", "__test_workflow")) and inp.get("workflowId") == STATUS_WF:
         return None
+    if EXEC_HOOK in blob and not EXEC_PAUSE.search(blob):
+        return ("H1 (SW-EXEC): the Ads head calls the swarm executor only to pause. Budgets, resumes and new ads "
+                "need Andy's tap and go to the change day.")
     meta = (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
-            or (tool == "Bash" and "graph.facebook.com" in blob))
+            or (tool == "Bash" and "graph.facebook.com" in blob) or EXEC_HOOK in blob)
     if tool not in CARD_TOOLS and not (meta and (AD_ID.search(blob) or AD_PAUSE_ONLY.search(blob))):
         return None
     if today is None:
@@ -692,12 +703,78 @@ def h3(tool, inp, uses, letter_dir=LETTER_DIR, month=None, text=""):
     return None
 
 
+# H5 / H6: swarm sentinel dispatcher and head event runs (house-rules/scripts/sentinel.py SW-DISPATCH, SW-EVENTRUN)
+EXEC_HOOK = "swarm-meta-exec"
+EXEC_PAUSE = re.compile(r"action\W{1,8}pause\b")
+DISPATCH_KEY = "sentinel-dispatch"
+DISPATCH_TABLE = "6GPk1KYojJStCTsx"  # swarm_dispatch
+EVENT_HEADS = {"ads-head-event": "ads-head", "show-head-event": "show-head", "close-head-event": "close-head",
+               "data-head-event": "data-head"}
+HEAD_EVENT_TRIGGERS = {"trig_015ikMHBhRhJNX94zdYZ4xz7", "trig_017z8RoWPp8kFqmWsE4A39fj", "trig_01CXiEiiahdfUReaRy1NJjQh",
+                       "trig_01SJLfGC1ktDuhRFFoSmseNi"}  # = sentinel.HEAD_TRIGGERS
+COORDINATOR_TRIGGERS = {"trig_01QpmmZp14q8e8k5UNfN16QM"}  # = sentinel.COORDINATOR_TRIGGERS
+SHARED_MEMORY = "hcWGSitznQNPoD"
+HEAD_MEMORY = {"ads-head": "2v3nJ6s1wr1y_U", "show-head": "2jcdqkQ8I8U4qm", "close-head": "ccZE_1IDPt1Z5B",
+               "data-head": "aHOxPXiQVd4-xw"}
+
+
+def h5(tool, inp, uses):
+    """H5: the dispatcher (and any head event run) wakes only head event tasks, after sentinel.py dispatch ran."""
+    if tool != "mcp__claude-code-remote__fire_trigger":
+        return None
+    dispatch = claim_of(uses, {DISPATCH_KEY})[0]
+    event = claim_of(uses, EVENT_HEADS)[0]
+    if not dispatch and not event:
+        return None
+    tid = inp.get("trigger_id")
+    if tid in COORDINATOR_TRIGGERS:
+        return "H5 (SW-DISPATCH): the sentinel never wakes the coordinator. Events go to the owning head's event task."
+    if event:
+        return "H5: a head event run doesn't wake other tasks. Put an [X\u2192Y] card on Swarm HQ instead (sentinel.py hq-event)."
+    if tid not in HEAD_EVENT_TRIGGERS:
+        return f"H5 (SW-DISPATCH): {tid} is not a head event task {sorted(HEAD_EVENT_TRIGGERS)}."
+    if not any(n == "Bash" and "sentinel.py dispatch" in (i.get("command") or "") for n, i in uses):
+        return "H5 (SW-DISPATCH/SW-COST): run sentinel.py dispatch first and fire only the wakes it returns."
+    if (inp.get("text") or "").strip():
+        return "H5: fire head event tasks with no text (new-thread tasks refuse it); the head reads its 'woke' rows."
+    if not any(n.endswith("add_data_table_rows") and i.get("dataTableId") == DISPATCH_TABLE for n, i in uses):
+        return f"H5: write the dispatch records to swarm_dispatch ({DISPATCH_TABLE}) before firing; the head reads them."
+    return None
+
+
+def h6(tool, inp, uses, text=""):
+    """H6 (SW-EVENTRUN): a head event run reads its Slite memory first and leaves a projection line before it ends."""
+    key, _ = claim_of(uses, EVENT_HEADS)
+    if not key or NOT_CLAIMED.search(text or ""):
+        return None
+    head = EVENT_HEADS[key]
+    blob = json.dumps(inp)
+    if head != "ads-head" and EXEC_HOOK in blob:
+        return "H6: only the Ads head calls the Meta executor. Put the ask on a card for Andy."
+    if head == "close-head" and (SEND_TOOLS.match(tool) or (tool == "mcp__GoHighLevel__execute_operation"
+                                                          and re.search(r"message|email|sms", blob, re.I))):
+        return "H6 (CH-SEND): the Close head never messages leads, clients or closers. Draft it on a card for Andy."
+    if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
+        return None
+    own = HEAD_MEMORY[head]
+    read = {i.get("noteId") for n, i in uses if n == "mcp__Slite__get-note"}
+    missing = [p for p in (SHARED_MEMORY, own) if p not in read]
+    if missing:
+        return f"H6: read the Slite memory pages {missing} before acting on the event (memory carries over through Slite)."
+    lines = [i.get("sliteml") or "" for n, i in uses if n == "mcp__Slite__append-blocks" and i.get("noteId") == own]
+    if not any(MOVE_LINE.search(t) for t in lines):
+        return (f"H6: append this event run's line to Slite {own} with 'projection: <metric> short <7-day number> long "
+                "<30-day number> because <why>' or 'no move because <why>' (SW-PROJECT).")
+    return None
+
+
 def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None):
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text)
-              or h3(tool, inp, uses, text=text) or w1(tool, inp, uses, text)
+              or h3(tool, inp, uses, text=text) or h5(tool, inp, uses) or h6(tool, inp, uses, text=text)
+              or w1(tool, inp, uses, text)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason

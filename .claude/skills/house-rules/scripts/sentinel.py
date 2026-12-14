@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Swarm sentinel, dispatcher and Meta executor rules (Andy 14 Dec 2026, 01:50Z: "Hourly push: wake the right head on
+real events, not on 'still behind'" ... "as long as this can keep memory via slite"; 01:52Z: "auto pausing at $700
+with no booking as long as its verified and attribution is correct").
+
+  SW-SENTINEL  n8n "BG — Swarm sentinel" (BeiqAgsXeOCRoDZN, hourly :07) writes events to swarm_events. Fixed signals,
+               one owner each (SIGNAL_OWNER). An event_key is written once (dedupe). "Still behind" is never an event:
+               only new facts (kill line, payment, booking on a test, HQ card) and band CHANGES (CPBC band, ROAS band
+               drop, leads behind pace by noon once a day). Baseline rows (owner "none") never wake anything.
+  SW-DISPATCH  the hourly dispatcher task (trig_01Ev3M5xUf6RvEtWwEJrbsVH, fresh session) runs `sentinel.py dispatch`
+               and fires ONLY the owning head's own event task (HEAD_TRIGGERS), one wake per head per hour carrying all
+               its pending events, never the coordinator (COORDINATOR_TRIGGERS, hook H5). Events older than 24h expire.
+               Payments (cash-head) go to the Close head until a Cash head exists (HEAD_FALLBACK); any other owner
+               with no event task is recorded "queued_no_head" for the morning plan.
+  SW-COST      cost guard: per-head daily wake caps and a total cap, plus a daily token budget (est tokens per run x
+               wakes); over a cap = "capped" (goes to the morning plan, no wake). Caps live in swarm_control.
+  SW-KILL      one kill switch for every head: the newest swarm_control row (key "swarm"). mode "off" = the dispatcher
+               wakes nobody, the executor refuses every write, and head runs stop at step 0.
+  SW-EXEC      n8n "BG — Swarm Meta executor" (23Jw80ESPSQMr2mn): pause / resume / budget / draft on BG's account
+               act_2389616335178001 only. Pause needs rule AH-AUTO-700 with today's verdict date, or an approval ref;
+               resume, budget and draft always need Andy's approval ref (cmsg_/card:/andy:/louis:). Budget raise at
+               most 30% a day (house cap). Drafts are created PAUSED. Every write logs its before-state and undo in
+               swarm_exec_log first and reads back after. exec_check() mirrors the n8n guard for tests and dry checks.
+  SW-EVENTRUN  a head woken by an event reads its Slite memory pages (swarm.MEMORY: shared + own) before acting and
+               appends one line with a projection or "no move" before resolving (hook H2), so memory carries over.
+
+Usage: sentinel.py dispatch <events.json> <dispatch_rows.json> <control.json> [now_iso]
+       sentinel.py exec-check <request.json> <before.json> [today]
+       sentinel.py hq-event <card gid> "<card name>"   (row to add to swarm_events after creating a card)
+"""
+import datetime as dt
+import json
+import sys
+from zoneinfo import ZoneInfo
+
+ET = ZoneInfo("America/New_York")
+ACCOUNT = "2389616335178001"
+EXEC_WF = "23Jw80ESPSQMr2mn"
+SENTINEL_WF = "BeiqAgsXeOCRoDZN"
+DISPATCH_TRIGGER = "trig_01Ev3M5xUf6RvEtWwEJrbsVH"
+HEAD_TRIGGERS = {"ads-head": "trig_015ikMHBhRhJNX94zdYZ4xz7", "show-head": "trig_017z8RoWPp8kFqmWsE4A39fj",
+                 "close-head": "trig_01SJLfGC1ktDuhRFFoSmseNi", "data-head": "trig_01CXiEiiahdfUReaRy1NJjQh"}  # poke-only fresh-session event tasks
+# An owner with no event task yet is routed to the head that covers it (payments go to the Close head until a Cash head).
+HEAD_FALLBACK = {"cash-head": "close-head"}
+COORDINATOR_TRIGGERS = {"trig_01QpmmZp14q8e8k5UNfN16QM"}
+EVENT_KEYS = {"ads-head-event": "ads-head", "show-head-event": "show-head", "close-head-event": "close-head",
+              "data-head-event": "data-head"}
+HQ_LABEL_OWNER = {"Ads": "ads-head", "Show": "show-head", "Close": "close-head", "Cash": "cash-head"}
+SIGNAL_OWNER = {"kill_line": "ads-head", "leads_pace": "ads-head", "test_booking": "ads-head", "cpbc_band": "ads-head",
+                "roas_band": "ads-head", "payment": "cash-head", "hq_card": None,  # hq_card: owner = card's target head
+                "cpbc_baseline": "none", "roas_baseline": "none"}
+PRIORITY = ["kill_line", "test_booking", "leads_pace", "cpbc_band", "roas_band", "payment", "hq_card"]
+EXPIRE_H = 24
+DEFAULT_CAPS = {"ads-head": 4, "show-head": 3, "close-head": 3, "data-head": 2, "total": 8, "est_tokens_per_run": 60000, "token_cap_day": 480000}
+RAISE_CAP = 1.30
+KILL = 700
+SYNC_MAX_H = 26
+APPROVAL_PREFIX = ("cmsg_", "card:", "andy:", "louis:", "test:")
+
+
+def control(rows):
+    """Newest swarm_control row (key 'swarm') wins; missing = off (fail closed)."""
+    rows = [r for r in rows if r.get("key") == "swarm"]
+    if not rows:
+        return {"mode": "off"}
+    return max(rows, key=lambda r: str(r.get("changed_at") or ""))
+
+
+def _caps(ctl):
+    return {"ads-head": ctl.get("cap_ads_head", DEFAULT_CAPS["ads-head"]),
+            "show-head": ctl.get("cap_show_head", DEFAULT_CAPS["show-head"]),
+            "close-head": ctl.get("cap_close_head", DEFAULT_CAPS["close-head"]),
+            "data-head": ctl.get("cap_data_head", DEFAULT_CAPS["data-head"]),
+            "total": ctl.get("cap_total", DEFAULT_CAPS["total"]),
+            "est": ctl.get("est_tokens_per_run", DEFAULT_CAPS["est_tokens_per_run"]),
+            "tokens": ctl.get("token_cap_day", DEFAULT_CAPS["token_cap_day"])}
+
+
+def _parse(ts):
+    return dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+
+
+def dispatch(events, dispatch_rows, ctl_rows, now=None, include_test=False):
+    """SW-DISPATCH/SW-COST/SW-KILL: which head event tasks to fire now, and one record per handled event."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    today = now.astimezone(ET).date()
+    ctl = control(ctl_rows)
+    caps = _caps(ctl)
+    done = {r.get("event_key") for r in dispatch_rows}
+    woke_today = {}
+    for r in dispatch_rows:
+        if r.get("outcome") == "woke" and r.get("at") and _parse(r["at"]).astimezone(ET).date() == today:
+            woke_today[r.get("run_ref") or r.get("event_key")] = r.get("owner")
+    per_head = {}
+    for owner in woke_today.values():
+        per_head[owner] = per_head.get(owner, 0) + 1
+    total = sum(per_head.values())
+    pending = {}
+    records = []
+    for e in events:
+        key, owner = e.get("event_key"), e.get("owner")
+        owner = HEAD_FALLBACK.get(owner, owner)
+        if not key or key in done or owner in (None, "none") or (e.get("test") and not include_test):
+            continue
+        done.add(key)
+        if ctl.get("mode") != "on":
+            records.append({"event_key": key, "owner": owner, "outcome": "skipped_off"})
+        elif e.get("created_at") and now - _parse(e["created_at"]) > dt.timedelta(hours=EXPIRE_H):
+            records.append({"event_key": key, "owner": owner, "outcome": "expired"})
+        elif owner not in HEAD_TRIGGERS:
+            records.append({"event_key": key, "owner": owner, "outcome": "queued_no_head"})
+        else:
+            pending.setdefault(owner, []).append(e)
+    wakes = []
+    for owner in sorted(pending, key=lambda h: min(_rank(e) for e in pending[h])):
+        evs = sorted(pending[owner], key=_rank)
+        room = (per_head.get(owner, 0) < caps.get(owner, 0) and total < caps["total"]
+                and (total + 1) * caps["est"] <= caps["tokens"])
+        run_ref = f"{owner}:{now.astimezone(ET).strftime('%Y-%m-%dT%H')}"
+        outcome = "woke" if room else "capped"
+        if room:
+            per_head[owner] = per_head.get(owner, 0) + 1
+            total += 1
+            wakes.append({"head": owner, "trigger_id": HEAD_TRIGGERS[owner], "run_ref": run_ref,
+                          "events": [{k: e.get(k) for k in ("event_key", "signal", "summary", "payload")} for e in evs]})
+        records += [{"event_key": e["event_key"], "owner": owner, "outcome": outcome, "run_ref": run_ref} for e in evs]
+    return {"mode": ctl.get("mode"), "wakes": wakes, "records": records,
+            "wakes_today": total, "token_estimate_today": total * caps["est"]}
+
+
+def _rank(e):
+    s = e.get("signal")
+    return PRIORITY.index(s) if s in PRIORITY else len(PRIORITY)
+
+
+def auto_recheck(before, reads):
+    """Executor's own AH-AUTO-700 re-check: '' when OK, else the refusal. reads = {"sync_h", "windows": [{"spend",
+    "bookings"}, ...]} from its own Meta insights + tracker read (14d and since 15 Oct)."""
+    sync = reads.get("sync_h")
+    if sync is None or sync >= SYNC_MAX_H:
+        return "auto-pause re-check: tracker sync unknown or 26h+ old"
+    if "ACTIVE" not in (before.get("status"), before.get("effective_status")):
+        return "auto-pause re-check: object is not ACTIVE"
+    if any(w.get("spend", 0) >= KILL and w.get("bookings", 1) == 0 for w in reads.get("windows", [])):
+        return ""
+    return "auto-pause re-check: no $700 / 0-booking breach in the executor's own read"
+
+
+def exec_check(req, before, today=None, ctl_rows=None, reads=None):
+    """SW-EXEC/SW-KILL mirror of the n8n Validate + Guard nodes. Returns (ok, reason or post)."""
+    today = today or dt.datetime.now(ET).date().isoformat()
+    if ctl_rows is not None and control(ctl_rows).get("mode") != "on":
+        return False, "kill switch off"
+    action, approval = req.get("action"), str(req.get("approval") or "")
+    dry = bool(req.get("dry_run") or req.get("test"))
+    if action not in ("pause", "resume", "budget", "draft"):
+        return False, f"unknown action {action}"
+    if not req.get("head"):
+        return False, "head required"
+    has_approval = approval.startswith(APPROVAL_PREFIX)
+    if action == "pause" and not (req.get("rule") == "AH-AUTO-700" and req.get("verdict_date") == today) \
+            and not has_approval:
+        return False, "pause needs AH-AUTO-700 with today's verdict_date, or an approval ref"
+    if action in ("resume", "budget", "draft") and not has_approval:
+        return False, f"{action} needs Andy's approval ref"
+    if approval.startswith("test:") and not (dry or action == "pause"):
+        return False, "test: approvals only for dry runs or idempotent pauses"
+    if str(before.get("account_id")) != ACCOUNT:
+        return False, f"not BG account {ACCOUNT}"
+    if action == "pause":
+        if not has_approval:  # AH-AUTO-700: the executor re-checks from its OWN reads (audit 14 Dec)
+            why = auto_recheck(before, reads or {})
+            if why:
+                return False, why
+        if approval.startswith("test:") and not dry and before.get("status") != "PAUSED":
+            return False, "test pause only on an already PAUSED object"
+        return True, {"status": "PAUSED"}
+    if action == "resume":
+        return True, {"status": "ACTIVE"}
+    if action == "budget":
+        old = before.get("daily_budget")
+        if old is None:
+            return False, "no daily_budget on this object"
+        new = round(float(req.get("daily_budget_usd") or 0) * 100)
+        if new < 500:
+            return False, "daily_budget_usd (>= 5) required"
+        if new > int(int(old) * RAISE_CAP):
+            return False, "raise over 30%"
+        return True, {"daily_budget": str(new)}
+    return True, {"status": "PAUSED", "adset_id": str(req.get("adset_id")), "creative_id": str(req.get("creative_id"))}
+
+
+def hq_event(gid, name, now=None):
+    """SW-SENTINEL hq_card: Swarm HQ is private to Andy, so n8n can't poll it. The head that creates an "[X→Y] ..." card
+    pushes this row into swarm_events itself. Returns None when the name has no known target head."""
+    import re
+    m = re.match(r"^\[(\w+)\u2192(\w+)\]", name or "")
+    owner = m and HQ_LABEL_OWNER.get(m.group(2))
+    if not owner:
+        return None
+    now = now or dt.datetime.now(dt.timezone.utc)
+    return {"event_key": f"hq:{gid}", "signal": "hq_card", "owner": owner, "created_at": now.isoformat(),
+            "summary": "Swarm HQ card waiting: " + name[:120], "payload": json.dumps({"gid": str(gid), "from": m.group(1)}),
+            "test": False}
+
+
+def main(argv):
+    if len(argv) >= 4 and argv[1] == "hq-event":
+        row = hq_event(argv[2], argv[3])
+        print(json.dumps(row))
+        return 0 if row else 1
+    if len(argv) < 2 or argv[1] not in ("dispatch", "exec-check"):
+        print(__doc__.split("Usage:")[1].strip())
+        return 2
+    load = lambda p: json.load(open(p))  # noqa: E731
+    if argv[1] == "dispatch" and len(argv) >= 5:
+        now = _parse(argv[5]) if len(argv) > 5 else None
+        print(json.dumps(dispatch(load(argv[2]), load(argv[3]), load(argv[4]), now), indent=1))
+        return 0
+    if argv[1] == "exec-check" and len(argv) >= 4:
+        before = load(argv[3])
+        ok, out = exec_check(load(argv[2]), before, argv[4] if len(argv) > 4 else None, reads=before.get("reads"))
+        print(json.dumps({"ok": ok, "result": out}))
+        return 0 if ok else 1
+    print(__doc__.split("Usage:")[1].strip())
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
