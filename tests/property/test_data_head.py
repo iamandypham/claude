@@ -190,6 +190,15 @@ class Builder(unittest.TestCase):
         self.assertTrue(any(i["rule"] == "DH-BOOK-ID" for i in out["data"]["issues"]))
         self.assertEqual(self.heads(cx14=1)["ads"]["sets"][0]["bookings_check"], "ok")
 
+    def test_ad_name_rows_resolve_to_their_ad(self):
+        """DH-ADNAME (Data head run 14 Dec 6:41 AM ET): the tracker writes the ad NAME in col E on many Meta bookings
+        ("CA10 | S2 tweet card ... | 1203"); the builder dropped them (GEO-CA10 tracker 1 vs Callix 9)."""
+        row = lambda ad: ["Lead", "2026-12-10", "Meta direct", "", ad, "", "2026-12-10", "2026-12-11", "", "showed"]
+        out = self.heads(rows=[row("SCALE | a"), row("  scale |  A (post id)"), row("Unknown ad name")], cx14=2)
+        s = out["ads"]["sets"][0]
+        self.assertEqual((s["bookings_14d"], s["bookings_check"]), (2, "ok"))
+        self.assertEqual(out["data"]["ad_name_rows_14d"], {"resolved": 2, "ambiguous": 0, "unresolved": 1})
+
     def test_month_cash_is_dfy_closed_this_month(self):
         """DH-MONTHCASH (Andy 14 Dec 03:57Z: "DFY deals closed that month only"; 03:52Z: "backend cash we shouldnt
         count as that month ROAS", "the $4k and the $6k were from previous months"; 04:18Z: "yes first purchases from ads count
