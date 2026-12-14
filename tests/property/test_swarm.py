@@ -97,3 +97,39 @@ class ShowHead(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Letter(unittest.TestCase):
+    """SW-ONBOARD / SW-LETTER (Andy 14 Dec 2026: new heads audit like a new C-suite; monthly CEO letter whose mood
+    follows the numbers)."""
+
+    @given(st.floats(0, 10), st.integers(0, 12), st.integers(1, 12))
+    @settings(max_examples=300)
+    def test_mood_follows_numbers(self, roas, hit, total):
+        hit = min(hit, total)
+        m = swarm.mood(roas, hit, total)
+        if roas < swarm.ROAS_GOAL / 2 or hit / total < 0.4:
+            self.assertEqual(m, "distressed")
+        elif roas >= swarm.ROAS_GOAL and hit / total >= 0.7:
+            self.assertEqual(m, "proud")
+        else:
+            self.assertEqual(m, "concerned")
+
+    def test_current_month_is_distressed(self):
+        # 14 Dec 2026 tracker: cash $18,000 / spend $19,921.72 = 0.90x
+        self.assertEqual(swarm.mood(0.90, 3, 10), "distressed")
+
+    def test_lint_sections_sources_and_mood(self):
+        body = "".join(f"## {n}\nx\n" for n in swarm.LETTER_SECTIONS)
+        probs = swarm.lint("letter", body)
+        self.assertTrue(any("2+ sources" in p for p in probs) and any("Mood" in p for p in probs))
+        ok = "Mood: concerned\n" + body.replace("## Verified against\nx", "## Verified against\ntracker + Callix")
+        self.assertEqual(swarm.lint("letter", ok, "concerned"), [])
+        self.assertTrue(swarm.lint("letter", ok, "proud"))
+        onb = "".join(f"## {n}\nMeta and GHL\n" for n in swarm.ONBOARD_SECTIONS)
+        self.assertEqual(swarm.lint("onboarding", onb), [])
+        self.assertTrue(swarm.lint("onboarding", onb.replace("## Fixes ranked", "## Other")))
+
+    def test_onboarding_flag(self):
+        self.assertTrue(swarm.onboarding("ads-head", exists=lambda p: False)["onboarding_required"])
+        self.assertFalse(swarm.onboarding("show-head", exists=lambda p: True)["onboarding_required"])

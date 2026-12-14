@@ -2,7 +2,7 @@
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript, card_ids, own_usage, h1, h2
+from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -379,6 +379,17 @@ class H2(unittest.TestCase):
             uses = [u for k, u in enumerate(self.duties()) if k != drop]
             self.assertIn("H2", self.h(uses, d), drop)
 
+    def test_onboarding_audit_required(self):
+        path = os.path.join(tempfile.mkdtemp(), "onboarding-audit.md")
+        d = self.dirs(onboarding_required=True, onboarding_path=path)
+        self.assertIn("onboarding", self.h(self.duties(), d))
+        with open(path, "w") as f:
+            f.write("## Results so far\nCPBC up\n")
+        self.assertIn("Verified against", self.h(self.duties(), d))
+        with open(path, "w") as f:
+            f.write("## Results so far\nCPBC $291\n## What led to them\nSCALE doubled\n## Verified against\ntracker and Callix\n## Constraint now\nleads\n## Fixes ranked\n1. x\n## 30-day plan\nweek 1\n")
+        self.assertIsNone(self.h(self.duties(), d))
+
     def test_research_when_stuck(self):
         d = self.dirs(research_required=["show_rate missed 0.6 on the last 3 runs"])
         self.assertIn("research", self.h(self.duties(), d))
@@ -398,3 +409,35 @@ class H2(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class H3(unittest.TestCase):
+    CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ceo-letter"})
+    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
+    BODY = ("## How I feel\nGutted.\n## The numbers vs goals\n0.9x\n## What happened and why\nx\n"
+            "## What we got wrong\nx\n## What worked\nx\n## Verified against\ntracker, Callix\n"
+            "## Plan for next month\nx\n## What I need from Andy\nx\n")
+
+    def run_h3(self, facts=None, letter=None):
+        d = tempfile.mkdtemp()
+        if facts is not None:
+            with open(os.path.join(d, "2026-12.facts.json"), "w") as f:
+                json.dump(facts, f)
+        if letter is not None:
+            with open(os.path.join(d, "2026-12.md"), "w") as f:
+                f.write(letter)
+        return h3(*self.RES, [self.CLAIM], letter_dir=d, month="2026-12")
+
+    def test_only_letter_runs(self):
+        self.assertIsNone(h3(*self.RES, []))
+
+    def test_needs_facts_and_letter(self):
+        self.assertIn("facts", self.run_h3())
+        self.assertIn("not written", self.run_h3({"cash_roas": 0.9, "kpis_hit": 2, "kpis_total": 10}))
+
+    def test_mood_must_match_numbers(self):
+        bad = {"cash_roas": 0.9, "kpis_hit": 2, "kpis_total": 10}
+        self.assertIn("numbers say distressed", self.run_h3(bad, "Mood: proud\n" + self.BODY))
+        self.assertIsNone(self.run_h3(bad, "Mood: distressed\n" + self.BODY))
+        good = {"cash_roas": 3.4, "kpis_hit": 8, "kpis_total": 10}
+        self.assertIsNone(self.run_h3(good, "Mood: proud\n" + self.BODY))

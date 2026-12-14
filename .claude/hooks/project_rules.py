@@ -87,7 +87,12 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       posted to Swarm HQ (create_tasks naming verdict.run_card); a comment on every verdict.must_answer card;
       when verdict.research_required is non-empty, a Jeremy AI message plus an outside source on our business
       type (YouTube transcripts: Hormozi, Ravi Abuvala, Jeremy Haynes, Cole Gordon, anyone on point); every verdict.memory_pages page read and a line appended to the head's own.
-      A Show head card must be allowed by its verdict and carry verdict.card_question.
+      A Show head card must be allowed by its verdict and carry verdict.card_question. When
+      verdict.onboarding_required, the head's onboarding audit file must pass swarm.py lint onboarding
+      (SW-ONBOARD, Andy 14 Dec: a new head audits like a new C-suite hire).
+  H3  Monthly CEO letter (SW-LETTER, Andy 14 Dec). In a session that claimed routine_key ceo-letter,
+      set_thread_resolved needs swarm/letters/<last month>.facts.json and <last month>.md passing
+      swarm.py lint letter with the mood the numbers give (swarm.mood: distressed / concerned / proud).
   R1  Meta writes go through n8n before Grokbot (dreaming 215; lesson 11 Dec, the Dmytrii swap sat
       85 min on an unanswered Grokbot job). A Grokbot operate/ask job that changes Meta ads, ad sets,
       creatives or budgets is blocked until this session tried the n8n route (a temp workflow with the
@@ -600,8 +605,54 @@ def h2(tool, inp, uses, dirs=None, today=None):
         missing.append(f"read the Slite memory pages {pages}")
     if pages and not any(n == "mcp__Slite__append-blocks" and i.get("noteId") == pages[0] for n, i in uses):
         missing.append(f"append this run's line to Slite {pages[0]}")
+    if v.get("onboarding_required"):
+        problem = doc_problems("onboarding", v.get("onboarding_path", ""))
+        if problem:
+            missing.append("do the new-exec onboarding audit (SW-ONBOARD) in " + v.get("onboarding_path", "?")
+                           + ": " + problem)
     if missing:
         return "H2: before this head run finishes: " + "; ".join(missing) + "."
+    return None
+
+
+def doc_problems(kind, path, want_mood=None):
+    try:
+        with open(path) as f:
+            text = f.read()
+    except OSError:
+        return "file not written"
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules",
+                                    "scripts"))
+    import swarm
+    return "; ".join(swarm.lint(kind, text, want_mood))
+
+
+# H3: monthly CEO letter (SW-LETTER)
+LETTER_DIR = "/mnt/project-files/swarm/letters"
+
+
+def h3(tool, inp, uses, letter_dir=LETTER_DIR, month=None):
+    """H3: the CEO letter run can't finish until last month's letter passes swarm.py lint with the numbers' mood."""
+    if not any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") == "ceo-letter" for n, i in uses):
+        return None
+    if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
+        return None
+    if month is None:
+        first = datetime.date.today().replace(day=1)
+        month = (first - datetime.timedelta(days=1)).strftime("%Y-%m")
+    facts_path = os.path.join(letter_dir, month + ".facts.json")
+    try:
+        with open(facts_path) as f:
+            facts = json.load(f)
+    except (OSError, ValueError):
+        return f"H3: write {facts_path} first: {{cash_roas, kpis_hit, kpis_total}} from the tracker."
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules",
+                                    "scripts"))
+    import swarm
+    want = swarm.mood(facts.get("cash_roas"), int(facts.get("kpis_hit", 0)), int(facts.get("kpis_total", 0)))
+    problem = doc_problems("letter", os.path.join(letter_dir, month + ".md"), want)
+    if problem:
+        return f"H3: the {month} CEO letter isn't done: {problem}."
     return None
 
 
@@ -609,7 +660,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
-              or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses) or w1(tool, inp, uses, text)
+              or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses) or h3(tool, inp, uses) or w1(tool, inp, uses, text)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason
