@@ -89,6 +89,8 @@ def dispatch(events, dispatch_rows, ctl_rows, now=None, include_test=False):
     done = {r.get("event_key") for r in dispatch_rows}
     woke_today = {}
     for r in dispatch_rows:
+        if str(r.get("event_key", "")).startswith("test:"):
+            continue  # e2e test wakes never use up a head's caps
         if r.get("outcome") == "woke" and r.get("at") and _parse(r["at"]).astimezone(ET).date() == today:
             woke_today[r.get("run_ref") or r.get("event_key")] = r.get("owner")
     per_head = {}
@@ -116,7 +118,7 @@ def dispatch(events, dispatch_rows, ctl_rows, now=None, include_test=False):
         evs = sorted(pending[owner], key=_rank)
         room = (per_head.get(owner, 0) < caps.get(owner, 0) and total < caps["total"]
                 and (total + 1) * caps["est"] <= caps["tokens"])
-        run_ref = f"{owner}:{now.astimezone(ET).strftime('%Y-%m-%dT%H')}"
+        run_ref = ("test:" if all(e.get("test") for e in evs) else "") + f"{owner}:{now.astimezone(ET).strftime('%Y-%m-%dT%H')}"
         outcome = "woke" if room else "capped"
         if room:
             per_head[owner] = per_head.get(owner, 0) + 1
@@ -214,8 +216,10 @@ def main(argv):
         return 2
     load = lambda p: json.load(open(p))  # noqa: E731
     if argv[1] == "dispatch" and len(argv) >= 5:
-        now = _parse(argv[5]) if len(argv) > 5 else None
-        print(json.dumps(dispatch(load(argv[2]), load(argv[3]), load(argv[4]), now), indent=1))
+        test = "--include-test" in argv
+        rest = [a for a in argv[5:] if a != "--include-test"]
+        now = _parse(rest[0]) if rest else None
+        print(json.dumps(dispatch(load(argv[2]), load(argv[3]), load(argv[4]), now, include_test=test), indent=1))
         return 0
     if argv[1] == "exec-check" and len(argv) >= 4:
         before = load(argv[3])

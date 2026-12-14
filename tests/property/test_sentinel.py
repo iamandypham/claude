@@ -92,6 +92,16 @@ class Dispatch(unittest.TestCase):
         self.assertEqual([w["head"] for w in out["wakes"]], ["close-head"])
         self.assertIn({"event_key": "x:1", "owner": "hr-head", "outcome": "queued_no_head"}, out["records"])
 
+    def test_e2e_test_wakes_never_use_caps(self):
+        ctl = [{**CTL_ON[0], "cap_show_head": 1}]
+        t = [{"event_key": "test:e2e:1", "signal": "e2e_test", "owner": "show-head", "test": True, "created_at": NOW.isoformat()}]
+        self.assertEqual(sentinel.dispatch(t, [], ctl, NOW)["wakes"], [])  # never by default
+        out = sentinel.dispatch(t, [], ctl, NOW, include_test=True)
+        self.assertTrue(out["wakes"][0]["run_ref"].startswith("test:"))
+        rows = [{**r, "at": NOW.isoformat()} for r in out["records"]]
+        real = [{"event_key": "kill:1", "signal": "kill_line", "owner": "show-head", "created_at": NOW.isoformat()}]
+        self.assertEqual(len(sentinel.dispatch(real, rows, ctl, NOW)["wakes"]), 1)  # cap 1 still free
+
     def test_missing_control_is_off(self):
         evs = [{"event_key": "k", "signal": "kill_line", "owner": "ads-head", "created_at": NOW.isoformat()}]
         self.assertEqual(sentinel.dispatch(evs, [], [], NOW)["wakes"], [])
