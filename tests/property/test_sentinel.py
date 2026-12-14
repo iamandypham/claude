@@ -102,6 +102,13 @@ class Dispatch(unittest.TestCase):
         real = [{"event_key": "kill:1", "signal": "kill_line", "owner": "show-head", "created_at": NOW.isoformat()}]
         self.assertEqual(len(sentinel.dispatch(real, rows, ctl, NOW)["wakes"]), 1)  # cap 1 still free
 
+    def test_yesterdays_dispatch_rows_still_dedupe(self):  # review F2: the task passes 48h of rows
+        ev = {"event_key": "kill:1:14d", "signal": "kill_line", "owner": "ads-head", "test": False,
+              "created_at": (NOW - dt.timedelta(hours=20)).isoformat()}
+        row = {"event_key": "kill:1:14d", "owner": "ads-head", "outcome": "woke", "run_ref": "ads-head:x",
+               "at": (NOW - dt.timedelta(hours=19)).isoformat()}  # dispatched yesterday ET
+        self.assertEqual(sentinel.dispatch([ev], [row], CTL_ON, NOW)["wakes"], [])
+
     def test_missing_control_is_off(self):
         evs = [{"event_key": "k", "signal": "kill_line", "owner": "ads-head", "created_at": NOW.isoformat()}]
         self.assertEqual(sentinel.dispatch(evs, [], [], NOW)["wakes"], [])
@@ -184,21 +191,32 @@ class ExecutorNodes(unittest.TestCase):
     def test_validate_refusals(self):
         base = {"action": "pause", "head": "ads-head", "ids": ["120252596988510295"], "approval": "card:1"}
         self.assertEqual(validate(base)[0]["refusal"], "bad or missing key")
+        self.assertEqual(validate({**base, "key": KEY})[0]["refusal"], "bad or missing key")  # header only (F8)
         off = [{"key": "swarm", "mode": "off", "changed_at": "2026-12-15T00:00:00Z"}]
         self.assertIn("kill switch", validate(base, {"x-swarm-key": KEY}, off)[0]["refusal"])
         self.assertIn("kill switch", validate(base, {"x-swarm-key": KEY}, [])[0]["refusal"])
-        self.assertFalse(validate(base, {"x-swarm-key": KEY})[0]["refused"])
+        # F1: production takes no approval refs (unverifiable); only AH-AUTO-700 pauses write, the rest dry-run
+        self.assertIn("approval refs are not accepted", validate(base, {"x-swarm-key": KEY})[0]["refusal"])
+        self.assertFalse(validate({**base, "dry_run": True}, {"x-swarm-key": KEY})[0]["refused"])
         nobody = {**base, "approval": ""}
         self.assertIn("AH-AUTO-700", validate(nobody, {"x-swarm-key": KEY})[0]["refusal"])
         auto = {**nobody, "rule": "AH-AUTO-700", "verdict_date": TODAY_ET}
         self.assertFalse(validate(auto, {"x-swarm-key": KEY})[0]["refused"])
         for action in ("resume", "budget", "draft"):
-            b = {**auto, "action": action, "daily_budget_usd": 300, "adset_id": "120252486473730295",
-                 "creative_id": "5071194169775098", "name": "n"}
+            b = {**auto, "action": action, "approval": "andy:yes", "daily_budget_usd": 300,
+                 "adset_id": "120252486473730295", "creative_id": "5071194169775098", "name": "n"}
             self.assertTrue(validate(b, {"x-swarm-key": KEY})[0]["refused"], action)
         sneak = {**base, "approval": "test:x"}  # a test: ref never pauses a live ad in production
-        self.assertIn("test: approvals", validate(sneak, {"x-swarm-key": KEY})[0]["refusal"])
+        self.assertTrue(validate(sneak, {"x-swarm-key": KEY})[0]["refused"])
         self.assertFalse(validate({**sneak, "dry_run": True}, {"x-swarm-key": KEY})[0]["refused"])
+
+    def test_validate_kill_switch_by_created_at(self):  # F6: newest by the table's createdAt, not typed changed_at
+        auto = {"action": "pause", "head": "ads-head", "ids": ["1"], "approval": "", "rule": "AH-AUTO-700",
+                "verdict_date": TODAY_ET}
+        forged = [{"key": "swarm", "mode": "off", "changed_at": "2026-12-15T00:00:00Z", "createdAt": "2026-12-15T10:00:00Z"},
+                  {"key": "swarm", "mode": "on", "changed_at": "2099-01-01T00:00:00Z", "createdAt": "2026-12-14T01:00:00Z"}]
+        self.assertIn("kill switch", validate(auto, {"x-swarm-key": KEY}, forged)[0]["refusal"])
+        self.assertEqual(sentinel.control(forged)["mode"], "off")
 
     @given(st.text("0123456789", min_size=1, max_size=16))
     @settings(max_examples=25, deadline=None)
@@ -216,9 +234,12 @@ class ExecutorNodes(unittest.TestCase):
         out = guard(v, [{"id": "1", "account_id": sentinel.ACCOUNT, "status": "ACTIVE", "daily_budget": str(old)}])[0]
         self.assertEqual(not out.get("refused"), round(new_usd * 100) <= int(old * 1.30))
 
-    def _auto(self, status="ACTIVE", spend="900", tracker_rows=(), sync=None):
+    OTHER_BOOKING = ["q", "", "Meta", "", "999999999999999", "", "2026-12-12"]  # another ad: tracker dates are ISO
+
+    def _auto(self, status="ACTIVE", spend="900", tracker_rows=(OTHER_BOOKING,), sync=None, campaign="120200000000000001"):
         v = [{"action": "pause", "id": "111111111111111", "approval": "", "rule": "AH-AUTO-700", "dry_run": False}]
-        before = [{"id": "111111111111111", "account_id": sentinel.ACCOUNT, "status": status, "effective_status": status}]
+        before = [{"id": "111111111111111", "account_id": sentinel.ACCOUNT, "status": status, "effective_status": status,
+                   "campaign_id": campaign}]
         spend_rows = [{"data": [{"ad_id": "111111111111111", "spend": spend, "date_start": "2026-12-02"},
                                 {"ad_id": "111111111111111", "spend": spend, "date_start": "2026-10-15"}]}]
         trk = tracker(sync, tracker_rows) if sync else tracker(rows=tracker_rows)
@@ -231,6 +252,9 @@ class ExecutorNodes(unittest.TestCase):
         booked = [["p", "", "Meta", "", "111111111111111", "", "2026-12-10"]]
         self.assertIn("no $700", self._auto(tracker_rows=booked)["refusal"])
         self.assertIn("tracker sync", self._auto(sync="12/13/2026, 9:00:04 PM · 0 changes")["refusal"])
+        self.assertIn("not an ad or ad set", self._auto(campaign=None)["refusal"])  # review F9: no campaign pauses
+        us_dates = [["q", "", "Meta", "", "999999999999999", "", "12/12/2026"]]
+        self.assertIn("no ISO Booked Dates", self._auto(tracker_rows=us_dates)["refusal"])  # review F10
 
 
 # ---- n8n Code node (sentinel BeiqAgsXeOCRoDZN Decide) ----
@@ -270,6 +294,12 @@ class SentinelDecide(unittest.TestCase):
         self.assertEqual(kill[0]["owner"], "ads-head")
         again, _ = decide(record([AD], leads=5), recent=[{**e, "test": False} for e in evs])
         self.assertEqual([e for e in again if e["owner"] != "none"], [])  # deduped, nothing new
+        self.assertEqual(kill[0]["event_key"], "kill:" + AD["id"] + ":14d")  # F4: once per breach, not per day
+        fresh_later = record([AD], leads=5, age_min=6 - 2 * 24 * 60)  # record fresh two days on
+        later, st2 = decide(fresh_later, recent=[{**e, "test": False} for e in evs], now=NOW + dt.timedelta(days=2))
+        self.assertIn("record", st2["note"])
+        self.assertNotIn("stale", st2["note"])
+        self.assertFalse([e for e in later if e["signal"] == "kill_line"])
 
     def test_no_events_from_bad_record(self):
         for rec in (record([AD], tamper=True), record([AD], age_min=120), record([AD], fresh="stale")):

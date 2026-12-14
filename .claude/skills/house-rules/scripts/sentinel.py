@@ -51,7 +51,7 @@ SIGNAL_OWNER = {"kill_line": "ads-head", "leads_pace": "ads-head", "test_booking
                 "cpbc_baseline": "none", "roas_baseline": "none"}
 PRIORITY = ["kill_line", "test_booking", "leads_pace", "cpbc_band", "roas_band", "payment", "hq_card"]
 EXPIRE_H = 24
-DEFAULT_CAPS = {"ads-head": 4, "show-head": 3, "close-head": 3, "data-head": 2, "total": 8, "est_tokens_per_run": 60000, "token_cap_day": 480000}
+DEFAULT_CAPS = {"ads-head": 4, "show-head": 3, "close-head": 3, "data-head": 2, "total": 8, "est_tokens_per_run": 150000, "token_cap_day": 1200000}
 RAISE_CAP = 1.30
 KILL = 700
 SYNC_MAX_H = 26
@@ -59,11 +59,12 @@ APPROVAL_PREFIX = ("cmsg_", "card:", "andy:", "louis:", "test:")
 
 
 def control(rows):
-    """Newest swarm_control row (key 'swarm') wins; missing = off (fail closed)."""
+    """Newest swarm_control row (key 'swarm') wins, by createdAt (the table's own
+    insert time; changed_at is a typed field and can be wrong); missing = off."""
     rows = [r for r in rows if r.get("key") == "swarm"]
     if not rows:
         return {"mode": "off"}
-    return max(rows, key=lambda r: str(r.get("changed_at") or ""))
+    return max(rows, key=lambda r: str(r.get("createdAt") or r.get("changed_at") or ""))
 
 
 def _caps(ctl):
