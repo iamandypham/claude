@@ -42,6 +42,8 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Thread can't schedule its own later check (P2, 184, F-048) | hooks/project_rules.py | test_project_rules (hooks dir) |
 | Scheduled task = fresh session + backup-guard STEP 0 (P3) | hooks/project_rules.py | test_project_rules |
 | Resolve only after archive report with Lessons:/Board: lines (P5) | hooks/project_rules.py | test_project_rules |
+| Seat runs read their must-read Slite pages before resolving (K4, SW-READ; Slite audit 14 Dec) | hooks/project_rules.py k4 + swarm.must_read | test_project_rules K4K5, test_swarm test_sw_read_* |
+| Archive reports carry a "Slite read:" line (K5) | hooks/project_rules.py k5 | test_project_rules K4K5 |
 | Slite change has a KB Change Log row before resolve (K1) | hooks/project_rules.py | test_project_rules |
 | No text/email to a lead without Andy/Louis in the session (A1) | hooks/project_rules.py | test_project_rules |
 | git commit only after tools/check.sh passes (C1, CLAUDE.md) | hooks/project_rules.py | test_project_rules |

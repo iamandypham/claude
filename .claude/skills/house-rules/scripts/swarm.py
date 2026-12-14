@@ -46,6 +46,18 @@
   SW-MEMORY   every head reads its Slite memory page and the shared tried-fixes page before deciding and appends
               one line after (MEMORY below; hook H2). A fix logged as failed is not proposed again without saying
               what is different.
+  SW-READ     must-read Slite pages (audit 14 Dec, Andy picked "All fixes F1-F8"; report
+              /mnt/project-files/meta/slite-usage-audit-2026-12-14/report.md): besides its memory pages, every run reads
+              the AI card (get-note fullContent false, or the card's block range) of each MUST_READ page for its seat, the
+              Slite page that owns its number. Hook K4 blocks resolving a head run until each was read. Every move cites
+              the Slite page or log line it rests on (id), or says "new". slite_use_score() is the head review's 0-10
+              "Slite use" line.
+  SW-STATE    each head memory page opens with a "Current state" block (constraint, open tests, last decision,
+              failed fixes) under STATE_MAX characters, rewritten every run; the log below it only grows. A run reads
+              the preview (card + state block) and the full log only when it proposes a fix or is stuck. When a page
+              passes PAGE_MAX characters the head review moves log lines older than 14 days to a dated child page.
+  SW-HANDOFF  a fact another head needs (a definition, a data quirk, a cause) goes on the shared page in the same
+              turn it is found; a run's first step reads shared lines newer than its own last run.
   SW-ACT      MASSIVE ACTION doctrine (Andy 14 Dec 03:47Z: "make the behavior of the bots aggressive ... massive action
               grant cardone hormozi style ... find what works and then double down and again and again and again"; doctrine
               /mnt/project-files/swarm/doctrine/massive-action.md, Hormozi notes videos-2026-12-14.md):
@@ -65,7 +77,8 @@
                  status-route post of kind "draft" links both (Andy 14 Dec 03:49-03:51Z); draft_post_ok(). Posting a draft
                  is not sending it.
 
-Usage: swarm.py joint <cpbc> <show_rate|none> <YYYY-MM-DD>
+Usage: swarm.py mustread <seat>
+       swarm.py joint <cpbc> <show_rate|none> <YYYY-MM-DD>
        swarm.py mood <cash_roas> <kpis_hit> <kpis_total>
        swarm.py lint onboarding|letter <file.md> [mood]
 """
@@ -86,6 +99,42 @@ STUCK_RUNS = 3
 CHANGE_DAYS = 7
 MEMORY = {"shared": "hcWGSitznQNPoD", "ads-head": "2v3nJ6s1wr1y_U", "show-head": "2jcdqkQ8I8U4qm", "close-head": "ccZE_1IDPt1Z5B",
           "data-head": "aHOxPXiQVd4-xw"}
+# SW-READ: the Slite page(s) that own each seat's number (canonical index gwzuXC0mBhvPGA). Read the AI card each run.
+GOALS = "bOg43ADT60B8E6"
+MUST_READ = {
+    "ads-head": [GOALS, "yzoHgNeP4l76lI", "Qvvm12KpExdjGx", "mVXryoHe1Vq_YP"],  # Paid ads on Meta, change day SOP, ad lessons
+    "show-head": [GOALS, "9sTsn2I5ZhWKio", "AeJLYZ40XEjNgw", "Ycr0D9b0vc_JvU"],  # Booking, show-rate deep dive, nurture
+    "close-head": [GOALS, "9EuCY56pW0hdp-", "AhJI8mj9woIpjr", "yuPwVxNSGpM3Zj"],  # closer framework, Closers.io notes, briefs
+    "data-head": [GOALS, "XUk6gNQ28sLfaP", "MNSNTB4WdcgysO"],  # Monitors and attribution, Reporting
+    "creative": ["3mDlSZ-8EHchYx", "3gcOFoF_3tJpTC", "mVXryoHe1Vq_YP"],  # What we teach, static ad system, ad lessons
+    "head-review": [GOALS, "PffmHXaX1wLJeE"],  # Goals Board, Rules for every AI
+}
+# routine_key a scheduled run claims -> MUST_READ seat
+MUST_READ_KEYS = {"ads-head": "ads-head", "show-head": "show-head", "close-head": "close-head", "data-head": "data-head",
+                  "creative-queue": "creative", "head-review": "head-review"}
+STATE_MAX = 1500
+PAGE_MAX = 20000
+
+
+def must_read(seat):
+    """Every Slite id a run of this seat reads before deciding: memory pages first, then MUST_READ."""
+    mem = [MEMORY[seat], MEMORY["shared"]] if seat in MEMORY else []
+    return mem + [p for p in MUST_READ.get(seat, []) if p not in mem]
+
+
+def missing_reads(seat, read_ids):
+    return [p for p in must_read(seat) if p not in set(read_ids)]
+
+
+def slite_use_score(read_ids, seat, moves, cited, refailed, kb_logged):
+    """SW-READ: 0-10 for the head review. 4 must-reads (share read), 3 moves citing a Slite id or "new",
+    2 no fix logged as failed proposed again unchanged, 1 KB Change Log row written."""
+    need = must_read(seat)
+    reads = (len(need) - len(missing_reads(seat, read_ids))) / len(need) if need else 1.0
+    cite = (cited / moves) if moves else 0.0
+    return round(4 * reads + 3 * min(cite, 1.0) + (2 if refailed == 0 else 0) + (1 if kb_logged else 0), 1)
+
+
 # kpi: (target, higher_is_better); main KPI first. Goals Board values unless noted.
 KPIS = {
     "ads-head": {"cpbc": (250.0, False), "booked_per_day": (12, True), "cost_per_lead": (100.0, False),
@@ -392,6 +441,9 @@ def lint(kind, text, want_mood=None):
 
 
 def main(argv):
+    if len(argv) == 3 and argv[1] == "mustread":
+        print(" ".join(must_read(argv[2])) or "unknown seat")
+        return 0 if must_read(argv[2]) else 1
     if len(argv) == 5 and argv[1] == "joint":
         show = None if argv[3] == "none" else float(argv[3])
         print(joint_card(argv[4], float(argv[2]), show) or "joint goal met")

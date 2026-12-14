@@ -29,6 +29,13 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       that page instead of making its own ... It is the whole point of the database"). The session
       must have read the Canonical page index or run search-notes before it creates a page. The
       monthly "KB Change Log" page is exempt.
+  K4  Must-read Slite pages (Slite usage audit 14 Dec, Andy picked "All fixes F1-F8"; swarm.py SW-READ). A
+      scheduled seat run (claims ads-head, show-head, close-head, data-head, creative-queue or head-review) can't
+      resolve until it called get-note on each of its pages (swarm.must_read: memory pages + MUST_READ). The AI
+      card is enough (fullContent false or a block range).
+  K5  Slite read line (same audit, F6). A thread's archive report (message_coordinator with "Lessons:") needs a
+      "Slite read:" line naming the page ids the work rested on, or "Slite read: none, <why>". Lessons rows
+      26 Nov-14 Dec: about 1 in 10 of Andy's corrections were facts already written in Slite or memory.
   M1  Mac and browsers are parallel (Andy 11 Dec 11:39 AM ET: "Stop saying \"shared browser.\" We can
       use all the browsers at once. Every thread can use Mac at once. ... Make that a rule in code.").
       Messages out of a thread or the coordinator (post_message, edit_message, message_coordinator,
@@ -1178,11 +1185,38 @@ def h6(tool, inp, uses, text=""):
     return None
 
 
+def k4(tool, inp, uses, text=""):
+    """K4: a seat run reads its must-read Slite pages before it resolves."""
+    if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
+        return None
+    sw = _swarm()
+    key, _ = claim_of(uses, set(sw.MUST_READ_KEYS))
+    if not key or NOT_CLAIMED.search(text or ""):
+        return None
+    seat = sw.MUST_READ_KEYS[key]
+    missing = sw.missing_reads(seat, [i.get("noteId") for n, i in uses if n == "mcp__Slite__get-note"])
+    if missing:
+        return ("K4: before this " + seat + " run finishes, read the AI card of its must-read Slite pages (get-note, "
+                "fullContent false is enough): " + ", ".join(missing) + ". Then cite the page each move rests on, or 'new'.")
+    return None
+
+
+def k5(tool, inp):
+    """K5: archive reports name the Slite pages the work rested on."""
+    if tool != "mcp__hearthbot__message_coordinator":
+        return None
+    msg = (inp.get("text") or "")
+    if "Lessons:" not in msg or re.search(r"Slite read:[ \t]*(?!Lessons:|Board:)\S", msg):
+        return None
+    return ("K5: the archive report needs a \"Slite read:\" line with the page ids this work rested on (canonical index "
+            "gwzuXC0mBhvPGA first), or \"Slite read: none, <why>\".")
+
+
 def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False):
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
-              or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text)
+              or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text) or k4(tool, inp, uses, text=text) or k5(tool, inp)
               or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
               or ak1(tool, inp, said) or sc1(tool, inp, uses) or dc1(tool, inp)
