@@ -234,9 +234,12 @@ class ExecutorNodes(unittest.TestCase):
         out = guard(v, [{"id": "1", "account_id": sentinel.ACCOUNT, "status": "ACTIVE", "daily_budget": str(old)}])[0]
         self.assertEqual(not out.get("refused"), round(new_usd * 100) <= int(old * 1.30))
 
-    def _auto(self, status="ACTIVE", spend="900", tracker_rows=(), sync=None):
+    OTHER_BOOKING = ["q", "", "Meta", "", "999999999999999", "", "2026-12-12"]  # another ad: tracker dates are ISO
+
+    def _auto(self, status="ACTIVE", spend="900", tracker_rows=(OTHER_BOOKING,), sync=None, campaign="120200000000000001"):
         v = [{"action": "pause", "id": "111111111111111", "approval": "", "rule": "AH-AUTO-700", "dry_run": False}]
-        before = [{"id": "111111111111111", "account_id": sentinel.ACCOUNT, "status": status, "effective_status": status}]
+        before = [{"id": "111111111111111", "account_id": sentinel.ACCOUNT, "status": status, "effective_status": status,
+                   "campaign_id": campaign}]
         spend_rows = [{"data": [{"ad_id": "111111111111111", "spend": spend, "date_start": "2026-12-02"},
                                 {"ad_id": "111111111111111", "spend": spend, "date_start": "2026-10-15"}]}]
         trk = tracker(sync, tracker_rows) if sync else tracker(rows=tracker_rows)
@@ -249,6 +252,9 @@ class ExecutorNodes(unittest.TestCase):
         booked = [["p", "", "Meta", "", "111111111111111", "", "2026-12-10"]]
         self.assertIn("no $700", self._auto(tracker_rows=booked)["refusal"])
         self.assertIn("tracker sync", self._auto(sync="12/13/2026, 9:00:04 PM · 0 changes")["refusal"])
+        self.assertIn("not an ad or ad set", self._auto(campaign=None)["refusal"])  # review F9: no campaign pauses
+        us_dates = [["q", "", "Meta", "", "999999999999999", "", "12/12/2026"]]
+        self.assertIn("no ISO Booked Dates", self._auto(tracker_rows=us_dates)["refusal"])  # review F10
 
 
 # ---- n8n Code node (sentinel BeiqAgsXeOCRoDZN Decide) ----
