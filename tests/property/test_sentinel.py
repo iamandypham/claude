@@ -37,17 +37,24 @@ event = st.fixed_dictionaries({
 
 
 class ProjectTriggers(unittest.TestCase):
-    def test_bg_clone_uses_its_own_head_tasks(self):  # SW-PROJECT-TRIGGERS (bg-clone took the heads 14 Dec 2026)
-        import subprocess
-        code = "import sentinel, json; print(json.dumps(sentinel.HEAD_TRIGGERS))"
-        path = os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts")
-        for proj, want in [("bg-clone", "bg-clone"), ("bg-marketing", "bg-marketing"), ("", "bg-marketing")]:
-            env = {**os.environ, "BG_PROJECT": proj}
-            out = subprocess.run([sys.executable, "-c", code], cwd=path, env=env, capture_output=True, text=True, check=True)
-            self.assertEqual(json.loads(out.stdout), sentinel.PROJECT_HEAD_TRIGGERS[want])
+    @settings(max_examples=100)
+    @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=20))
+    def test_project_picks_its_own_head_tasks(self, events):  # SW-PROJECT-TRIGGERS (bg-clone took the heads 14 Dec)
+        for proj in sentinel.PROJECT_HEAD_TRIGGERS:
+            out = sentinel.dispatch(events, [], CTL_ON, NOW, project=proj)
+            for w in out["wakes"]:
+                self.assertEqual(w["trigger_id"], sentinel.PROJECT_HEAD_TRIGGERS[proj][w["head"]])
         ids = [t for m in sentinel.PROJECT_HEAD_TRIGGERS.values() for t in m.values()]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertFalse(set(ids) & sentinel.COORDINATOR_TRIGGERS)
+
+    def test_environment_never_switches_project(self):  # the clone dispatcher's frozen prompt maps bg-marketing ids
+        import subprocess
+        path = os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts")
+        code = "import sentinel, json; print(json.dumps(sentinel.HEAD_TRIGGERS))"
+        out = subprocess.run([sys.executable, "-c", code], cwd=path, env={**os.environ, "BG_PROJECT": "bg-clone"},
+                             capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(out.stdout), sentinel.PROJECT_HEAD_TRIGGERS["bg-marketing"])
 
     def test_hook_knows_every_project_head_task(self):  # H5 must accept either project's event tasks
         sys.path.insert(0, os.path.join(ROOT, ".claude", "hooks"))
