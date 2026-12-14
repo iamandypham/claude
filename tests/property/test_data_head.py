@@ -131,7 +131,7 @@ NOW = 1797268260000  # 2026-12-14 12:11 ET (17:11Z)
 def summary(sync="12/14/2026, 11:30:00 AM · 0 changes", cash7="$0", cash_mtd="$18,000", unknown=10, bookings=38):
     rows = [["x"] * 8 for _ in range(24)]
     rows[1] = ["", "", "", "", "", "", sync, ""]
-    rows[2] = ["Window", "2026-12-06", "", "", "2026-12-13", "", "", ""]
+    rows[2] = ["Window", "2026-12-07", "", "", "2026-12-14", "", "", ""]  # E3 = TODAY(), exclusive (tracker formulas use < E3)
     rows[3] = ["Total Spend", "$11,075.88", "$19,921.72", "", "", "All Bookings", str(bookings), "60"]
     rows[4] = ["Unknown Source Bookings", str(unknown), "", "", "", "Cash Collected", cash7, cash_mtd]
     rows[5] = ["Past Calls Still Pending", "2", "", "", "", "Deals Closed", "0", "1"]
@@ -189,6 +189,17 @@ class Builder(unittest.TestCase):
         out = self.heads(pays=pays)
         self.assertEqual(out["ads"]["callix"]["cash_7d"], 5000)
         self.assertTrue(any(i["rule"] == "DH-5K" for i in out["data"]["issues"]))
+
+    def test_window_end_is_exclusive_like_the_tracker(self):
+        """DH-WIN-1213 (Data head 13 Dec): tracker E3 = TODAY() and every summary formula uses < E3, so the builder's
+        7-day window must stop the day before. It was inclusive: live Meta spend and Callix cash took in today's partial
+        day (8 days vs the tracker's 7), which faked a DH-SPEND gap ($12,456 vs $11,076) and a 7d DH-CASH gap."""
+        today = [{"_id": "t", "amount": 6000, "prospectId": "x", "occurredAt": NOW - 3600e3, "status": "succeeded"}]
+        yday = [{"_id": "y", "amount": 6000, "prospectId": "x", "occurredAt": NOW - 86400e3, "status": "succeeded"}]
+        self.assertEqual(self.heads(pays=today)["ads"]["callix"]["cash_7d"], 0)
+        self.assertEqual(self.heads(pays=today)["ads"]["callix"]["cash_mtd"], 0)
+        self.assertEqual(self.heads(pays=yday)["ads"]["callix"]["cash_7d"], 6000)
+        self.assertEqual(self.heads(pays=yday)["data"]["tracker"]["window"], ["2026-12-07", "2026-12-13"])
 
     def test_three_records_and_first_queue(self):
         r = self.run_build()
