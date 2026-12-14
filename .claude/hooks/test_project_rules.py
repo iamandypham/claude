@@ -609,6 +609,10 @@ class H4Truth(unittest.TestCase):
     def test_card_blocked(self):
         self.assertIsNotNone(self.h("mcp__hearthbot__request_decision", {"question": "[Ads head] Pause 3 per Ad Rules v1?"}))
 
+    def test_executor_call_blocked(self):
+        r = self.h("Bash", {"command": "curl -X POST https://x.app.n8n.cloud/webhook/swarm-meta-exec -d '{\"action\":\"pause\"}'"})
+        self.assertIn("AH-TRUTH", r)
+
     def test_only_verdict_handoffs(self):
         _, _, v = self.setup()
         good = v["hq_cards"][0]["name"]

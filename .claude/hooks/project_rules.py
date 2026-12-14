@@ -732,7 +732,7 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
     if tool.endswith(("__execute_workflow", "__test_workflow")) and inp.get("workflowId") == STATUS_WF:
         return None
     meta = key == "ads-head" and (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
-                                  or (tool == "Bash" and "graph.facebook.com" in blob))
+                                  or (tool == "Bash" and "graph.facebook.com" in blob) or EXEC_HOOK in blob)
     resolve = tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True
     hq = tool == "mcp__Asana__create_tasks" and bool(HANDOFF.findall(json.dumps(inp, ensure_ascii=False)))
     if not (meta or resolve or hq or tool in CARD_TOOLS):

@@ -69,7 +69,7 @@ MEMORY = {"shared": "hcWGSitznQNPoD", "ads-head": "2v3nJ6s1wr1y_U", "show-head":
 KPIS = {
     "ads-head": {"cpbc": (250.0, False), "booked_per_day": (12, True), "cost_per_lead": (100.0, False),
                  "leads_per_day": (30, True), "cash_roas_mtd": (ROAS_GOAL, True)},
-    "show-head": {"show_rate": (SHOW_GOAL, True), "past_calls_pending": (0, False)},
+    "show-head": {"show_rate": (SHOW_GOAL, True), "cancel_rate": (0.15, False), "past_calls_pending": (0, False)},
     "close-head": {"close_rate_held": (0.20, True), "cash_per_deal": (9000.0, True), "qualified_share": (0.70, True)},
     "cash-head": {"cash_month": (250000.0, True), "cash_roas_mtd": (ROAS_GOAL, True)},
     "data-head": {"data_health": (90, True), "unlinked_payments": (0, False)},

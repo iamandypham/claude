@@ -11,6 +11,9 @@
   RAISE-CAP-30 (Andy 6 Dec): +30% per set per day at most, today's earlier raises included.
   CASH (lesson): total cash is gross from all processors and can never be below cash collected.
   SHOW (Andy 25 Nov, rule SR-1): closer miss = showed; reschedule / cancel = cancelled; unknown is never a no-show.
+  SHOW-CANCEL (Andy 14 Dec 2026 03:53Z, rule SR-2; supersedes SR-1's "cancelled is left out"): "cancels count as no
+      shows since we paid for the bookings but didnt take it". Show rate = showed / all decided bookings (showed +
+      no-show + cancelled, reschedules included); unknown is still left out. cancel_rate = cancelled / the same.
 """
 import math
 
@@ -64,10 +67,17 @@ def outcome_class(outcome):
 
 
 def show_rate(outcomes):
-    """Showed / (showed + no-show). Cancelled and unknown are left out, never counted as no-shows."""
+    """SR-2: showed / (showed + no-show + cancelled). Unknown is left out (never a no-show)."""
     c = [outcome_class(o) for o in outcomes]
-    s, n = c.count("showed"), c.count("noshow")
-    return None if s + n == 0 else s / (s + n)
+    s, n, x = c.count("showed"), c.count("noshow"), c.count("cancelled")
+    return None if s + n + x == 0 else s / (s + n + x)
+
+
+def cancel_rate(outcomes):
+    """SR-2: cancelled / (showed + no-show + cancelled); None when nothing is decided."""
+    c = [outcome_class(o) for o in outcomes]
+    s, n, x = c.count("showed"), c.count("noshow"), c.count("cancelled")
+    return None if s + n + x == 0 else x / (s + n + x)
 
 
 # REALLOCATE (lesson 13 Nov): a CPBC plan holds today's total daily spend and moves money within it.
