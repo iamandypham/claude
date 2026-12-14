@@ -27,6 +27,9 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
               attends at confirmation (Show owns pre-call messages).
   CH-FIT      qualified share (held calls with no red flag) under the 70% KPI on 10+ held calls = a [Close→Ads] card.
   CH-DECIDE   open decisions (e.g. $1K refundable deposit, open since 4 Dec) 7+ days old = MORNING ASK lines.
+  CH-INPUT    every call must say showed (true/false) and every call with cash of $2K+ must carry a payment_id
+              (Callix / Whop / Stripe) until the Data head's stamped inputs exist; otherwise check() refuses the input
+              (audit 14 Dec: a missing field inflated held calls; a hand-typed cash number is not a payment).
   CH-SEND     sends_allowed is always false: the Close head never messages leads or clients and never sends coaching
               or commitments to closers itself (hook H2 blocks send tools in close-head runs).
   CH-ANDY     one card per run, only when there are near-misses with drafts and no Close head card is pending.
@@ -47,9 +50,9 @@ WINDOW = 30
 NEAR_DAYS = 21
 COVER_DAYS = 14
 COVER_MIN = 0.90
-LEVER_MIN = 0.80
+LEVER_MIN = 0.80  # estimate (no measured base): review after 30 days of grading against cash (HR tunes)
 LEVER_N = 5
-RUBRIC_MIN = 50.0
+RUBRIC_MIN = 50.0  # estimate (no measured base): review after 30 days of grading against cash (HR tunes)
 DECIDER_MAX = 0.30
 FIT_MIN_HELD = 10
 DECIDE_DAYS = 7
@@ -72,8 +75,19 @@ def is_paid(c):
     return float(c.get("cash") or 0.0) >= PAID_MIN
 
 
+def validate(calls):
+    """CH-INPUT: problems that make the input unusable; [] = ok."""
+    probs = []
+    for i, c in enumerate(calls):
+        if not isinstance(c.get("showed"), bool):
+            probs.append(f"call {c.get('call_id', i)}: 'showed' must be true or false")
+        if float(c.get("cash") or 0.0) >= PAID_MIN and not c.get("payment_id"):
+            probs.append(f"call {c.get('call_id', i)}: cash ${float(c['cash']):,.0f} has no payment_id")
+    return probs
+
+
 def held(calls):
-    return [c for c in calls if c.get("showed", True)]
+    return [c for c in calls if c.get("showed") is True]
 
 
 def rate(calls):
@@ -86,7 +100,7 @@ def tier(c):
 
 
 def closable(c):
-    return bool(c.get("showed", True) and c.get("fit") and c.get("money_stated") and c.get("wants_now"))
+    return bool(c.get("showed") is True and c.get("fit") and c.get("money_stated") and c.get("wants_now"))
 
 
 def by(calls, key):
@@ -122,6 +136,9 @@ def projection_coach(closer, lever, now, held_30d):
 def decide(inp):
     day = d(inp["date"])
     calls = inp.get("calls", [])
+    probs = validate(calls)
+    if probs:
+        raise ValueError("CH-INPUT: " + "; ".join(probs[:10]))
     win = [c for c in calls if in_window(c, day - dt.timedelta(days=WINDOW), day)]
     prev = [c for c in calls if in_window(c, day - dt.timedelta(days=2 * WINDOW), day - dt.timedelta(days=WINDOW))]
     cover = [c for c in calls if in_window(c, day - dt.timedelta(days=COVER_DAYS), day)]
@@ -253,7 +270,11 @@ def main(argv):
         print(__doc__.split("Usage:")[1].strip())
         return 2
     with open(argv[2]) as f:
-        out = json.dumps(decide(json.load(f)), indent=1)
+        try:
+            out = json.dumps(decide(json.load(f)), indent=1)
+        except ValueError as e:
+            print(e)
+            return 1
     if len(argv) > 3:
         with open(argv[3], "w") as f:
             f.write(out + "\n")
