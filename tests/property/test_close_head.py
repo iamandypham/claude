@@ -28,6 +28,7 @@ call = st.fixed_dictionaries({
 
 
 def run(calls, **kw):
+    calls = [dict(c, payment_id="pay_x") if (c.get("cash") or 0) >= 2000 else c for c in calls]
     return ch.decide({"date": DAY.isoformat(), "calls": calls, **kw})
 
 
@@ -41,20 +42,34 @@ class Paid(unittest.TestCase):
         self.assertEqual(v["held_30d"], len(win))
 
     def test_stage_never_counts(self):
-        c = {"call_date": "2026-12-10", "closer": "Jay", "cash": 0.0, "stage": "closed"}
+        c = {"call_date": "2026-12-10", "closer": "Jay", "showed": True, "cash": 0.0, "stage": "closed"}
         self.assertEqual(run([c])["close_rate_30d"], 0.0)
         self.assertEqual(run([dict(c, cash=1999.0)])["close_rate_30d"], 0.0)  # under $2K is not high-ticket
         self.assertEqual(run([dict(c, cash=2000.0)])["close_rate_30d"], 1.0)
 
     def test_missing_payment_lookup_flagged(self):
-        v = run([{"call_date": "2026-12-10", "closer": "Jay"}])
+        v = run([{"call_date": "2026-12-10", "closer": "Jay", "showed": True}])
         self.assertTrue(any(f.startswith("CH-PAID") for f in v["flags"]))
+
+
+class Input(unittest.TestCase):
+    """CH-INPUT: no silent defaults; paid needs a payment id."""
+    def test_missing_showed_refused(self):
+        with self.assertRaises(ValueError):
+            ch.decide({"date": "2026-12-15", "calls": [{"call_date": "2026-12-10", "cash": 0.0}]})
+
+    @given(st.floats(min_value=2000, max_value=50000, allow_nan=False))
+    def test_cash_needs_payment_id(self, cash):
+        c = {"call_date": "2026-12-10", "showed": True, "cash": cash}
+        with self.assertRaises(ValueError):
+            ch.decide({"date": "2026-12-15", "calls": [c]})
+        self.assertEqual(ch.decide({"date": "2026-12-15", "calls": [dict(c, payment_id="pay_1")]})["close_rate_30d"], 1.0)
 
 
 class Grade(unittest.TestCase):
     def test_dec_numbers(self):
         """Dec-shaped: 30 held, 2 paid $12K, 60 booked, show 50%, CPBC $474 -> implied ROAS ~0.84; 14% doubles it."""
-        calls = [{"call_date": "2026-12-10", "closer": "Jay", "cash": 12000.0 if i < 2 else 0.0} for i in range(30)]
+        calls = [{"call_date": "2026-12-10", "closer": "Jay", "showed": True, "cash": 12000.0 if i < 2 else 0.0} for i in range(30)]
         v = run(calls, booked_30d=60, show_rate_30d=0.5, cpbc_30d=474.0)
         g = v["grade"]
         self.assertEqual(g["cash_per_booked_call"], 400.0)
@@ -67,7 +82,7 @@ class Cover(unittest.TestCase):
     @given(st.integers(3, 12), st.integers(0, 12))
     def test_card_below_90(self, n, rec):
         rec = min(rec, n)
-        calls = [{"call_date": "2026-12-10", "closer": "Jay", "cash": 0.0, "recorded": i < rec} for i in range(n)]
+        calls = [{"call_date": "2026-12-10", "closer": "Jay", "showed": True, "cash": 0.0, "recorded": i < rec} for i in range(n)]
         cards = [c for c in run(calls)["hq_cards"] if c["to"] == "data-head"]
         self.assertEqual(bool(cards), rec / n < 0.90)
 
@@ -105,7 +120,7 @@ class Send(unittest.TestCase):
 
 class Levers(unittest.TestCase):
     def closable(self, n, **kw):
-        return [dict({"call_date": "2026-12-10", "closer": "Jay", "cash": 0.0, "fit": True, "money_stated": True,
+        return [dict({"call_date": "2026-12-10", "closer": "Jay", "showed": True, "cash": 0.0, "fit": True, "money_stated": True,
                       "wants_now": True}, **kw) for _ in range(n)]
 
     def test_link_lever_coaching_is_a_draft(self):
