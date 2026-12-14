@@ -2,7 +2,7 @@
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4
+from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -348,6 +348,55 @@ class H1(unittest.TestCase):
 
     def test_reads_pass(self):
         self.assertIsNone(self.h("mcp__Callix__get_metrics", {"metric": "x"}, [self.CLAIM], "/nonexistent"))
+
+
+class H1Exec(unittest.TestCase):
+    """H1 covers Ads head event runs and the swarm executor (SW-EXEC: heads call it only to pause)."""
+    EV = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ads-head-event", "run_key": "ads-head:2026-12-15T12"})
+
+    def test_event_run_executor_pause_of_auto_ids(self):
+        d = H1.verdict(H1(), card_allowed=False, card=None, auto_pause=[{"id": "120252537331900299"}])
+        cmd = ("curl -X POST https://businessgrowr.app.n8n.cloud/webhook/swarm-meta-exec -d "
+               "'{\"action\": \"pause\", \"ids\": [\"120252537331900299\"], \"rule\": \"AH-AUTO-700\"}'")
+        self.assertIsNone(h1("Bash", {"command": cmd}, [self.EV], verdict_dir=d, today="2026-12-15"))
+        other = cmd.replace("120252537331900299", "120252537331900111")
+        self.assertIn("H1", h1("Bash", {"command": other}, [self.EV], verdict_dir=d, today="2026-12-15"))
+        budget = cmd.replace("pause", "budget")
+        self.assertIn("SW-EXEC", h1("Bash", {"command": budget}, [self.EV], verdict_dir=d, today="2026-12-15"))
+
+
+class H5H6(unittest.TestCase):
+    DISPATCH = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "sentinel-dispatch", "run_key": "2026-12-15T12"})
+    RAN = ("Bash", {"command": "python3 .claude/skills/house-rules/scripts/sentinel.py dispatch ev.json d.json c.json"})
+    FIRE = "mcp__claude-code-remote__fire_trigger"
+    ADS = "trig_015ikMHBhRhJNX94zdYZ4xz7"
+
+    def test_dispatch_rules(self):
+        ok = {"trigger_id": self.ADS}
+        rec = ("mcp__n8n-aed53206__add_data_table_rows", {"dataTableId": "6GPk1KYojJStCTsx", "data": [{"outcome": "woke"}]})
+        self.assertIsNone(h5(self.FIRE, ok, [self.DISPATCH, self.RAN, rec]))
+        self.assertIn("dispatch first", h5(self.FIRE, ok, [self.DISPATCH, rec]))
+        self.assertIn("before firing", h5(self.FIRE, ok, [self.DISPATCH, self.RAN]))
+        self.assertIn("coordinator", h5(self.FIRE, {**ok, "trigger_id": "trig_01QpmmZp14q8e8k5UNfN16QM"}, [self.DISPATCH, self.RAN, rec]))
+        self.assertIn("not a head event task", h5(self.FIRE, {**ok, "trigger_id": "trig_x"}, [self.DISPATCH, self.RAN, rec]))
+        self.assertIn("no text", h5(self.FIRE, {**ok, "text": "EVENT x"}, [self.DISPATCH, self.RAN, rec]))
+        self.assertIsNone(h5(self.FIRE, {**ok, "trigger_id": "trig_x"}, []))  # other sessions untouched
+
+    def test_event_run_memory(self):
+        ev = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "show-head-event", "run_key": "show-head:2026-12-15T12"})
+        read = [("mcp__Slite__get-note", {"noteId": "hcWGSitznQNPoD"}), ("mcp__Slite__get-note", {"noteId": "2jcdqkQ8I8U4qm"})]
+        self.assertIn("read the Slite memory", h6(*RES, [ev]))
+        self.assertIn("projection", h6(*RES, [ev] + read))
+        line = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
+                "2026-12-15 12:30 · Show · event hq:1 · no move because the card asks for data we get Monday"})
+        self.assertIsNone(h6(*RES, [ev] + read + [line]))
+        self.assertIn("NOT", "NOT" if h6(*RES, [ev], text='{"claimed": false}') is None else "")
+        self.assertIn("only the Ads head", h6("Bash", {"command": "curl .../webhook/swarm-meta-exec"}, [ev]))
+        self.assertIsNone(h6(*RES, []))
+
+    def test_close_event_never_sends(self):
+        ev = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "close-head-event"})
+        self.assertIn("CH-SEND", h6("mcp__Gmail__send_message", {"to": "x"}, [ev]))
 
 
 class H2(unittest.TestCase):
