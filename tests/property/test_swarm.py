@@ -256,3 +256,27 @@ class MassiveAction(unittest.TestCase):
     def test_holds_and_data_fixes_are_moves(self):
         self.assertTrue(swarm.move_line_ok("2026-12-15 · Ads · HOLD 120252453499850295 (truth gate)"))
         self.assertTrue(swarm.move_line_ok("2026-12-15 · Ads · fix data: tracker vs Callix bookings 3x apart on SCALE"))
+
+
+# SW-READ (Slite usage audit 14 Dec 2026, Andy picked "All fixes F1-F8")
+@given(st.sampled_from(sorted(swarm.MUST_READ)), st.lists(st.sampled_from(
+    sorted({p for v in swarm.MUST_READ.values() for p in v} | set(swarm.MEMORY.values()))), max_size=12))
+def test_sw_read_missing_is_must_read_minus_read(seat, read):
+    need = swarm.must_read(seat)
+    assert swarm.missing_reads(seat, read) == [p for p in need if p not in read]
+    if seat in swarm.MEMORY:
+        assert need[:2] == [swarm.MEMORY[seat], swarm.MEMORY["shared"]]
+    assert len(need) == len(set(need))
+
+
+@given(st.sampled_from(sorted(swarm.MUST_READ)), st.integers(0, 10), st.integers(0, 10), st.integers(0, 3), st.booleans())
+def test_sw_read_score_bounds(seat, moves, cited, refailed, kb):
+    full = swarm.slite_use_score(swarm.must_read(seat), seat, moves, min(cited, moves), refailed, kb)
+    none = swarm.slite_use_score([], seat, moves, min(cited, moves), refailed, kb)
+    assert 0 <= none <= full <= 10
+    assert abs(full - none - 4) <= 0.1  # must-reads are worth 4 of 10 (score rounds to 0.1)
+
+
+def test_sw_read_every_head_seat_has_pages():
+    for key, seat in swarm.MUST_READ_KEYS.items():
+        assert swarm.MUST_READ[seat]

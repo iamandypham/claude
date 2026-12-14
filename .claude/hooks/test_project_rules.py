@@ -6,7 +6,7 @@ from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
-REPORT = ("mcp__hearthbot__message_coordinator", {"text": "Archive report ... Lessons: none. Board: none."})
+REPORT = ("mcp__hearthbot__message_coordinator", {"text": "Archive report ... Slite read: none, test. Lessons: none. Board: none."})
 LOGROW = ("mcp__Slite__append-blocks", {"noteId": "K4", "sliteml": "2026-12-09 · changed X · why · Andy"})
 EDIT = ("mcp__Slite__modify-block", {"noteId": "abc", "sliteml": "new text"})
 RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
@@ -143,19 +143,19 @@ class P(unittest.TestCase):
         mc = "mcp__hearthbot__message_coordinator"
         cx = ("mcp__Callix__list_url_rules", {})
         pub = ("mcp__n8n-aed53206__publish_workflow", {"workflowId": "x"})
-        bare = {"text": "Archive: published workflow v2. Lessons: none. Board: none."}
-        named = {"text": "Archive: published workflow v2. Callix: BG, URL rule /apply-now, test lead journey read back. Lessons: none. Board: none."}
+        bare = {"text": "Archive: published workflow v2. Slite read: none, test. Lessons: none. Board: none."}
+        named = {"text": "Archive: published workflow v2. Callix: BG, URL rule /apply-now, test lead journey read back. Slite read: none, test. Lessons: none. Board: none."}
         self.assertIn("T1", self.blocked(mc, bare, uses=[cx, pub]))
         self.assertIn("T1", self.blocked(mc, named, uses=[pub]))  # line without a real read
         self.assertIsNone(self.blocked(mc, named, uses=[cx, pub]))
         # built a funnel by hand in the browser: no build tool call, the report text still gates it
-        said = "Built the new opt-in funnel in GHL and it is live. Lessons: none. Board: none."
+        said = "Built the new opt-in funnel in GHL and it is live. Slite read: none, test. Lessons: none. Board: none."
         self.assertIn("T1", self.blocked(mc, {"text": said}))
         self.assertIsNone(self.blocked(mc, {"text": said + " Callix: BG pixel event read back."}, uses=[cx]))
         # report that only names funnels (no build tool used) passes with a Callix: n/a line
-        self.assertIsNone(self.blocked(mc, {"text": "Hook now blocks launched funnels. Callix: n/a, rules work only. Lessons: none. Board: none."}))
+        self.assertIsNone(self.blocked(mc, {"text": "Hook now blocks launched funnels. Callix: n/a, rules work only. Slite read: none, test. Lessons: none. Board: none."}))
         # docs-only report, or a mid-thread note without Lessons:, is not gated
-        self.assertIsNone(self.blocked(mc, {"text": "Updated Slite page X. Lessons: none. Board: none."}))
+        self.assertIsNone(self.blocked(mc, {"text": "Updated Slite page X. Slite read: none, test. Lessons: none. Board: none."}))
         self.assertIsNone(self.blocked(mc, {"text": "Published workflow, checking now."}, uses=[pub]))
 
     def test_s1_signal_before_ads(self):
@@ -227,7 +227,7 @@ class P(unittest.TestCase):
     def test_d1_thread_hands_over_cards(self):
         th = "You are a Thread Session created by this project's channel session."
         a, b = "cmsg_01CardAAA", "cmsg_01CardBBB"
-        rep = lambda t: ("mcp__hearthbot__message_coordinator", {"text": t + " Lessons: none. Board: none."})
+        rep = lambda t: ("mcp__hearthbot__message_coordinator", {"text": t + " Slite read: none, test. Lessons: none. Board: none."})
         r = self.blocked(*RES, uses=[rep("Archive.")], text=th, cards=[a, b])
         self.assertIn("D1", r); self.assertIn(a, r)
         self.assertIn("D1", self.blocked(*RES, uses=[rep("Archive. Cards: " + a)], text=th, cards=[a, b]))
@@ -958,3 +958,33 @@ class PrincipalInfo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class K4K5(unittest.TestCase):
+    """Slite usage audit 14 Dec (Andy picked all fixes F1-F8): must-reads (K4) and the Slite read line (K5)."""
+
+    def claim(self, key):
+        return ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": key, "run_key": "2026-12-15"})
+
+    def test_k4_creative_run_needs_must_reads(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
+        import swarm
+        uses = [self.claim("creative-queue")]
+        r = check(*RES, uses, ROUTINE)
+        self.assertIn("K4", r)
+        for p in swarm.must_read("creative"):
+            self.assertIn(p, r)
+        uses += [("mcp__Slite__get-note", {"noteId": p, "fullContent": False}) for p in swarm.must_read("creative")]
+        self.assertIsNone(check(*RES, uses, ROUTINE))
+
+    def test_k4_skips_unclaimed_and_other_routines(self):
+        self.assertIsNone(check(*RES, [self.claim("creative-queue")], ROUTINE + ' {"claimed": false}'))
+        self.assertIsNone(check(*RES, [self.claim("daily-5-moves")], ROUTINE))
+
+    def test_k5_report_needs_slite_read_line(self):
+        mc = "mcp__hearthbot__message_coordinator"
+        self.assertIn("K5", check(mc, {"text": "Archive: done. Lessons: none. Board: none."}, [], ""))
+        self.assertIsNone(check(mc, {"text": "Archive: done. Slite read: 9sTsn2I5ZhWKio. Lessons: none. Board: none."}, [], ""))
+        self.assertIsNone(check(mc, {"text": "Mid-thread note, no report."}, [], ""))
+        self.assertIn("K5", check(mc, {"text": "Archive. Slite read: Lessons: none. Board: none."}, [], ""))
+        self.assertIn("K5", check(mc, {"text": "Archive. Slite read:\nLessons: none. Board: none."}, [], ""))
