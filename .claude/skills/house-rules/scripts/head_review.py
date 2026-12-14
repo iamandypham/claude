@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""Swarm head performance review (HR), Mon/Wed/Fri (Andy 14 Dec 2026: who manages the heads and makes sure they keep
+improving? -> the coordinator, through this review; "yes lets do every monday, wednesday, and friday").
+
+  HR-WHEN    the review runs Mon, Wed and Fri at about 9:30 AM ET, after the last head (Close 7:57 AM ET).
+  HR-GRADE   each head scores 0-100 = KPI 35 + moves 30 + reliability 20 + data 15 (WEIGHTS), from its own files:
+             verdicts in its runs dir, the moves ledger and the hook refusal log. Code decides the scores; the review
+             session only fills the ledger's acted/worked columns from evidence (HQ card answers, Slite logs).
+  HR-KPI     KPI part = 0.7 x attainment (value vs target, capped at 1) + 0.3 x trend over the window (better 1,
+             flat 0.5, worse 0). No KPI value in the window scores 0 and flags "no KPI read".
+  HR-MOVES   moves part = 0.5 x acted share + 0.5 x worked share of the judged moves. With fewer than MIN_JUDGED
+             rows a half counts 0.5 and is flagged "too early" (a new head is not punished for having no history).
+             A move is judged worked/not only after its horizon_days (SW-PROJECT); before that it stays open.
+  HR-RELY    reliability = verdicts found / runs expected (daily heads from their first run, creative weekly on
+             Sunday), minus 0.1 per hook refusal per run in the window, floored at 0. A missing run is a failed run.
+  HR-DATA    data part = 1 - 0.2 x data gaps on the latest verdict (truth-gate data_first steps, VERIFY / UNKNOWN /
+             CONFLICT / UNVERIFIED flags, Data head verified false), floored at 0.
+  HR-PICK    weakest = lowest score among heads with 2+ runs in the window (else all scored, flagged "new"); a head
+             with no run before its first scheduled run (FIRST_DUE) is "not due" and has no score; ties go to the
+             lower KPI part, then name. A head whose last review change is still inside its horizon is skipped
+             (give the change time) unless its KPI got worse since that review.
+  HR-CHANGE  the playbook change for the weakest head is classified: "propose" when it touches money or ads
+             (budget, spend, bids, pause/launch/raise, kill or scale rules, R5/R7/R10, AH-AUTO-700); else "pr" for
+             repo code (.py, tests); else "apply" for a prompt or doctrine .md under the swarm/head folders, which
+             needs a backup copy first. Money/ads always wins: Andy decides those.
+  HR-CARD    the scorecard (REVIEW_PATH) has SECTIONS, names the code's weakest head, and a "Change: apply|pr|propose"
+             line that matches classify(); "apply" needs "Backup: <path>" that exists (hook H7 blocks finishing).
+  HR-LOG     the hook appends every refusal in a head run to REFUSALS (jsonl: date, head, rule, tool).
+
+Usage: head_review.py sync <YYYY-MM-DD> [ledger.jsonl]            add new moves from verdicts to the ledger
+       head_review.py grade <YYYY-MM-DD> <out.json> [ledger] [refusals] [extra.json]
+       head_review.py classify <target_path> <change_text_file>
+       head_review.py lint <scorecard.md> <scores.json>
+"""
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import sys
+
+PF = "/mnt/project-files"
+HEADS = {  # head: (runs dir, KPI path in verdict, target, higher_is_better, cadence)
+    "data-head": (f"{PF}/swarm/data-head/runs", "health", 90.0, True, "daily"),
+    "ads-head": (f"{PF}/ads/ads-head/runs", "account.cpbc_7d", 250.0, False, "daily"),
+    "show-head": (f"{PF}/swarm/show-head/runs", "show_rate_7d", 0.60, True, "daily"),
+    "close-head": (f"{PF}/swarm/close-head/runs", "close_rate_30d", 0.20, True, "daily"),
+    "creative": (f"{PF}/ads/creative-head/runs", "concepts_queued", 10.0, True, "weekly"),
+}
+PROMPTS = {"data-head": f"{PF}/swarm/data-head/data-head-prompt.md", "ads-head": f"{PF}/ads/ads-head/ads-head-prompt.md",
+           "show-head": f"{PF}/swarm/show-head/show-head-prompt.md",
+           "close-head": f"{PF}/swarm/close-head/close-head-prompt.md",
+           "creative": f"{PF}/ads/creative-head/creative-head-prompt.md", "doctrine": f"{PF}/swarm/doctrine/massive-action.md"}
+FIRST_DUE = {"creative": "2026-12-20"}  # first scheduled run (Sun 5:13 PM ET task); before it the head is "not due"
+HR_DIR = f"{PF}/swarm/hr"
+LEDGER = f"{HR_DIR}/moves-ledger.jsonl"
+REFUSALS = f"{PF}/swarm/hook-refusals.jsonl"
+REVIEW_PATH = HR_DIR + "/reviews/{date}.md"
+SCORES_PATH = HR_DIR + "/reviews/{date}.scores.json"
+WEIGHTS = {"kpi": 35, "moves": 30, "reliability": 20, "data": 15}
+WINDOW = 7
+MIN_JUDGED = 3
+REVIEW_DAYS = (0, 2, 4)  # Mon, Wed, Fri
+SECTIONS = ["Scores", "Weakest head", "Change", "Projection", "Verified against", "Next review"]
+MONEY = re.compile(r"\b(budget|spend|spending|bid|bids|cost cap|pause|unpause|launch|raise|scale[- ]?(step|up)|kill rule|"
+                   r"R5|R7|R10|AH-AUTO|ads_math|ad set|adset|\$\d)", re.I)
+GAP = re.compile(r"VERIFY|UNKNOWN|CONFLICT|UNVERIFIED|TRUTH|DATA-", re.I)
+MOVE_KEYS = ("moves", "next_moves", "proposals", "handoff", "breaches", "auto_pause", "hq_cards", "fixes")
+
+
+def review_day(day):
+    return dt.date.fromisoformat(str(day)[:10]).weekday() in REVIEW_DAYS
+
+
+def kpi_value(verdict, path):
+    cur = verdict
+    for part in path.split("."):
+        cur = cur.get(part) if isinstance(cur, dict) else None
+    return float(cur) if isinstance(cur, (int, float)) and not isinstance(cur, bool) else None
+
+
+def load_runs(runs_dir, today, window=WINDOW):
+    """{date: verdict} for run dates in (today - window, today]. A Data head 'after' re-run wins over the first pass."""
+    out, end = {}, dt.date.fromisoformat(today)
+    try:
+        names = os.listdir(runs_dir)
+    except OSError:
+        return out
+    for name in names:
+        try:
+            d = dt.date.fromisoformat(name)
+        except ValueError:
+            continue
+        if not (end - dt.timedelta(days=window) < d <= end):
+            continue
+        for rel in ("after/verdict.json", "verdict.json"):
+            try:
+                with open(os.path.join(runs_dir, name, rel)) as f:
+                    v = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if isinstance(v, dict):
+                out[name] = v
+                break
+    return out
+
+
+def kpi_part(values, target, up):
+    """values: KPI readings oldest first (None skipped). 0.0 and a flag when there is none."""
+    vals = [v for v in values if v is not None]
+    if not vals:
+        return 0.0, ["no KPI read"]
+    last = vals[-1]
+    if up:
+        att = min(1.0, max(0.0, last / target)) if target else 1.0
+    else:
+        att = 1.0 if last <= target else max(0.0, target / last) if last > 0 else 1.0
+    if len(vals) < 2 or abs(vals[-1] - vals[0]) <= 1e-9 * max(1.0, abs(vals[0])):
+        trend = 0.5
+    else:
+        trend = 1.0 if (vals[-1] > vals[0]) == up else 0.0
+    return round(0.7 * att + 0.3 * trend, 4), []
+
+
+def move_id(head, date, text):
+    return hashlib.sha1(f"{head}|{date}|{text}".encode()).hexdigest()[:12]
+
+
+def moves_in(verdict):
+    """Move texts a verdict proposed (not padded with levers: only the head's own moves count)."""
+    out = []
+    for key in MOVE_KEYS:
+        for m in verdict.get(key) or []:
+            t = m if isinstance(m, str) else (m.get("move") or m.get("ask") or m.get("name") or m.get("text")
+                                              or m.get("note") or m.get("why") or "") if isinstance(m, dict) else ""
+            if str(t).strip() and t not in out:
+                out.append(str(t).strip())
+    for t in (verdict.get("card") or {}).get("lines") or []:
+        if str(t).strip() and t not in out:
+            out.append(str(t).strip())
+    return out
+
+
+def sync(ledger_rows, runs_by_head):
+    """New ledger rows for moves not yet in the ledger (acted/worked unknown until the review fills them)."""
+    have = {r["id"] for r in ledger_rows}
+    new = []
+    for head, runs in runs_by_head.items():
+        for date in sorted(runs):
+            for text in moves_in(runs[date]):
+                mid = move_id(head, date, text)
+                if mid not in have:
+                    have.add(mid)
+                    new.append({"id": mid, "head": head, "date": date, "move": text[:300], "horizon_days": 7,
+                                "acted": None, "worked": None, "evidence": ""})
+    return new
+
+
+def moves_part(rows, today):
+    """rows: this head's ledger rows. acted share + worked share (judged only after the horizon)."""
+    flags = []
+    acted = [r for r in rows if r.get("acted") is not None]
+    end = dt.date.fromisoformat(today)
+    judged = [r for r in rows if r.get("acted") and r.get("worked") is not None
+              and (end - dt.date.fromisoformat(r["date"])).days >= int(r.get("horizon_days") or 7)]
+    if len(acted) >= MIN_JUDGED:
+        a = sum(1 for r in acted if r["acted"]) / len(acted)
+    else:
+        a = 0.5
+        flags.append("too early: acted")
+    if len(judged) >= MIN_JUDGED:
+        w = sum(1 for r in judged if r["worked"]) / len(judged)
+    else:
+        w = 0.5
+        flags.append("too early: worked")
+    return round(0.5 * a + 0.5 * w, 4), flags
+
+
+def expected_runs(cadence, first, today):
+    d0, d1 = dt.date.fromisoformat(first), dt.date.fromisoformat(today)
+    days = [d0 + dt.timedelta(days=i) for i in range((d1 - d0).days + 1)]
+    return max(1, len(days) if cadence == "daily" else sum(1 for d in days if d.weekday() == 6))
+
+
+def reliability_part(run_dates, cadence, today, refusals, window=WINDOW):
+    if not run_dates:
+        return 0.0, ["no run in window"]
+    start = max(min(run_dates), (dt.date.fromisoformat(today) - dt.timedelta(days=window - 1)).isoformat())
+    exp = expected_runs(cadence, start, today)
+    found = len([d for d in run_dates if d >= start])
+    score = min(1.0, found / exp) - 0.1 * len(refusals) / max(1, found)
+    flags = [] if found >= exp else [f"{exp - found} missed run(s)"]
+    if refusals:
+        flags.append(f"{len(refusals)} hook refusal(s)")
+    return round(max(0.0, score), 4), flags
+
+
+def data_gaps(verdict):
+    n = len(((verdict.get("data_first") or {}).get("do_now")) or [])
+    n += sum(1 for f in verdict.get("flags") or [] if GAP.search(str(f)))
+    if verdict.get("head") == "data-head" and verdict.get("verified") is False:
+        n += 1
+    return n
+
+
+def grade(today, runs_by_head, ledger_rows, refusal_rows, extra=None):
+    extra = extra or {}
+    heads = {}
+    for head, (_, path, target, up, cadence) in HEADS.items():
+        runs = runs_by_head.get(head, {})
+        x = extra.get(head) or {}
+        dates = sorted(set(runs) | set(x.get("runs") or []))
+        due = x.get("first_due") or FIRST_DUE.get(head)
+        if not dates and due and today < due:
+            heads[head] = {"score": None, "status": "not due", "first_due": due, "runs": 0, "flags": ["not due yet"]}
+            continue
+        vals = [kpi_value(runs[d], path) if d in runs else None for d in dates]
+        for d, v in x.get("kpi") or []:
+            if d in dates:
+                vals[dates.index(d)] = v
+        k, kf = kpi_part(vals, target, up)
+        m, mf = moves_part([r for r in ledger_rows if r.get("head") == head], today)
+        refs = [r for r in refusal_rows if r.get("head") == head and r.get("date", "") in dates]
+        r, rf = reliability_part(dates, cadence, today, refs)
+        latest = runs[dates[-1]] if dates and dates[-1] in runs else {}
+        gaps = data_gaps(latest) + int(x.get("data_gaps") or 0)
+        dpart = max(0.0, 1 - 0.2 * gaps) if dates else 0.0
+        total = round(k * WEIGHTS["kpi"] + m * WEIGHTS["moves"] + r * WEIGHTS["reliability"] + dpart * WEIGHTS["data"], 1)
+        heads[head] = {"score": total, "kpi": k, "moves": m, "reliability": r, "data": round(dpart, 4),
+                       "kpi_latest": next((v for v in reversed(vals) if v is not None), None), "kpi_target": target,
+                       "runs": len(dates), "data_gaps": gaps, "flags": kf + mf + rf}
+    return heads
+
+
+def pick(heads, last_change=None, today=None):
+    """HR-PICK. last_change: {head, date, horizon_days, kpi_at_review} of the previous review's change."""
+    scored = {h: v for h, v in heads.items() if v.get("score") is not None}
+    pool = {h: v for h, v in scored.items() if v["runs"] >= 2} or dict(scored)
+    new = not any(v["runs"] >= 2 for v in scored.values())
+    lc = last_change or {}
+    if lc.get("head") in pool and today and len(pool) > 1:
+        age = (dt.date.fromisoformat(today) - dt.date.fromisoformat(lc["date"])).days
+        h = pool[lc["head"]]
+        up = HEADS[lc["head"]][3]
+        then, now = lc.get("kpi_at_review"), h["kpi_latest"]
+        worse = then is not None and now is not None and (now < then if up else now > then)
+        if age < int(lc.get("horizon_days") or 7) and not worse:
+            pool = {k: v for k, v in pool.items() if k != lc["head"]}
+    weakest = min(pool, key=lambda k: (pool[k]["score"], pool[k]["kpi"], k))
+    return {"weakest": weakest, "new": new}
+
+
+def classify(target, text):
+    if MONEY.search(text or ""):
+        return "propose"
+    if str(target).endswith(".py") or "/tests/" in str(target) or str(target).startswith(("tests/", ".claude/")):
+        return "pr"
+    return "apply" if str(target).endswith(".md") else "propose"
+
+
+def sections(text):
+    out, cur = {}, None
+    for line in text.splitlines():
+        m = re.match(r"^##\s+(.+?)\s*$", line)
+        if m:
+            cur = m.group(1)
+            out[cur] = ""
+        elif cur:
+            out[cur] += line + "\n"
+    return out
+
+
+def lint(text, scores, exists=os.path.exists):
+    """HR-CARD problems; [] = passes. scores: the grade file ({heads, weakest, ...})."""
+    secs = sections(text or "")
+    probs = [f"missing section '## {n}'" for n in SECTIONS if not secs.get(n, "").strip()]
+    weak = scores.get("weakest")
+    if weak and weak not in secs.get("Weakest head", ""):
+        probs.append(f"'## Weakest head' must name {weak} (code pick)")
+    for h, v in (scores.get("heads") or {}).items():
+        if v.get("score") is not None and h not in secs.get("Scores", ""):
+            probs.append(f"'## Scores' must list {h}")
+    ch = secs.get("Change", "")
+    m = re.search(r"^Change:\s*(apply|pr|propose)\b", ch, re.M | re.I)
+    t = re.search(r"^Target:\s*(\S+)", ch, re.M)
+    if not m or not t:
+        probs.append("'## Change' needs 'Target: <path>' and 'Change: apply|pr|propose'")
+    else:
+        want = classify(t.group(1), ch)
+        if m.group(1).lower() != want:
+            probs.append(f"change is '{m.group(1).lower()}' but HR-CHANGE says '{want}'")
+        if m.group(1).lower() == "apply":
+            b = re.search(r"^Backup:\s*(\S+)", ch, re.M)
+            if not b or not exists(b.group(1)) or b.group(1) == t.group(1):
+                probs.append("an applied change needs 'Backup: <path>' to an existing copy")
+        if m.group(1).lower() == "pr" and not re.search(r"github\.com/\S+/pull/\d+|PR \d+", ch):
+            probs.append("a pr change needs the PR link")
+    if not re.search(r"\bshort\b.*\d", secs.get("Projection", ""), re.I | re.S) or "because" not in secs.get(
+            "Projection", "").lower():
+        probs.append("'## Projection' needs short/long numbers and a because (SW-PROJECT)")
+    if len(set(re.findall(r"\b(tracker|callix|meta|ghl|asana|slite|verdict|ledger)\b",
+                          secs.get("Verified against", "").lower()))) < 2:
+        probs.append("'## Verified against' must name 2+ sources")
+    return probs
+
+
+def read_jsonl(path):
+    try:
+        with open(path) as f:
+            return [json.loads(line) for line in f if line.strip()]
+    except (OSError, ValueError):
+        return []
+
+
+def all_runs(today, window=WINDOW):
+    return {h: load_runs(spec[0], today, window) for h, spec in HEADS.items()}
+
+
+def main(argv):
+    if len(argv) in (3, 4) and argv[1] == "sync":
+        path = argv[3] if len(argv) == 4 else LEDGER
+        rows = read_jsonl(path)
+        new = sync(rows, all_runs(argv[2], 30))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as f:
+            for r in new:
+                f.write(json.dumps(r) + "\n")
+        print(f"{len(new)} new move(s); ledger has {len(rows) + len(new)}")
+        return 0
+    if 4 <= len(argv) <= 7 and argv[1] == "grade":
+        today = argv[2]
+        ledger = read_jsonl(argv[4] if len(argv) > 4 else LEDGER)
+        refusals = read_jsonl(argv[5] if len(argv) > 5 else REFUSALS)
+        extra = json.load(open(argv[6])) if len(argv) > 6 else {}
+        heads = grade(today, all_runs(today), ledger, refusals, extra)
+        p = pick(heads, extra.get("last_change"), today)
+        out = {"date": today, "review_day": review_day(today), "heads": heads, **p}
+        with open(argv[3], "w") as f:
+            json.dump(out, f, indent=1)
+        print(json.dumps({h: v.get("score") for h, v in heads.items()}), "weakest:", p["weakest"])
+        return 0
+    if len(argv) == 4 and argv[1] == "classify":
+        print(classify(argv[2], open(argv[3]).read()))
+        return 0
+    if len(argv) == 4 and argv[1] == "lint":
+        probs = lint(open(argv[2]).read(), json.load(open(argv[3])))
+        print("\n".join(probs) or "ok")
+        return 1 if probs else 0
+    print(__doc__.split("Usage:")[1].strip())
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

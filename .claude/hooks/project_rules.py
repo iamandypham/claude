@@ -120,6 +120,11 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       that claimed ads-head-event, show-head-event, close-head-event or data-head-event, set_thread_resolved needs the shared and
       own Slite memory pages read and a line appended to the own page with a projection or "no move". Only the
       Ads head calls the executor, and only to pause (H1 also covers ads-head-event); CH-SEND holds for Close.
+  H7  Head performance review (HR-CARD; Andy 14 Dec: who keeps the heads improving -> review Mon/Wed/Fri). In a session
+      that claimed head-review, set_thread_resolved needs swarm/hr/reviews/<date>.scores.json (head_review.py grade)
+      and a scorecard <date>.md that passes head_review.lint (code's weakest head, change class, backup, projection).
+      HR-LOG: every refusal in a head run (any key in HEAD_DIRS, event runs, creative-queue) appends a row to
+      swarm/hook-refusals.jsonl so the review can grade reliability.
   R1  Meta writes go through n8n before Grokbot (dreaming 215; lesson 11 Dec, the Dmytrii swap sat
       85 min on an unanswered Grokbot job). A Grokbot operate/ask job that changes Meta ads, ad sets,
       creatives or budgets is blocked until this session tried the n8n route (a temp workflow with the
@@ -918,6 +923,62 @@ def h3(tool, inp, uses, letter_dir=LETTER_DIR, month=None, text=""):
     return None
 
 
+# H7: Mon/Wed/Fri head performance review (head_review.py HR-CARD) + HR-LOG refusal log
+HR_KEY = "head-review"
+HR_DIR = "/mnt/project-files/swarm/hr/reviews"
+REFUSALS = "/mnt/project-files/swarm/hook-refusals.jsonl"
+
+
+def h7(tool, inp, uses, review_dir=HR_DIR, today=None, text=""):
+    """H7: the head review run can't finish until its scores file exists and its scorecard passes head_review lint."""
+    key, run_key = claim_of(uses, {HR_KEY})
+    if not key or NOT_CLAIMED.search(text or ""):
+        return None
+    if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
+        return None
+    if run_key.endswith("-dry"):  # dry runs write to swarm/hr/dry/ (no post, card or change)
+        review_dir = os.path.join(os.path.dirname(review_dir), "dry")
+        run_key = run_key[:-4]
+    if today is None:
+        today = run_key if re.fullmatch(r"\d{4}-\d{2}-\d{2}", run_key) else _et_today()
+    scores_path = os.path.join(review_dir, today + ".scores.json")
+    try:
+        with open(scores_path) as f:
+            scores = json.load(f)
+    except (OSError, ValueError):
+        return f"H7: run head_review.py grade first; {scores_path} is missing."
+    try:
+        with open(os.path.join(review_dir, today + ".md")) as f:
+            card = f.read()
+    except OSError:
+        return f"H7: write the scorecard {os.path.join(review_dir, today + '.md')} first."
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
+    import head_review
+    probs = head_review.lint(card, scores)
+    return ("H7: the head review scorecard isn't done: " + "; ".join(probs) + ".") if probs else None
+
+
+def _et_today():
+    from zoneinfo import ZoneInfo
+    return datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+
+
+def log_refusal(uses, tool, reason, path=REFUSALS):
+    """HR-LOG: one jsonl row per hook refusal inside a head run (head_review.py grades reliability on it)."""
+    head, _ = claim_of(uses, set(HEAD_DIRS) | set(EVENT_HEADS) | {"creative-queue"})
+    if not head:
+        return False
+    head = EVENT_HEADS.get(head, head)
+    head = "creative" if head == "creative-queue" else head
+    rule = (re.match(r"^\s*([A-Z][A-Z0-9a-z-]{0,10})", reason or "") or [None, "?"])[1]
+    try:
+        with open(path, "a") as f:
+            f.write(json.dumps({"date": _et_today(), "head": head, "rule": rule, "tool": tool}) + "\n")
+        return True
+    except OSError:
+        return False
+
+
 # H5 / H6: swarm sentinel dispatcher and head event runs (house-rules/scripts/sentinel.py SW-DISPATCH, SW-EVENTRUN)
 EXEC_HOOK = "swarm-meta-exec"
 EXEC_PAUSE = re.compile(r"action\W{1,8}pause\b")
@@ -988,7 +1049,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text)
-              or h3(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
+              or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or w1(tool, inp, uses, text)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
@@ -1090,6 +1151,10 @@ def main():
     except Exception:  # fail open on our own bugs
         return 0
     if reason:
+        try:
+            log_refusal(uses, tool, reason)
+        except Exception:
+            pass
         print(reason, file=sys.stderr)
         return 2
     return 0

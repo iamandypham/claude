@@ -2,7 +2,7 @@
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6
+from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, log_refusal
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -829,6 +829,52 @@ class H3(unittest.TestCase):
         self.assertIsNone(self.run_h3(bad, "Mood: distressed\n" + self.BODY))
         good = {"cash_roas": 3.4, "kpis_hit": 8, "kpis_total": 10}
         self.assertIsNone(self.run_h3(good, "Mood: proud\n" + self.BODY))
+
+
+
+class H7(unittest.TestCase):
+    CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "head-review", "run_key": "2026-12-16"})
+    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
+
+    def test_only_review_runs_and_resolve(self):
+        self.assertIsNone(h7(*self.RES, []))
+        self.assertIsNone(h7("mcp__hearthbot__post_message", {}, [self.CLAIM]))
+        self.assertIsNone(h7(*self.RES, [self.CLAIM], text='{"claimed": false}'))
+
+    def test_needs_scores_then_passing_card(self):
+        d = tempfile.mkdtemp()
+        self.assertIn("grade first", h7(*self.RES, [self.CLAIM], review_dir=d))
+        with open(os.path.join(d, "2026-12-16.scores.json"), "w") as f:
+            json.dump({"weakest": "data-head", "heads": {"data-head": {"score": 40}}}, f)
+        self.assertIn("scorecard", h7(*self.RES, [self.CLAIM], review_dir=d))
+        with open(os.path.join(d, "2026-12-16.md"), "w") as f:
+            f.write("## Scores\nads-head 50\n")
+        self.assertIn("isn't done", h7(*self.RES, [self.CLAIM], review_dir=d))
+        backup = os.path.join(d, "backup.md")
+        open(backup, "w").close()
+        card = ("## Scores\ndata-head 40\n## Weakest head\ndata-head\n## Change\nTarget: /x/data-head-prompt.md\n"
+                f"Change: apply\nBackup: {backup}\nRead Callix payments first.\n## Projection\nshort: health 25 -> 50 in 7 "
+                "days, long 80 in 30 days because cash conflict\n## Verified against\nverdict and tracker\n## Next review\nFri\n")
+        with open(os.path.join(d, "2026-12-16.md"), "w") as f:
+            f.write(card)
+        self.assertIsNone(h7(*self.RES, [self.CLAIM], review_dir=d))
+
+    def test_dry_run_reads_dry_dir(self):
+        root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(root, "dry"))
+        claim = ("mcp__n8n__claim_routine_run", {"routine_key": "head-review", "run_key": "2026-12-16-dry"})
+        self.assertIn(os.path.join(root, "dry", "2026-12-16.scores.json"),
+                      h7(*self.RES, [claim], review_dir=os.path.join(root, "reviews")))
+
+    def test_refusal_log_only_in_head_runs(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "r.jsonl")
+        self.assertFalse(log_refusal([], "x", "H2: no", path))
+        ev = [("mcp__n8n__claim_routine_run", {"routine_key": "show-head-event"})]
+        self.assertTrue(log_refusal(ev, "mcp__hearthbot__request_decision", "H2 (SW-RUNCARD): post it", path))
+        with open(path) as f:
+            row = json.loads(f.readline())
+        self.assertEqual((row["head"], row["rule"]), ("show-head", "H2"))
 
 
 if __name__ == "__main__":
