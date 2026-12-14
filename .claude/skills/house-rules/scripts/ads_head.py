@@ -187,8 +187,6 @@ def truth_filter(inp, rows, breaches, auto, handoff):
         if window is None:
             z = zero_booking_breach(row)
             window = z[0] if z else "14d"
-        if window == "30d" and row.get("callix_bookings_30d") is None:
-            window = "14d"
         ok, why = truth_gate.row_ok(row, window, strict=item["rule"] == "AH-R5-700")
         return None if ok else [why]
 
@@ -198,6 +196,14 @@ def truth_filter(inp, rows, breaches, auto, handoff):
             if why:
                 bucket.remove(item)
                 held.append(dict(item, held_because=why))
+    # Review 14 Dec: no other ask (AH-R10 etc.) may put a held id, or an ad of a held set, in front of Andy.
+    held_ids = {str(h["id"]) for h in held}
+    for bucket in (breaches, auto, handoff):
+        for item in list(bucket):
+            sid = str(by_id.get(str(item.get("id")), {}).get("set_id") or item.get("set_id") or "")
+            if str(item.get("id")) in held_ids or sid in held_ids:
+                bucket.remove(item)
+                held.append(dict(item, held_because=["TG-ROW: id or its set is held this run"]))
     return tg, held
 
 

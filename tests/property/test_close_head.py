@@ -7,7 +7,7 @@ import os
 import sys
 import unittest
 
-from hypothesis import given, strategies as st
+from hypothesis import given, settings, strategies as st
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
@@ -169,6 +169,23 @@ class Decide(unittest.TestCase):
         v = run([], open_decisions=[{"since": "2026-12-08", "what": "x"}])
         self.assertTrue(v["morning_asks"])
 
+
+
+class TruthHandoff(unittest.TestCase):
+    """Review 14 Dec (TG-HANDOFF): on untrusted data the Close head's hand-offs to other heads (fit, decider) are held;
+    only cards to the Data head go out. CH-PARTIAL: a closer with no coverage entry gets no coaching."""
+
+    @settings(max_examples=150)
+    @given(st.lists(call, max_size=40), st.integers(0, 69))
+    def test_blocked_only_data_cards(self, calls, health):
+        v = run(calls, health=health)
+        self.assertTrue(all(c["to"] == "data-head" for c in v["hq_cards"]), v["hq_cards"])
+
+    @settings(max_examples=150)
+    @given(st.lists(call, max_size=40))
+    def test_decider_counts_matched_calls_only(self, calls):
+        v = run([dict(c, cash=None) for c in calls])
+        self.assertFalse([c for c in v["hq_cards"] if c["key"].startswith("decider-")])
 
 if __name__ == "__main__":
     unittest.main()

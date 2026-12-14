@@ -18,7 +18,8 @@ head to judge something on these numbers. Reading, scoreboards, status lines and
                Callix has cash the tracker lacks (or an unlinked payment) = no move.
   TG-UNKNOWN   over UNKNOWN_MAX of the tracker's 7d bookings have no source = no move (they could belong to any ad).
   TG-ROW       even when the account passes, a row moves only when its tracker and Callix booking counts agree for
-               the window the rule reads: |tracker - Callix| <= max(ROW_ABS, ROW_TOL x the larger). A row with no
+               the window the rule reads: tracker == Callix exactly (review 14 Dec: any tolerance lets a 2-vs-3 row flip a
+               pause or step-down, so a disagreeing row is held, never judged on either number). A row with no
                Callix count does not move.
   TG-HANDOFF   every blocked move is listed with its reasons, and ONE [<Head>→Data] reconcile card per ISO week
                carries the gap to the Data head (it fixes or tasks the owner; DH-ROUTE). The head stays silent to Andy.
@@ -41,8 +42,6 @@ HEALTH_MIN = 70          # 100 - 2 high issues (DH-SCORE); estimate
 COVER_MIN = 0.80         # tracker must credit at least 80% of Callix's per-set bookings; estimate
 ACCOUNT_GAP = 0.10       # 7d bookings / spend tolerance between tracker and Callix (same as AH-VERIFY 10%)
 UNKNOWN_MAX = 0.20       # same as AH-VERIFY-UNKNOWN20
-ROW_TOL = 0.20
-ROW_ABS = 1
 FRESH_KEYS = ("spend", "bookings", "meta_status")
 WINDOWS = ("14d", "life", "30d", "7d")
 
@@ -92,11 +91,13 @@ def account_reasons(inp, health_min=HEALTH_MIN, checks=ALL_CHECKS):
     elif not c:
         out.append("TG-ACCOUNT: no Callix read")
     else:
-        if _gap(t.get("bookings_7d"), c.get("unique_bookers_7d")) > ACCOUNT_GAP:
+        if t.get("bookings_7d") is None or c.get("unique_bookers_7d") is None:
+            out.append("TG-ACCOUNT: 7d bookings missing from " + ("the tracker" if t.get("bookings_7d") is None else "Callix"))
+        elif _gap(t.get("bookings_7d"), c.get("unique_bookers_7d")) > ACCOUNT_GAP:
             out.append(f"TG-ACCOUNT: 7d bookings tracker {t.get('bookings_7d')} vs Callix {c.get('unique_bookers_7d')}")
         if _gap(t.get("spend_7d"), c.get("spend_7d")) > ACCOUNT_GAP:
             out.append(f"TG-ACCOUNT: 7d spend tracker ${t.get('spend_7d') or 0:,.0f} vs Callix ${c.get('spend_7d') or 0:,.0f}")
-        if (c.get("unlinked_payments") or 0) > 0 or (c.get("cash_7d") or 0) > (t.get("cash_7d") or 0) * (1 + ACCOUNT_GAP):
+        if (c.get("unlinked_payments") or 0) > 0 or (c.get("cash_7d") or 0) > (t.get("cash_7d") or 0):
             out.append(f"TG-ACCOUNT: cash tracker ${t.get('cash_7d') or 0:,.0f} vs Callix ${c.get('cash_7d') or 0:,.0f}, "
                        f"{c.get('unlinked_payments') or 0} unlinked payment(s)")
     if "unknown" in checks and t.get("bookings_7d") and (t.get("unknown_bookings_7d") or 0) / t["bookings_7d"] > UNKNOWN_MAX:
@@ -111,15 +112,15 @@ def account_reasons(inp, health_min=HEALTH_MIN, checks=ALL_CHECKS):
     return out
 
 
-def row_ok(row, window="14d", strict=False):
-    """TG-ROW: (ok, reason) for one set/ad on the window its rule reads. strict (a 0-booking kill rule): the counts
-    must be equal, since one Callix booking means the ad does book."""
+def row_ok(row, window="14d", strict=True):
+    """TG-ROW: (ok, reason) for one set/ad on the window its rule reads. The counts must be equal: a row the two
+    sources disagree on is held (strict is kept for callers; there is no tolerance mode any more)."""
     t, c = row.get("bookings_" + window), row.get("callix_bookings_" + window)
     if c is None:
         return False, f"TG-ROW: no Callix booking count ({window})"
     if t is None:
         return False, f"TG-ROW: no tracker booking count ({window})"
-    if (t != c) if strict else abs(t - c) > max(ROW_ABS, ROW_TOL * max(t, c)):
+    if t != c:
         return False, f"TG-ROW: tracker {t} vs Callix {c} bookings ({window})"
     return True, ""
 

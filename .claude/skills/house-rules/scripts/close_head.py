@@ -258,10 +258,10 @@ def decide(inp):
     held_moves = []
     for name in list(coaching):
         cov = coverage.get(name)
-        if cov is not None and cov["recorded_share"] < COVER_MIN:
-            held_moves.append({"rule": "CH-PARTIAL", "closer": name,
-                               "held_because": [f"only {cov['recorded_share']:.0%} of {cov['held']} held calls recorded "
-                                                "(14d); coaching on a partial sample"]})
+        if cov is None or cov["recorded_share"] < COVER_MIN:
+            why = (f"only {cov['recorded_share']:.0%} of {cov['held']} held calls recorded (14d); coaching on a partial "
+                   "sample") if cov else "no 14d recording coverage for this closer; coaching on an unknown sample"
+            held_moves.append({"rule": "CH-PARTIAL", "closer": name, "held_because": [why]})
             del coaching[name]
     for name, items in sorted(coaching.items()):
         held_n = len([c for c in hw if (c.get("closer") or "unknown") == name])
@@ -271,7 +271,7 @@ def decide(inp):
                       "projection": projection_coach(name, first, levers.get(name, {}).get(first) or 0.0, held_n)})
 
     # CH-DECIDER
-    lost = [c for c in hw if closable(c) and not is_paid(c) and c.get("decider_on_call") is not None]
+    lost = [c for c in hw if matched(c) and closable(c) and not is_paid(c) and c.get("decider_on_call") is not None]
     absent = [c for c in lost if not c["decider_on_call"]]
     if len(lost) >= LEVER_N and len(absent) / len(lost) >= DECIDER_MAX:
         key = f"decider-{week}"
@@ -322,6 +322,10 @@ def decide(inp):
     if allowed and hold:
         held_moves.append({"rule": "CH-ANDY", "held_because": hold})
         allowed = False
+    if hold:  # review 14 Dec: hand-offs to other heads (fit, decider) are moves too; only Data-bound cards go out
+        for card in [w for w in wanted if w.get("to") != "data-head"]:
+            wanted.remove(card)
+            held_moves.append({"rule": "CH-HANDOFF", "key": card["key"], "held_because": hold})
     if unmatched:
         flags.append(f"CH-MATCH: {len(unmatched)} held calls (30d) left out of the close rate (payment unknown)")
     wanted += truth_gate.data_card("close-head", inp["date"], hold, held_moves, [], swarm.week_key, swarm.card_name)

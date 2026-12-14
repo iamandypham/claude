@@ -159,5 +159,46 @@ class Properties(unittest.TestCase):
         self.assertEqual(v["hq_cards"], [])
 
 
+
+class ReviewFixes(unittest.TestCase):
+    """Opus review of PR 62 (14 Dec): no tolerance on a row, strict cash, missing 7d counts, held cross-head cards."""
+
+    @given(st.integers(0, 50), st.integers(0, 50))
+    def test_any_row_disagreement_holds(self, a, b):
+        self.assertEqual(tg.row_ok({"bookings_14d": a, "callix_bookings_14d": b})[0], a == b)
+
+    def test_two_vs_three_test_set_never_pauses(self):
+        """Reviewer case: test set $1,600, tracker 2 vs Callix 3 carded an AH-R7-TEST pause under the old 1-booking slack."""
+        r = {"id": "111111111111111", "role": "test", "spend_14d": 1600, "spend_life": 1600, "bookings_14d": 2,
+             "bookings_life": 2, "callix_bookings_14d": 3, "callix_bookings_life": 3}
+        v = ah.decide(world([r]))
+        self.assertFalse(v["card"] or v["breaches"] or v["auto_pause"])
+        self.assertIn(r["id"], {h["id"] for h in v["held"]})
+
+    def test_any_callix_cash_over_tracker_blocks(self):
+        inp = world([], tracker={"spend_7d": 1000, "bookings_7d": 5, "cash_7d": 1000},
+                    callix={"spend_7d": 1000, "unique_bookers_7d": 5, "cash_7d": 1050})
+        self.assertTrue(any(r.startswith("TG-ACCOUNT: cash") for r in tg.gate(inp)["reasons"]))
+
+    def test_missing_7d_bookings_blocks(self):
+        inp = world([], tracker={"spend_7d": 1000}, callix={"spend_7d": 1000})
+        self.assertTrue(any("7d bookings missing" in r for r in tg.gate(inp)["reasons"]))
+
+    def test_show_joint_card_held_on_bad_data(self):
+        inp = {"date": "2026-12-13", "health": 25, "freshness": FRESH, "_stamp": "a" * 64, "ads_cpbc_7d": 900,
+               "calls": [{"call_date": "2026-12-%02d" % (6 + i % 7), "outcome": "showed", "set": "SCALE"}
+                         for i in range(12)]}
+        v = sh.decide(inp)
+        self.assertTrue(all(c["to"] == "data-head" for c in v["hq_cards"]), v["hq_cards"])
+        self.assertIn("SW-JOINT", [h["rule"] for h in v["held"]])
+
+    def test_r10_ask_on_held_id_is_held(self):
+        """Change day: AH-R10 asks must not put a held id (CA10, US09R) in front of Andy as a pause question."""
+        inp = dec13()
+        inp["date"] = "2026-12-14"
+        v = ah.decide(inp)
+        held = {h["id"] for h in v["held"]}
+        self.assertFalse([h for h in v["handoff"] if h["id"] in held], v["handoff"])
+
 if __name__ == "__main__":
     unittest.main()

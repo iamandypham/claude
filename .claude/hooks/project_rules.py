@@ -605,10 +605,20 @@ def h1c(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
     try:
         with open(path) as f:
             verdict = json.load(f)
+        if "held" not in verdict or "truth_gate" not in verdict:
+            raise ValueError("verdict predates AH-TRUTH")
         held = {str(h.get("id")) for h in verdict.get("held") or [] if h.get("id")}
+        try:  # an ad whose ad set is held is held too (review 14 Dec)
+            with open(os.path.join(verdict_dir, today, "inputs.json")) as f:
+                held |= {str(a.get("id")) for a in json.load(f).get("ads") or [] if str(a.get("set_id")) in held}
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass
     except (OSError, ValueError, AttributeError, TypeError):
         return (f"H1c: no Ads verdict for {today} at {path}. Run data_head.py fetch ads + inputs + ads_head.py check "
                 "first; moves on ids it holds wait for the Data head.")
+    if meta and (verdict.get("truth_gate") or {}).get("blocked"):
+        return ("H1c (AH-TRUTH): today's Ads verdict has the truth gate blocked ("
+                + "; ".join((verdict["truth_gate"].get("reasons") or [])[:3]) + "). No Meta change on any id today.")
     hit = sorted(ids & held)
     if not hit:
         return None
@@ -745,6 +755,29 @@ STAMP_HEADS = {"ads-head": ("ads", "ads_head"), "show-head": ("show", "show_head
                "close-head": ("close", "close_head")}
 VOLATILE_KEYS = ("onboarding_required", "onboarding_path")
 HANDOFF = re.compile(r"\[(\w+)\u2192(\w+)\] ([^:\"\]\[]+):")  # "[Ads→Data] key: ask" in a create_tasks call
+HANDOFF_TAG = re.compile(r"\[\s*\w+\s*(?:\u2192|->)\s*\w+\s*\]")  # any "[X→Y]" / "[X->Y]", spaced or not (review 14 Dec)
+HQ_TOOLS = ("mcp__Asana__create_tasks", "mcp__Asana__update_tasks", "mcp__Asana__create_task_from_template")
+
+
+def tagged_names(inp):
+    """(names, loose): every "name" string carrying a hand-off tag, and whether a tag appears outside any name."""
+    names, loose = [], False
+
+    def walk(x, k=None):
+        nonlocal loose
+        if isinstance(x, dict):
+            for kk, vv in x.items():
+                walk(vv, kk)
+        elif isinstance(x, list):
+            for vv in x:
+                walk(vv, k)
+        elif isinstance(x, str) and HANDOFF_TAG.search(x):
+            if k == "name":
+                names.append(x.strip())
+            else:
+                loose = True
+    walk(inp)
+    return names, loose
 TRUTH_HEADS = ("ads", "show", "close")  # truth_gate.HEAD_CHECKS (Data head is the one fixing, so never blocked)  # depend on files the run writes after deciding
 
 
@@ -759,7 +792,7 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
     meta = key == "ads-head" and (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
                                   or (tool == "Bash" and "graph.facebook.com" in blob) or EXEC_HOOK in blob)
     resolve = tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True
-    hq = tool == "mcp__Asana__create_tasks" and bool(HANDOFF.findall(json.dumps(inp, ensure_ascii=False)))
+    hq = tool in HQ_TOOLS and bool(HANDOFF_TAG.search(json.dumps(inp, ensure_ascii=False)))
     if not (meta or resolve or hq or tool in CARD_TOOLS):
         return None
     if today is None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", run_key):
@@ -818,11 +851,15 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
     if tool in CARD_TOOLS and v.get("card_allowed") is False:
         return f"H4: {key}'s verdict says card_allowed false; no card this run."
     if hq:  # TG-HANDOFF: a head's [X→Y] HQ card must be one its verdict asked for (no hand-off on unverified numbers)
-        want = {str(c.get("key")) for c in v.get("hq_cards") or [] if isinstance(c, dict)}
-        extra = sorted({k.strip() for _, _, k in HANDOFF.findall(json.dumps(inp, ensure_ascii=False))} - want)
+        want = {str(c.get("name")).strip() for c in v.get("hq_cards") or [] if isinstance(c, dict)}
+        names, loose = tagged_names(inp)
+        if loose and not names:
+            return ("H4 (TG-HANDOFF): a [X→Y] hand-off tag outside a card name; post the verdict's hq_cards by their "
+                    "exact name.")
+        extra = sorted(set(names) - want)
         if extra:
-            return (f"H4 (TG-HANDOFF): HQ hand-off card(s) {extra} are not in {key}'s verdict hq_cards {sorted(want)}; "
-                    "post only the verdict's cards.")
+            return (f"H4 (TG-HANDOFF): HQ hand-off card(s) {[n[:80] for n in extra]} are not, word for word, in "
+                    f"{key}'s verdict hq_cards; post only the verdict's cards by their exact name.")
     if (meta or tool in CARD_TOOLS) and head in TRUTH_HEADS:  # AH-TRUTH, checked from inputs.json, not the verdict
         import truth_gate
         tg = truth_gate.gate(inputs, truth_gate.HEAD_CHECKS[head])

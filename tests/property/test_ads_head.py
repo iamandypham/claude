@@ -269,11 +269,15 @@ class AutoPause(unittest.TestCase):
         self.assertTrue(self.go(dt.date(2026, 12, 14), [self.row(meta_read="2026-12-14")])["auto_pause"])
 
     def test_fatigue_swap_allowed_in_r10(self):
-        ad = {"id": "6", "role": "scale", "frequency_7d": 3.4, "spend_14d": 300, "bookings_14d": 2}
+        ad = {"id": "6", "role": "scale", "frequency_7d": 3.4, "spend_14d": 300, "bookings_14d": 2, "bookings_30d": 4}
         v = run(dt.date(2026, 12, 16), ads=[ad])
         self.assertEqual([(b["rule"], b["action"]) for b in v["handoff"] if b["id"] == "6"], [("AH-FATIGUE", "fatigue_swap")])
         ad2 = {"id": "7", "role": "scale", "cpbc_7d": 450, "cpbc_30d": 250, "bookings_30d": 6}
         self.assertTrue([b for b in run(dt.date(2026, 12, 16), ads=[ad2])["handoff"] if b["rule"] == "AH-FATIGUE"])
+        # Review 14 Dec: no Callix 30d count = fatigue is judged on nothing it can check, so it is held (no 14d fallback)
+        v = run(dt.date(2026, 12, 16), ads=[{k: x for k, x in ad.items() if k != "bookings_30d"}])
+        self.assertFalse([b for b in v["handoff"] if b["id"] == "6"])
+        self.assertEqual([h["rule"] for h in v["held"] if h["id"] == "6"], ["AH-FATIGUE"])
 
 
 class MassiveActionScale(unittest.TestCase):

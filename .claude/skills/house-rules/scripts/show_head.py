@@ -99,7 +99,10 @@ def decide(inp):
 
     cpbc = inp.get("ads_cpbc_7d")
     joint = swarm.joint_card(inp["date"], cpbc, rate)
-    if joint:
+    if joint and hold:
+        # Review 14 Dec: the joint card reads tracker CPBC; on untrusted data it is held like every other move.
+        held.append({"rule": "SW-JOINT", "key": joint["key"], "held_because": hold})
+    elif joint:
         wanted.append(joint)
     n7 = len(decided(last7))
     andy = (rate is not None and rate < swarm.SHOW_GOAL and n7 >= ANDY_MIN_DECIDED

@@ -648,16 +648,23 @@ class H4Truth(unittest.TestCase):
         self.assertIsNone(self.h("mcp__Asana__create_tasks", {"tasks": [{"name": good}]}))
         bad = "[Ads→Show] pause-ca10: CA10 CPBC $1,562, judge it"
         self.assertIn("TG-HANDOFF", self.h("mcp__Asana__create_tasks", {"tasks": [{"name": bad}]}))
+        # Review 14 Dec: spacing/colon/arrow variants, other Asana tools and a changed ask are all caught
+        for name in ("[Ads→Show]pause-ca10 — judge it", "[Ads -> Show] pause-ca10 judge it", good + " and pause CA10"):
+            self.assertIn("TG-HANDOFF", self.h("mcp__Asana__create_tasks", {"tasks": [{"name": name}]}), name)
+        self.assertIn("TG-HANDOFF", self.h("mcp__Asana__update_tasks", {"tasks": [{"task": "1", "name": bad}]}))
+        self.assertIn("TG-HANDOFF", self.h("mcp__Asana__create_task_from_template", {"notes": bad}))
 
 
 class H1c(unittest.TestCase):
     """H1c: the change-day task can't move ids the Ads verdict holds (audit 14 Dec: SCALE step-down, CA10/US09R/R1)."""
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ad-change-day", "run_key": "2026-12-14"})
 
-    def dirs(self, held=("120252453499850295",)):
+    def dirs(self, held=("120252453499850295",), blocked=False, ads=()):
         d = tempfile.mkdtemp()
         os.makedirs(os.path.join(d, "2026-12-14"))
-        json.dump({"held": [{"id": i} for i in held]}, open(os.path.join(d, "2026-12-14", "verdict.json"), "w"))
+        json.dump({"held": [{"id": i} for i in held], "truth_gate": {"blocked": blocked, "reasons": ["TG-HEALTH: 25"]}},
+                  open(os.path.join(d, "2026-12-14", "verdict.json"), "w"))
+        json.dump({"ads": list(ads)}, open(os.path.join(d, "2026-12-14", "inputs.json"), "w"))
         return d
 
     def go(self, tool, inp, d):
@@ -676,6 +683,19 @@ class H1c(unittest.TestCase):
         card = "mcp__hearthbot__request_decision"
         self.assertIn("H1c", self.go(card, {"question": "Step down SCALE 120252453499850295 20%?"}, d))
         self.assertIsNone(self.go(card, {"question": "SCALE 120252453499850295: tracker 8 vs Callix 33 bookings, not judged"}, d))
+
+    def test_review_loopholes(self):
+        """Review 14 Dec: blocked gate = no Meta write on any id; an ad of a held set is held; a pre-AH-TRUTH verdict
+        (no held/truth_gate keys) counts as missing."""
+        pause = {"command": "curl -X POST https://graph.facebook.com/v21.0/120252231201140295 -d status=PAUSED"}
+        self.assertIn("truth gate blocked", self.go("Bash", pause, self.dirs(blocked=True)))
+        d = self.dirs(ads=[{"id": "120252539278640295", "set_id": "120252453499850295"}])
+        child = {"command": "curl -X POST https://graph.facebook.com/v21.0/120252539278640295 -d status=PAUSED"}
+        self.assertIn("AH-TRUTH", self.go("Bash", child, d))
+        old = tempfile.mkdtemp()
+        os.makedirs(os.path.join(old, "2026-12-14"))
+        json.dump({}, open(os.path.join(old, "2026-12-14", "verdict.json"), "w"))
+        self.assertIn("no Ads verdict", self.go("Bash", pause, old))
 
     def test_no_verdict_blocks_and_other_sessions_ignored(self):
         d = tempfile.mkdtemp()
