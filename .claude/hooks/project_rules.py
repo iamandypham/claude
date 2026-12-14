@@ -85,8 +85,8 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       "everything will be stored in Slite, so we never have to remake mistakes"). In a session that claimed
       routine_key ads-head or show-head, set_thread_resolved needs that day's verdict and: its run card
       posted to Swarm HQ (create_tasks naming verdict.run_card); a comment on every verdict.must_answer card;
-      when verdict.research_required is non-empty, a Jeremy AI message plus a transcript/research pull
-      (Hormozi, Ravi Abuvala); every verdict.memory_pages page read and a line appended to the head's own.
+      when verdict.research_required is non-empty, a Jeremy AI message plus an outside source on our business
+      type (YouTube transcripts: Hormozi, Ravi Abuvala, Jeremy Haynes, Cole Gordon, anyone on point); every verdict.memory_pages page read and a line appended to the head's own.
       A Show head card must be allowed by its verdict and carry verdict.card_question.
   R1  Meta writes go through n8n before Grokbot (dreaming 215; lesson 11 Dec, the Dmytrii swap sat
       85 min on an unanswered Grokbot job). A Grokbot operate/ask job that changes Meta ads, ad sets,
@@ -538,8 +538,8 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
 
 # H2: swarm head duties
 HEAD_DIRS = {"ads-head": VERDICT_DIR, "show-head": "/mnt/project-files/swarm/show-head/runs"}
-RESEARCH_TOOLS = re.compile(r"^mcp__(Virlo_AI__(raw_transcript|analyze_video|raw_creator_videos|find_videos)"
-                            r"|n8n__research|n8n__scout_hooks)$")
+RESEARCH_TOOLS = re.compile(r"^(WebSearch|WebFetch|mcp__(Virlo_AI__(raw_transcript|analyze_video|raw_creator_videos"
+                            r"|find_videos|raw_search)|n8n__research|n8n__scout_hooks))$")
 
 
 def head_of(uses):
@@ -588,8 +588,8 @@ def h2(tool, inp, uses, dirs=None, today=None):
     if v.get("research_required"):
         if not any(n.startswith("mcp__Jeremy_AI__send_message") for n, _ in uses) or \
                 not any(RESEARCH_TOOLS.match(n) or (n == "Bash" and "rea" in b) for n, b in blobs):
-            missing.append("research (stuck: " + "; ".join(v["research_required"]) + "): ask Jeremy AI and pull "
-                           "Hormozi / Ravi Abuvala transcripts")
+            missing.append("research (stuck: " + "; ".join(v["research_required"]) + "): ask Jeremy AI and study an outside "
+                           "source on our business type (Hormozi, Ravi Abuvala, Jeremy Haynes, Cole Gordon or similar)")
     read = {i.get("noteId") for n, i in uses if n == "mcp__Slite__get-note"}
     pages = v.get("memory_pages", [])
     if any(p not in read for p in pages):

@@ -18,7 +18,9 @@
   SW-ROAS     roas_status: behind when MTD cash ROAS is under 3.0; says how much cash 3x needs at today's spend.
   SW-STUCK    a head must research before proposing when its KPI missed target on the last 3 runs, or a change
               made 7+ days ago did not move its KPI the right way, or it has no move: identify the exact constraint,
-              then ask Jeremy AI and pull Hormozi / Ravi Abuvala transcripts, and log the sources (hook H2).
+              then ask Jeremy AI and study at least one outside source that fits our business type (DFY growth
+              agency for trading educators, high-ticket calls): YouTube transcripts from Hormozi, Ravi Abuvala,
+              Jeremy Haynes, Cole Gordon or anyone else on point (Andy 14 Dec), and log the sources (hook H2).
   SW-MEMORY   every head reads its Slite memory page and the shared tried-fixes page before deciding and appends
               one line after (MEMORY below; hook H2). A fix logged as failed is not proposed again without saying
               what is different.
