@@ -347,6 +347,16 @@ class SentinelDecide(unittest.TestCase):
         fired = [e for e in evs if e["signal"] == "leads_pace"]
         self.assertEqual(len(fired), 1 if 12 <= hour_et < 17 else 0)
 
+    def test_dispatcher_fires_only_on_real_head_events(self):  # sentinel -> dispatcher API fire (14 Dec 03:40Z)
+        def fire(items, mode="production"):
+            return n8n_node.run(n8n_node.code(SEN, "Real event?"), {"Decide": items}, now_ms=NOW_MS,
+                                execution={"id": "1", "mode": mode})
+        real = {"event_key": "kill:1:14d", "owner": "ads-head", "test": False}
+        self.assertEqual(fire([real])[0]["events"], 1)
+        self.assertEqual(fire([real], mode="manual"), [])
+        self.assertEqual(fire([{"_none": True}]), [])
+        self.assertEqual(fire([{**real, "owner": "none"}, {**real, "test": True}]), [])
+
     def test_builder_stale_wakes_data_head(self):
         """Data head ask 14 Dec: record over 2h old, or 2 misses in a row, wakes data-head once per 6h."""
         old, _ = decide(record(leads=8, age_min=150))
