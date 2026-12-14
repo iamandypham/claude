@@ -8,6 +8,8 @@ const path = require('path');
 let luxon = null;
 try { luxon = require(path.join(__dirname, 'node_modules', 'luxon')); } catch (e) { /* tests that need it skip */ }
 const RealDate = Date;
+// n8n Cloud Code nodes may require('crypto') (checked live 14 Dec 2026); nothing else is allowed here.
+const safeRequire = (m) => { if (m === 'crypto') return require('crypto'); throw new Error('require not allowed: ' + m); };
 function clock(nowMs) {
   if (nowMs == null) return RealDate;
   class FixedDate extends RealDate {
@@ -31,8 +33,8 @@ rl.on('line', (line) => {
       luxon.Settings.now = () => (req.nowMs == null ? RealDate.now() : req.nowMs);
       DateTime = luxon.DateTime;
     }
-    const fn = new Function('$', '$input', 'DateTime', '$getWorkflowStaticData', '$execution', 'Date', req.code);
-    const out = fn($, wrap(req.input || []), DateTime, () => staticData, req.execution || { id: 'test', mode: 'trigger' }, D);
+    const fn = new Function('$', '$input', 'DateTime', '$getWorkflowStaticData', '$execution', 'Date', 'require', req.code);
+    const out = fn($, wrap(req.input || []), DateTime, () => staticData, req.execution || { id: 'test', mode: 'trigger' }, D, safeRequire);
     reply = { ok: true, out: Array.isArray(out) ? out.map((i) => (i && typeof i === 'object' && 'json' in i ? i.json : i)) : out, staticData };
   } catch (e) {
     reply = { ok: false, error: String((e && e.stack) || e) };

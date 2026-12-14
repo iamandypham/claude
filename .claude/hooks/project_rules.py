@@ -95,7 +95,7 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       set_thread_resolved needs swarm/letters/<last month>.facts.json and <last month>.md passing
       swarm.py lint letter with the mood the numbers give (swarm.mood: distressed / concerned / proud).
   H4  Stamped inputs (Andy 14 Dec: "The hook blocks any verdict whose inputs don't match the builder's stamp, so the bot
-      can't change the numbers"). In a session that claimed ads-head, show-head or data-head, a card, a Meta write or
+      can't change the numbers"). In a session that claimed ads-head, show-head, data-head or close-head, a card, a Meta write or
       set_thread_resolved needs, next to that day's verdict.json: record.json (the n8n builder's record, sha256 of its
       numbers_json = its stamp), inputs.json equal to the record's numbers plus only that head's context keys
       (data_head.py check_inputs), verdict.inputs_stamp = the record's stamp, the verdict's decisions equal to the
@@ -669,7 +669,8 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
 
 
 # H4: stamped inputs (truth layer)
-STAMP_HEADS = {"ads-head": ("ads", "ads_head"), "show-head": ("show", "show_head"), "data-head": ("data", "data_head")}
+STAMP_HEADS = {"ads-head": ("ads", "ads_head"), "show-head": ("show", "show_head"), "data-head": ("data", "data_head"),
+               "close-head": ("close", "close_head")}
 VOLATILE_KEYS = ("onboarding_required", "onboarding_path")  # depend on files the run writes after deciding
 
 
