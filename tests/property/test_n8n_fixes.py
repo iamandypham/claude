@@ -225,9 +225,6 @@ class CloserReview(unittest.TestCase):
         self.assertEqual([o["occurredAt"] for o in out], sorted(o["occurredAt"] for o in out))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 # ---------- Pre-call texts v2: DND bookers (DND-BOOKER-1, Andy 14 Dec 2026 03:43Z) ----------
 PV2 = "GzG0PLDi52ILc2r1"
@@ -238,8 +235,10 @@ CHANNELS = ["SMS", "sms", "Email", "email", "Call", "call", "WhatsApp", "whatsAp
 NOON_ET = 1_797_440_400_000  # Wed 16 Dec 2026 12:00 ET
 status = st.sampled_from(["inactive", "Inactive", "INACTIVE"])
 on_status = st.sampled_from(["active", "permanent", "Active", "PERMANENT"])
-safe_tags = st.lists(st.sampled_from(["blast-suppress", "suppress-optout-dnd", "manual reactivation",
+safe_tags = st.lists(st.sampled_from(["blast-suppress", "suppress-never-engaged", "manual reactivation",
                                       "booked", "calendly-book", "no show", "lt5k"]), max_size=5)
+# review r1 #2: suppression tags that also block a DND booker (a manual DND toggle sets every channel inactive).
+DND_BLOCK_TAGS = ["reactivation-do-not-send", "suppress-optout-dnd", "dialer-off", "bf-gmail-stop", "jay-remove-from-blasts"]
 
 
 def contact(dnd, settings, tags=(), inbound=None):
@@ -334,12 +333,44 @@ class PrecallDndBookers(unittest.TestCase):
         self.assertEqual(gate(c, [page([])], other)["decision"], "SKIP")  # second conversation could hold texts
 
     def test_gate_sends_clean_dnd_booker(self):
+        """A DND booker who never replied and has no suppression tag or do-not-call note gets the texts.
+        Our own outbound texts may carry opt-out footers; they must not block."""
         c = contact(True, {"sms": {"status": "inactive"}}, ["precall-v2", "blast-suppress"])
         calls = [{"id": "v1", "lastMessageType": "TYPE_SMS"}, {"id": "v2", "lastMessageType": "TYPE_CUSTOM_CALL", "messageTypes": []}]
-        out = gate(c, [page([inbound("sounds good")])], calls)
+        ours = {"direction": "outbound", "type": 2, "messageType": "TYPE_SMS", "body": "Reply STOP to opt out. Text DNC to stop.", "dateAdded": "2025-10-01T00:00:00Z"}
+        out = gate(c, [page([ours])], calls)
         self.assertEqual(out["decision"], "SEND", out["reason"])  # switch live, plan live in this stub
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(["sounds good", "Please remove me", "Opt out", "STOPALL", "cancel", "Who is this? Stop.",
+                            "never text me again", "fuck off", "ok", "\U0001F44D"]), st.sampled_from(["TYPE_SMS", "TYPE_EMAIL", "TYPE_CALL"]))
+    def test_gate_skips_dnd_booker_with_any_reply(self, body, mtype):
+        """review r1 #1: STOP wording is too varied to tell a manual DND from an opt-out, so ANY past inbound skips."""
+        m = {"direction": "inbound", "type": 2, "messageType": mtype, "body": body, "dateAdded": "2026-01-24T20:13:33Z"}
+        out = gate(contact(True, {"sms": {"status": "inactive"}}, ["precall-v2"]), [page([m])])
+        self.assertEqual(out["decision"], "SKIP", out["reason"])
+
+    @settings(max_examples=30, deadline=None)
+    @given(st.sampled_from(["Disposition: Do Not Call", "do not contact", "DNC per lead", "Do not text"]))
+    def test_gate_skips_dnd_booker_with_dnc_note(self, body):
+        """review r1 #2: a dialer/internal 'Do Not Call' note keeps a DND booker silent."""
+        note = {"direction": "outbound", "type": 25, "messageType": "TYPE_INTERNAL_COMMENT", "body": body, "dateAdded": "2026-09-16T00:00:00Z"}
+        out = gate(contact(True, {"sms": {"status": "inactive"}}, ["precall-v2"]), [page([note])])
+        self.assertEqual(out["decision"], "SKIP", out["reason"])
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.sampled_from(DND_BLOCK_TAGS), safe_tags)
+    def test_dnd_suppression_tag_blocks(self, tag, tags):
+        """review r1 #2: a DND booker with a suppression tag is not planned (non-DND contacts unaffected)."""
+        out = plan(contact(True, {"sms": {"status": "inactive"}}, tags + [tag]))
+        self.assertEqual(out[0].get("stopWhy"), "DND booker: suppression tag", out[0])
+        self.assertNotIn("stop", plan(contact(False, {}, tags + [tag]))[0])
 
     def test_gate_non_dnd_read_failure_still_sends_logistics(self):
         """Unchanged: a non-DND booker's T1 still goes when GHL messages can't be read (review r1 #7)."""
         out = gate(contact(False, {}, ["precall-v2"]), [{"error": "x"}])
         self.assertEqual(out["decision"], "SEND", out["reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()

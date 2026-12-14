@@ -34,9 +34,11 @@ MUTATIONS = [
     (WIN, "Pick window", "|| keepDates.has(ds)", "", T + "test_n8n_fixes.BookingWindow"),
     (CIO, "Report window", "if (end.weekday === 1) start = end.minus({ days: 2 });", "", T + "test_n8n_fixes.CloserReview"),
     (CIO, "Pick held sales calls", "if (seen.has(c._id)) continue; ", "", T + "test_n8n_fixes.CloserReview"),
-    (PV2, "Plan Texts", "if (c.dnd === true) return on.length ?", "if (c.dnd === true) return true ?", T + "test_n8n_fixes.PrecallDndBookers"),
+    (PV2, "Plan Texts", "if (c.dnd === true && on.length)", "if (c.dnd === true && false)", T + "test_n8n_fixes.PrecallDndBookers"),
+    (PV2, "Plan Texts", "if (c.dnd === true && DND_BLOCK_TAGS.some(t => tg.includes(t)))", "if (false)", T + "test_n8n_fixes.PrecallDndBookers"),
+    (PV2, "Gate (cancel, moved, window, DND, replies)", "if (hist.some(m => String(m.direction).toLowerCase() === 'inbound')) return res('SKIP', 'DND booker: has replied before (DND reason unclear)');", "", T + "test_n8n_fixes.PrecallDndBookers"),
+    (PV2, "Gate (cancel, moved, window, DND, replies)", "if (hist.some(m => !ownSend(m) &&", "if (hist.some(m => false &&", T + "test_n8n_fixes.PrecallDndBookers"),
     (PV2, "Plan Texts", "if (STOP_TAGS.some(t => tg.includes(t))) return { block: 'opt-out tag', override: false };", "", T + "test_n8n_fixes.PrecallDndBookers"),
-    (PV2, "Gate (cancel, moved, window, DND, replies)", "if (hist.some(m => String(m.direction).toLowerCase() === 'inbound' && STOP_RE.test(normTxt(m.body)))) return res('SKIP', 'DND booker: opt-out reply in GHL history');", "", T + "test_n8n_fixes.PrecallDndBookers"),
     (PV2, "Gate (cancel, moved, window, DND, replies)", "pages[pages.length - 1].messages.nextPage === true", "false", T + "test_n8n_fixes.PrecallDndBookers"),
 ]
 
