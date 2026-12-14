@@ -1,5 +1,5 @@
 """Property tests for the agent swarm (house-rules/scripts/swarm.py, show_head.py; Andy 14 Dec 2026).
-Rule ids: SW-JOINT, SW-CARD, SW-KPI, SW-ROAS, SW-STUCK, SH-RATE, SH-SET, SH-UNKNOWN, SH-ANDY.
+Rule ids: SW-ACT-MIN, SW-ACT-NONE, SW-ACT-SCALE, SW-ACT-DRAFT, SW-JOINT, SW-CARD, SW-KPI, SW-ROAS, SW-STUCK, SH-RATE, SH-SET, SH-UNKNOWN, SH-ANDY.
 """
 import datetime as dt
 import os
@@ -166,7 +166,8 @@ class Projection(unittest.TestCase):
     def test_move_line(self):
         self.assertTrue(swarm.move_line_ok("projection: CPBC short 291 -> 300 long 240 by 13 Jan because new ads learn first"))
         self.assertFalse(swarm.move_line_ok("projection: CPBC 291 -> 260 by 21 Dec because the two worst sets are off"))
-        self.assertTrue(swarm.move_line_ok("2026-12-15 · Ads · no move"))
+        self.assertFalse(swarm.move_line_ok("2026-12-15 · Ads · no move"))  # SW-ACT-NONE
+        self.assertTrue(swarm.move_line_ok("2026-12-15 · Ads · data fix: link the $6K unlinked payment"))
         self.assertFalse(swarm.move_line_ok("paused 2 ads"))
         self.assertFalse(swarm.move_line_ok("projection: better soon because"))
 
@@ -186,3 +187,71 @@ class Projection(unittest.TestCase):
         ch = [{"date": "2026-12-01", "before": 291, "after": 300, "horizon_days": 21}]
         self.assertFalse(swarm.stuck("ads-head", [], ch, "2026-12-15"))
         self.assertTrue(swarm.stuck("ads-head", [], ch, "2026-12-23"))
+
+
+class MassiveAction(unittest.TestCase):
+    """SW-ACT (Andy 14 Dec 03:47Z: "massive action grant cardone hormozi style ... find what works and then double down
+    and again and again and again"; drafts to #marketing-team + Asana as a doc link)."""
+
+    @given(st.sampled_from(sorted(swarm.MIN_MOVES)), st.lists(st.text(min_size=1, max_size=30), max_size=6))
+    def test_moves_never_short(self, head, own):
+        moves = swarm.next_moves(head, {"handoff": [{"ask": o} for o in own]})
+        self.assertGreaterEqual(len(moves), min(swarm.MIN_MOVES[head], len(set(own)) + len(swarm.LEVERS[head])))
+        for o in own:
+            if o.strip():
+                self.assertIn(o, moves)  # the verdict's own moves are never dropped for levers
+
+    @given(st.lists(st.text(min_size=3, max_size=30), min_size=1, max_size=4))
+    def test_data_first_leads(self, fixes):
+        moves = swarm.next_moves("ads-head", {"data_first": {"do_now": fixes}, "handoff": [{"ask": "raise SCALE"}]})
+        self.assertEqual(moves[:len([f for f in fixes if f.strip()])], [f for f in fixes if f.strip()])
+
+    def test_run_card_moves(self):
+        ok = "CPBC $291.\nNext moves:\n1. Propose +30% on S2 for the change day\n2. Two 2 Jan concepts from TD01\n3. Swap list for the tired SCALE ads"
+        self.assertIsNone(swarm.moves_problem("ads-head", ok))
+        self.assertIn("SW-ACT-MIN", swarm.moves_problem("ads-head", "Nothing to do today."))
+        self.assertIn("SW-ACT-MIN", swarm.moves_problem("ads-head", "Next moves:\n1. Watch S2 one more day"))
+        self.assertIsNone(swarm.moves_problem("ads-head", "Next moves:\n1. Re-pull Callix spend for 13 Dec",
+                                              {"data_first": {"do_now": ["re-pull Callix spend"]}}))
+
+    @given(st.integers(5, 60), st.floats(0, 250), st.integers(1, 5), st.one_of(st.none(), st.floats(0, 2000)),
+           st.dates(min_value=dt.date(2026, 12, 1), max_value=dt.date(2027, 1, 31)))
+    def test_scale_step(self, bk, c14, shows, c3, day):
+        step = swarm.scale_step({"bookings_14d": bk, "spend_14d": c14 * bk, "five_k_shows_14d": shows, "cpbc_3d": c3},
+                                day, 1000.0)
+        holds = c3 is None or c3 <= swarm.CPBC_GOAL
+        xmas = dt.date(2026, 12, 23) <= day <= dt.date(2027, 1, 1)
+        self.assertEqual(step is not None, holds and not xmas)
+        if step:
+            self.assertEqual(step["step"], 0.30)
+            self.assertLessEqual(step["new_budget"], 1000.0 * 1.3 + 1e-6)  # never over the house cap
+
+    @given(st.integers(0, 4), st.floats(251, 3000))
+    def test_no_step_for_unproven(self, bk, c14):
+        self.assertIsNone(swarm.scale_step({"bookings_14d": bk, "spend_14d": 100.0 * bk, "five_k_shows_14d": 1}, DAY))
+        self.assertIsNone(swarm.scale_step({"bookings_14d": 9, "spend_14d": c14 * 9, "five_k_shows_14d": 1}, DAY))
+        self.assertIsNone(swarm.scale_step({"bookings_14d": 9, "spend_14d": 900.0, "five_k_shows_14d": 0}, DAY))
+
+    def test_draft_post(self):
+        good = "Drafts to approve, nothing sent: https://docs.google.com/document/d/x Card: https://app.asana.com/0/1/2"
+        self.assertTrue(swarm.draft_post_ok(good))
+        self.assertTrue(swarm.draft_post_ok(good.replace("docs.google.com/document/d/x", "claude.ai/artifact/abc")))
+        self.assertFalse(swarm.draft_post_ok("Drafts: https://app.asana.com/0/1/2"))  # no doc link
+        self.assertFalse(swarm.draft_post_ok("Drafts: https://docs.google.com/document/d/x"))  # no HQ card
+        self.assertFalse(swarm.draft_post_ok(good + " <@&123456>"))  # no pings
+        self.assertFalse(swarm.draft_post_ok(good + " lead jane@example.com"))  # no lead details
+        self.assertFalse(swarm.draft_post_ok(good + " call 704-555-0199"))
+
+    def test_letter_grades_shots_on_goal(self):
+        self.assertIn("Shots on goal", swarm.LETTER_SECTIONS)
+
+    def test_no_stacked_raises(self):
+        """Audit 14 Dec: one +30% step per 24h from the last applied raise (two hand-offs can't stack to +69%)."""
+        row = {"bookings_14d": 8, "spend_14d": 1600.0, "five_k_shows_14d": 1}
+        self.assertIsNotNone(swarm.scale_step(row, DAY))
+        self.assertIsNone(swarm.scale_step(dict(row, last_raise_date=DAY.isoformat()), DAY))
+        self.assertIsNotNone(swarm.scale_step(dict(row, last_raise_date=(DAY - dt.timedelta(days=1)).isoformat()), DAY))
+
+    def test_holds_and_data_fixes_are_moves(self):
+        self.assertTrue(swarm.move_line_ok("2026-12-15 · Ads · HOLD 120252453499850295 (truth gate)"))
+        self.assertTrue(swarm.move_line_ok("2026-12-15 · Ads · fix data: tracker vs Callix bookings 3x apart on SCALE"))

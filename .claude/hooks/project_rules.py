@@ -81,6 +81,8 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       today's ET verdict from house-rules/scripts/ads_head.py at ads/ads-head/runs/<date>/verdict.json;
       the card must be allowed (not Mon/Thu, a pause breach, none pending) and carry the verdict's
       question; a write may name only the verdict's pause targets, after the card was posted.
+  H2  (also SW-ACT, Andy 14 Dec "massive action": the run card lists MIN_MOVES "Next moves", never "nothing to do";
+      a DRAFT card needs a #marketing-team draft post linking the doc and the card)
   H2  Swarm head runs finish their duties (Andy 14 Dec: heads assign each other tasks, research when stuck,
       "everything will be stored in Slite, so we never have to remake mistakes"). In a session that claimed
       routine_key ads-head, show-head or close-head, set_thread_resolved needs that day's verdict and: its run card
@@ -627,8 +629,8 @@ SEND_TOOLS = re.compile(r"^mcp__(Project_Blue__(send_message|send_group_message|
                         r"|Gmail__(send_message|reply|forward)|Slack__slack_(send_message|schedule_message)"
                         r"|Whop__(create_message|send_notification)|Tony_Kajabi__send_dm)$")
 REA_CMD = re.compile(r"setup_rea\.sh|\brea-video\b|\bvideomd\b|\bcapsule-cinema\b|\brea-agents\b")
-MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\bno move\b",
-                       re.I | re.S)  # = swarm.MOVE_LINE
+MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\b(data fix|fix data):\s*\S.{8,}"
+                       r"|\bhold\s+\S+.{0,40}\(truth gate\)", re.I | re.S)  # = swarm.MOVE_LINE (SW-ACT-NONE: "no move" is never a result)
 NOT_CLAIMED = re.compile(r'"claimed"\s*:\s*false')
 RESEARCH_TOOLS = re.compile(r"^(WebSearch|WebFetch|mcp__(Virlo_AI__(raw_transcript|analyze_video|raw_creator_videos"
                             r"|find_videos|raw_search)|n8n__research|n8n__scout_hooks))$")
@@ -654,6 +656,12 @@ def load_verdict(head, today, dirs=None):
         return (v if isinstance(v, dict) else None), path  # a list-shaped verdict is no verdict (never fail open)
     except (OSError, ValueError):
         return None, path
+
+
+def _swarm():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
+    import swarm
+    return swarm
 
 
 def h2(tool, inp, uses, dirs=None, today=None, text=""):
@@ -682,9 +690,26 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
         return None
     blobs = [(n, json.dumps(i)) for n, i in uses]
     missing = []
-    if not any(n in ("mcp__Asana__create_tasks", "mcp__Asana__create_project") and v.get("run_card", "\0") in b
-               for n, b in blobs):
+    run_cards = [i for n, i in uses if n in ("mcp__Asana__create_tasks", "mcp__Asana__create_project")
+                 and v.get("run_card", "\0") in json.dumps(i)]
+    if not run_cards:
         missing.append(f"post the run card {v.get('run_card')!r} in Swarm HQ")
+    else:  # SW-ACT-MIN / SW-ACT-NONE (massive action, Andy 14 Dec)
+        body = "\n".join(re.sub(r"<[^>]+>", "\n", re.sub(r"<li>", "\n- ", str(t.get("notes", "")) + "\n"
+                                                         + str(t.get("html_notes", ""))))
+                          for i in run_cards for t in (i.get("tasks") or [i]) if isinstance(t, dict)
+                          and v.get("run_card", "\0") in json.dumps(t))
+        problem = _swarm().moves_problem(head, body, v)
+        if problem:
+            missing.append("on the run card, " + problem)
+    drafts = [i for n, i in uses if n == "mcp__Asana__create_tasks" and "DRAFT" in json.dumps(i)]
+    if drafts and not any(n.endswith("__execute_workflow") and i.get("workflowId") == STATUS_WF
+                          and ((i.get("inputs") or {}).get("webhookData") or {}).get("body", {}).get("kind") == "draft"
+                          and _swarm().draft_post_ok(((i.get("inputs") or {}).get("webhookData") or {})
+                                                     .get("body", {}).get("text", ""))
+                          for n, i in uses):
+        missing.append("post each DRAFT card to #marketing-team: status route kind 'draft' with the doc link (Google Doc or "
+                       "Claude artifact) and the HQ card link, no pings or lead details (SW-ACT-DRAFT)")
     commented = {i.get("task_id") for n, i in uses if n == "mcp__Asana__add_comment"}
     unanswered = [g for g in v.get("must_answer", []) if g not in commented]
     if unanswered:
@@ -704,7 +729,7 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
         missing.append(f"append this run's line to Slite {pages[0]}")
     elif pages and not any(MOVE_LINE.search(t) for t in lines):
         missing.append("give every move a projection with reasoning in the Slite line (SW-PROJECT: 'projection: <metric> short "
-                       "<7-day number> long <30-day number> because <why>', or 'no move')")
+                       "<7-day number> long <30-day number> because <why>', or 'data fix: <what>'; never 'no move')")
     if v.get("onboarding_required"):
         problem = doc_problems("onboarding", v.get("onboarding_path", ""))
         if problem:
@@ -917,7 +942,7 @@ def h6(tool, inp, uses, text=""):
     lines = [i.get("sliteml") or "" for n, i in uses if n == "mcp__Slite__append-blocks" and i.get("noteId") == own]
     if not any(MOVE_LINE.search(t) for t in lines):
         return (f"H6: append this event run's line to Slite {own} with 'projection: <metric> short <7-day number> long "
-                "<30-day number> because <why>' or 'no move because <why>' (SW-PROJECT).")
+                "<30-day number> because <why>' or 'data fix: <what>' (SW-PROJECT; never 'no move', SW-ACT-NONE).")
     return None
 
 
