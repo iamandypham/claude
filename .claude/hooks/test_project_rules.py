@@ -923,6 +923,23 @@ class Dreaming226to231(unittest.TestCase):
         self.assertIsNone(self.go(t, {"action": "pause", "adset": "SCALE"}))
 
 
+class DC1(unittest.TestCase):
+    """DC1 (dreaming 229): one Discord message per post."""
+    def go(self, tool, inp):
+        return check(tool, inp, [("mcp__Callix__get_tracking_setup", {})], "")
+
+    def test_chunked_post_blocked(self):
+        t = "mcp__n8n-aed53206__create_workflow_from_code"
+        url = "https://discord.com/api/v10/channels/123/messages"
+        code = "const chunks = text.match(/[\\s\\S]{1,1900}/g); return chunks.map(c => ({json:{content:c}})); // " + url
+        self.assertIn("DC1", self.go(t, {"code": code}))
+        self.assertIn("DC1", self.go(t, {"code": url + " ... " + url}))
+        self.assertIn("DC1", self.go(t, {"code": url, "body": {"content": "x" * 2100}}))
+        self.assertIsNone(self.go(t, {"code": url + ' jsonBody: {"content": "Near-miss list: https://docs.google.com/d/x"}'}))
+        self.assertIn("DC1", self.go("Bash", {"command": "for c in a b; do curl -X POST " + url + "; done; curl " + url}))
+        self.assertIsNone(self.go(t, {"code": "no discord here, chunks fine"}))
+
+
 class PrincipalInfo(unittest.TestCase):
     def test_reads_wakes_only(self):
         from project_rules import principal_info

@@ -140,6 +140,10 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
   SC1 SCALE takes proven ads only (dreaming 228; lesson 13 Dec 10:42 PM: 4 untested statics launched into SCALE).
       An ad create/load/swap that names a SCALE set must carry "test pass: <ad id>" (the passing test record of
       that creative); new creative goes to a TEST set.
+  DC1 One Discord message per post (dreaming 229; Andy 13 Dec 11:11 PM ET deleted a 6-message list: "Please send it
+      as one message with a Google Doc link."). An n8n workflow build/update or a Bash call that posts to Discord
+      (/channels/<id>/messages) can't chunk text into several messages (chunk/slice/splitInBatches, more than one
+      /messages call) or carry a content string over 1,900 chars. Long posts = one short note + a Google Doc link.
   R1  Meta writes go through n8n before Grokbot (dreaming 215; lesson 11 Dec, the Dmytrii swap sat
       85 min on an unanswered Grokbot job). A Grokbot operate/ask job that changes Meta ads, ad sets,
       creatives or budgets is blocked until this session tried the n8n route (a temp workflow with the
@@ -600,6 +604,27 @@ def sc1(tool, inp, uses):
         return None
     return ("SC1: SCALE takes only ads that passed a test. Put new creative in a TEST set, or name the passing "
             "test record in this call as \"test pass: <ad id>\".")
+
+
+DISCORD_POST = re.compile(r"discord(?:app)?\.com/api(?:/v\d+)?/channels/[^\s\"']*/messages", re.I)
+CHUNKING = re.compile(r"\bchunks?\b|\bsplitInBatches\b|\bsplitOut\b|\.match\(\s*/[^/]{0,12}\{1,\s*\d{3,4}\}"
+                      r"|\.slice\(\s*\w+\s*,\s*\w+\s*\+\s*(1[5-9]\d\d|2000|\w+)\s*\)|\bfor\s*\(.{0,60}(1900|2000)\b", re.I)
+LONG_CONTENT = re.compile(r'"content"\s*:\s*"((?:[^"\\]|\\.){1900,})"')
+DC1_TOOLS = re.compile(r"^mcp__n8n-[0-9a-f]+__(create_workflow_from_code|update_workflow)$")
+
+
+def dc1(tool, inp):
+    if not (DC1_TOOLS.match(tool) or tool == "Bash"):
+        return None
+    blob = (inp.get("command") or "") if tool == "Bash" else json.dumps(inp)
+    raw = blob if tool == "Bash" else blob.replace('\\"', '"').replace("\\n", "\n")
+    if not DISCORD_POST.search(raw):
+        return None
+    many = len(DISCORD_POST.findall(raw)) > 1 or CHUNKING.search(raw)
+    if many or LONG_CONTENT.search(blob):
+        return ("DC1: one Discord message per post (Andy 13 Dec: \"Please send it as one message with a Google Doc "
+                "link.\"). Put the long text in a Google Doc and post ONE short note with the link; no chunking.")
+    return None
 
 
 def w2(tool, inp, prior, turn):
@@ -1160,7 +1185,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text)
               or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
-              or ak1(tool, inp, said) or sc1(tool, inp, uses)
+              or ak1(tool, inp, said) or sc1(tool, inp, uses) or dc1(tool, inp)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason
