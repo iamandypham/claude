@@ -102,6 +102,13 @@ class Dispatch(unittest.TestCase):
         real = [{"event_key": "kill:1", "signal": "kill_line", "owner": "show-head", "created_at": NOW.isoformat()}]
         self.assertEqual(len(sentinel.dispatch(real, rows, ctl, NOW)["wakes"]), 1)  # cap 1 still free
 
+    def test_yesterdays_dispatch_rows_still_dedupe(self):  # review F2: the task passes 48h of rows
+        ev = {"event_key": "kill:1:14d", "signal": "kill_line", "owner": "ads-head", "test": False,
+              "created_at": (NOW - dt.timedelta(hours=20)).isoformat()}
+        row = {"event_key": "kill:1:14d", "owner": "ads-head", "outcome": "woke", "run_ref": "ads-head:x",
+               "at": (NOW - dt.timedelta(hours=19)).isoformat()}  # dispatched yesterday ET
+        self.assertEqual(sentinel.dispatch([ev], [row], CTL_ON, NOW)["wakes"], [])
+
     def test_missing_control_is_off(self):
         evs = [{"event_key": "k", "signal": "kill_line", "owner": "ads-head", "created_at": NOW.isoformat()}]
         self.assertEqual(sentinel.dispatch(evs, [], [], NOW)["wakes"], [])
