@@ -31,17 +31,12 @@ cap_y=cfg.get("cap_margin_v",540); hook=cfg["hook"]
 # V1 native white box, V2 plain bold white, V3 outline listicle, V4 condensed caps (*word* = yellow).
 # "legacy" = the old yellow box, kept only to re-render old drafts.
 look=cfg.get("hook_look","V1"); hm=cfg.get("hook_margin_v",310)
-HS={
- "V1":("Montserrat ExtraBold",58,"&H00000000","&H00FFFFFF","&H00FFFFFF",100,100,0,3,14,0),
- "V2":("Montserrat ExtraBold",66,"&H00FFFFFF","&H00000000","&H80000000",100,100,0,1,0,4),
- "V3":("Montserrat ExtraBold",72,"&H00FFFFFF","&H00000000","&H00000000",100,100,0,1,7,0),
- "V4":("Montserrat Black",104,"&H00FFFFFF","&H00000000","&H80000000",100,125,-2,1,0,3),
- "legacy":("Montserrat ExtraBold",64,"&H00000000","&H0000D7FF","&H0000D7FF",100,100,1,3,18,0),
-}
+from design_rules import HOOK_LOOKS as HS, CAP, ACCENT  # one copy of the looks; validate() checks fonts/contrast
 fn,fs,pc,oc,bc,sx,sy,sp,bs,ol,sh=HS[look]
+fn=cfg.get('font_hook',fn); acc=cfg.get('accent',ACCENT)
 HOOK_STYLE=f"Style: Hook,{fn},{cfg.get('hook_size',fs)},{pc},{pc},{oc},{bc},-1,0,0,0,{sx},{sy},{sp},0,{bs},{ol},{sh},8,70,70,{hm},1"
 import re as _re
-hook=_re.sub(r"\*([^*]+)\*",r"{\\c&H0000D4FF&}\1{\\c}",hook)
+hook=_re.sub(r"\*([^*]+)\*",lambda m:"{\\c"+acc.rstrip("&")+"&}"+m.group(1)+"{\\c}",hook)
 if cfg.get("hook_sub"): hook+="\\N{\\fs"+str(int(fs*0.62))+"}"+cfg["hook_sub"]
 ass=f"""[Script Info]
 ScriptType: v4.00+
@@ -51,7 +46,7 @@ WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,Montserrat ExtraBold,{cfg.get('cap_size',78)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,1,0,1,6,3,8,60,60,{cap_y},1
+Style: Cap,{cfg.get('font_caps',CAP[0])},{cfg.get('cap_size',78)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,1,0,1,6,3,8,60,60,{cap_y},1
 {HOOK_STYLE}
 
 [Events]
@@ -72,6 +67,9 @@ for i,g in enumerate(groups):
     txt=" ".join(x["w"] for x in g).upper()
     ass+=f"Dialogue: 0,{ts(st)},{ts(en)},Cap,,0,0,0,,{txt}\n"
 open(f"{W}/caps.ass","w").write(ass)
+from design_rules import fallbacks
+_fb=fallbacks(f"{W}/caps.ass",FONTS)
+if _fb: sys.exit("ERROR "+"; ".join(_fb))
 json.dump(out,open(f"{W}/cut_words.json","w"),indent=0)
 fd=0.03
 fc=[]

@@ -132,6 +132,38 @@ class Brief(unittest.TestCase):
     def test_template_error_lists_templates(self):
         self.assertTrue(any("T5 How to build" in e for e in errs(cfg(template="T11"))))
 
+    def test_fonts_licensed_only_d_f1(self):
+        # Andy 14 Dec 2026 asked for Apple SF fonts + Helvetica Neue LT Std 75 Bold; neither licence covers ads.
+        for face in ("SF Pro Display Bold", "Helvetica Neue LT Std 75 Bold", "New York Large Bold", "Comic Sans MS"):
+            self.assertTrue(any("D-F1" in e for e in errs(cfg(font_hook=face))), face)
+            self.assertTrue(any("D-F1" in e for e in errs(cfg(font_caps=face))), face)
+        for face in ("Inter ExtraBold", "Inter Display Black", "TeXGyreHeros", "Montserrat Black"):
+            self.assertEqual(errs(cfg(font_hook=face, font_caps=face)), [], face)
+        # libass only knows the Windows name; the display name silently fell back to Inter (14 Dec 2026)
+        self.assertTrue(any("D-F2" in e for e in errs(cfg(font_hook="TeX Gyre Heros Bold"))))
+
+    def test_text_contrast_d_c1(self):
+        from design_rules import contrast
+        self.assertGreater(contrast("#FFFFFF", "#000000"), 20)
+        self.assertAlmostEqual(contrast("&H0000D4FF", "#FFD400"), 1.0)
+        # yellow *keyword* on the V1 white box is unreadable; on V4 (dark outline) it is fine
+        v1 = cfg(hook_look="V1", hook="For $10K+ Trading Discord Owners\\NThe WORST way to grow *Discord* ❌")
+        self.assertTrue(any("D-C1" in e for e in errs(v1)))
+        self.assertFalse(any("D-C1" in e for e in errs(dict(v1, hook_look="V2"))))
+        self.assertTrue(any("D-C1" in e for e in errs(dict(v1, hook_look="V2", accent="&H00303030"))))
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
+class FontFallback(unittest.TestCase):
+    def test_missing_font_is_reported_d_f2(self):
+        from design_rules import fallbacks
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "t.ass")
+        open(p, "w").write("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\n"
+                           "Format: Name, Fontname, Fontsize, Bold\nStyle: A,No Such Font Zz,80,-1\n\n[Events]\n"
+                           "Format: Layer, Start, End, Style, Text\nDialogue: 0,0:00:00.00,0:00:01.00,A,Hello\n")
+        self.assertTrue(any("No Such Font Zz" in x for x in fallbacks(p, d)))
+
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
 class Render(unittest.TestCase):
