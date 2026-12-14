@@ -331,7 +331,43 @@ class MoreRules(unittest.TestCase):
     @given(filler, filler, case)
     def test_email_discord_lowercase(self, pre, post, c):
         t = " ".join(x for x in (pre, c("discord"), post) if x)
-        self.assertEqual(bool(copy_rules.email_problems(t)), c("discord") != "discord")
+        disc = [p for p in copy_rules.email_problems(t) if p.startswith("EMAIL-DISCORD")]
+        self.assertEqual(bool(disc), c("discord") != "discord")
+
+    @settings(max_examples=200)
+    @given(filler, filler)
+    def test_email_needs_sources_line(self, pre, post):
+        """COPY-SOURCE (dreaming 227): an email draft without a Sources: line is flagged; with one it isn't."""
+        t = " ".join(x for x in (pre, post) if x)
+        assume(not copy_rules.SOURCES_LINE.search(t))
+        self.assertTrue(any(p.startswith("COPY-SOURCE") for p in copy_rules.email_problems(t)))
+        self.assertFalse(any(p.startswith("COPY-SOURCE")
+                             for p in copy_rules.email_problems(t + "\nSources: What we teach, Reach")))
+
+    @settings(max_examples=200)
+    @given(st.sampled_from(["stop loss", "drawdown", "take profit", "margin call", "position sizing"]), filler)
+    def test_trading_analogy_needs_check(self, term, pre):
+        """ANALOGY (dreaming 227; Andy 14 Dec "stop loss is nothing like the example")."""
+        t = pre + " your funnel has no " + term + "\nSources: x"
+        self.assertTrue(any(p.startswith("ANALOGY") for p in copy_rules.email_problems(t)))
+        self.assertFalse(any(p.startswith("ANALOGY")
+                             for p in copy_rules.email_problems(t + "\nAnalogy check: same mechanism")))
+
+    @settings(max_examples=100)
+    @given(st.lists(st.sampled_from(list(copy_rules.SECTIONS)), min_size=2, max_size=6))
+    def test_sequence_one_section_per_email(self, secs):
+        """SEQ-REPEAT (dreaming 227; Andy 14 Dec "They shouldn't all have the same advice")."""
+        t = "".join(f"## E{i + 1}\nTeaches: {s}\nSources: x\nbody\n" for i, s in enumerate(secs))
+        rep = [p for p in copy_rules.sequence_problems(t) if "SEQ-REPEAT" in p]
+        self.assertEqual(len(rep), len(secs) - len(set(secs)))
+
+    @settings(max_examples=100)
+    @given(st.sampled_from(["pro-rated refund", "refund", "a credit", "payout", "discount", "money back"]), filler)
+    def test_contract_money_term_needs_source(self, term, pre):
+        """CONTRACT-TERM (dreaming 230; Andy 13 Dec "No pro rated refund if we don't deliver wtf")."""
+        t = pre + " 8.1 client gets " + term + " if we miss delivery."
+        self.assertTrue(copy_rules.contract_problems(t))
+        self.assertEqual(copy_rules.contract_problems(t + "\nTerm source: call 12 Dec 14:02, Louis"), [])
 
     @settings(max_examples=200)
     @given(filler, st.sampled_from(["VSO", "BSL", "HVPO", "HPCO", "HBCO"]), filler)

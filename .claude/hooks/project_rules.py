@@ -68,6 +68,13 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       read (adspixels, test events, events received). Pausing ads or budget-only edits pass.
   W1  Wrap-up line (project rule 4, Andy: "Is this good to resolve?"; dreaming 212). A thread can't
       resolve itself while its last post to Andy neither says "resolving" nor names the open item.
+  W1b Wrap-up after a go (dreaming 226, Andy 14 Dec "Apply it all"; lessons 13 Dec 10:31 PM + 11:28 PM, eval F-061:
+      "Why is this not resolved?" / "Good to resolve?"). When the latest message from Andy or Louis is a go
+      ("yes", "apply", "approved", "send it" ...), a post that ends the turn (post_message last_message) must say
+      "resolving" or name the one open item.
+  W1c No staying open to watch (dreaming 226). A post that ends the turn and promises a later read ("after the
+      first run", "once it runs", "I'll report tomorrow") needs the same turn to hand it over: message_coordinator,
+      or a person-asked send_later / fresh create_trigger.
   W2  A named check time always posts its result (dreaming 213; lesson 11 Dec, Andy "You forgot to
       check"). When this session's last post promised a check at a time ("I check again at 6:05 PM
       ET"), a later turn can't end with no_reply_needed without posting the result, even "no change".
@@ -125,6 +132,14 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       and a scorecard <date>.md that passes head_review.lint (code's weakest head, change class, backup, projection).
       HR-LOG: every refusal in a head run (any key in HEAD_DIRS, event runs, creative-queue) appends a row to
       swarm/hook-refusals.jsonl so the review can grade reliability.
+  AK1 Confirm before acting on a statement (dreaming 231; lesson 13 Dec booking window: Andy described how the
+      window already works and a thread published a 24/48h cap). An n8n workflow update/publish/restore or a GHL
+      workflow write is blocked while the latest message from Andy or Louis has no ask in it (no question mark, no
+      ask verb like "can you", "make", "fix", "change", "yes", "go"). Confirm the ask in one line first; his reply
+      unblocks it. Sessions with no message from Andy or Louis (routines, briefs) are not affected.
+  SC1 SCALE takes proven ads only (dreaming 228; lesson 13 Dec 10:42 PM: 4 untested statics launched into SCALE).
+      An ad create/load/swap that names a SCALE set must carry "test pass: <ad id>" (the passing test record of
+      that creative); new creative goes to a TEST set.
   R1  Meta writes go through n8n before Grokbot (dreaming 215; lesson 11 Dec, the Dmytrii swap sat
       85 min on an unanswered Grokbot job). A Grokbot operate/ask job that changes Meta ads, ad sets,
       creatives or budgets is blocked until this session tried the n8n route (a temp workflow with the
@@ -491,6 +506,100 @@ def w1(tool, inp, uses, text):
         return ("W1: Andy shouldn't have to ask \"good to resolve?\" (project rule 4). Post a wrap-up that ends "
                 "with \"Nothing needed, resolving.\" or names the one open item, then resolve.")
     return None
+
+
+GO_WORD = re.compile(r"^\W*(yes|yep|yeah|go|go ahead|approved?|apply( it| them)?( all)?|do it|do all|send( it| all)?|ship it"
+                     r"|looks good|lgtm|perfect|good|great|ok(ay)?|confirmed?|all good|both|build it)\b", re.I)
+LATER_READ = re.compile(
+    r"\b(after|once|when)\s+(the\s+|its\s+|tomorrow'?s\s+)?(first\s+)?(live\s+)?(run|it runs|it fires|it sends|it lands)\b"
+    r"|\bi'?ll\s+(read|check|report|post|look)\b[^.\n]{0,60}\b(tomorrow|later|tonight|after|once|when)\b"
+    r"|\b(read|check|watch)\s+(the\s+)?first\s+(live\s+)?run\b", re.I)
+W1C_HANDOFF = {"mcp__hearthbot__message_coordinator", "mcp__claude-code-remote__create_trigger",
+           "mcp__claude-code-remote__send_later"}
+
+
+THREAD_PROMPT = "working in a thread of a project"
+
+
+def principal_info(path):
+    """(latest message from Andy/Louis or None, is_thread) read only from wakes (user turns that are not tool
+    results). The system prompt snapshot and tool output never count: both quote example or source text."""
+    said, thread = None, False
+    if not path or not os.path.exists(path):
+        return said, thread
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            att = obj.get("attachment")
+            if isinstance(att, dict) and att.get("type") == "prompt_snapshot":
+                thread = thread or THREAD_PROMPT in json.dumps(att.get("systemPrompt"))
+                continue
+            msg = obj.get("message")
+            if obj.get("type") != "user" or not isinstance(msg, dict):
+                continue
+            c = msg.get("content")
+            blocks = c if isinstance(c, list) else [{"type": "text", "text": c}]
+            for b in blocks:
+                if isinstance(b, dict) and b.get("type") == "text" and "<wake " in (b.get("text") or ""):
+                    for a, bb in PRINCIPAL_MSG.findall(b["text"]):
+                        said = (a or bb or "").strip()
+    return said, thread
+
+
+def w1b(tool, inp, turn, said, thread):
+    if tool != "mcp__hearthbot__post_message" or not inp.get("last_message") or not thread:
+        return None
+    msg = inp.get("text") or ""
+    if said is not None and GO_WORD.match(said) and len(said) < 200 and not WRAP.search(msg):
+        return ("W1b: Andy's last message was a go (\"" + said[:60] + "\"). End this reply with the wrap-up: "
+                "\"Nothing needed, resolving.\" (then resolve) or name the one open item. Don't make him ask "
+                "\"good to resolve?\".")
+    m = LATER_READ.search(msg)
+    if m and not any(n in W1C_HANDOFF for n, _ in (turn or [])):
+        return ("W1c: \"" + m.group(0) + "\" keeps this thread open to watch. Hand the later read to the coordinator "
+                "(message_coordinator: what, when, which files) in this turn, say so, and resolve.")
+    return None
+
+
+ASK = re.compile(r"\?|\b(please|pls|can (you|we|u)|could (you|we)|would you|let'?s|go|yes|yep|yeah|ok(ay)?|do( it)?|apply"
+                 r"|make|build|fix|change|set|add|remove|delete|publish|update|turn|switch|move|send|launch|pause|raise"
+                 r"|cut|create|put|use|try|run|start|stop|ship|approved?|revert|roll ?back|undo|restore|enable|disable"
+                 r"|need (you|it|this|that) to|want (you|it) to|go ahead|proceed|confirm(ed)?|lower|increase|decrease|edit)\b",
+                 re.I)
+LIVE_WRITE = re.compile(r"^mcp__n8n-[0-9a-f]+__(update_workflow|publish_workflow|restore_workflow_version)$")
+
+
+def ak1(tool, inp, said):
+    live = LIVE_WRITE.match(tool) or (tool == "mcp__GoHighLevel__execute_operation"
+                                      and re.search(r"workflow", json.dumps(inp), re.I)
+                                      and re.search(r"create|update|publish|put|post|patch", json.dumps(inp), re.I))
+    if not live:
+        return None
+    if said is None or ASK.search(said):
+        return None
+    return ("AK1: Andy's last message (\"" + said[:80] + "\") reads as a statement, not an ask. Confirm in one line "
+            "what you'd change and wait for his yes before changing a live system (read-ask-literally).")
+
+
+SCALE_SET = re.compile(r"\bSCALE\b")
+TEST_PASS = re.compile(r"test[- ]pass(ed)?\s*:?\s*\d{15,}", re.I)
+
+
+def sc1(tool, inp, uses):
+    blob = json.dumps(inp)
+    if not SCALE_SET.search(blob) or not ad_write(tool, inp, uses):
+        return None
+    if not re.search(r"\b(create|creat\w+|load|launch|duplicate|swap|copy|add|/ads\b|adcreatives)", blob, re.I):
+        return None
+    if TEST_PASS.search(blob):
+        return None
+    return ("SC1: SCALE takes only ads that passed a test. Put new creative in a TEST set, or name the passing "
+            "test record in this call as \"test pass: <ad id>\".")
 
 
 def w2(tool, inp, prior, turn):
@@ -1044,13 +1153,14 @@ def h6(tool, inp, uses, text=""):
     return None
 
 
-def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None):
+def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False):
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text)
               or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
-              or h6(tool, inp, uses, text=text) or w1(tool, inp, uses, text)
+              or h6(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
+              or ak1(tool, inp, said) or sc1(tool, inp, uses)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason
@@ -1144,10 +1254,12 @@ def main():
         uses, text = transcript(data.get("transcript_path"))
         tool = data.get("tool_name", "")
         cards = card_ids(data.get("transcript_path")) if tool == "mcp__hearthbot__set_thread_resolved" else ()
-        turn = turn_uses(data.get("transcript_path")) if tool in TURN_END else None
+        turn = turn_uses(data.get("transcript_path")) if tool in TURN_END or (
+            tool == "mcp__hearthbot__post_message" and (data.get("tool_input") or {}).get("last_message")) else None
         usage = own_usage(data.get("transcript_path")) if tool == "mcp__claude-code-remote__send_later" else None
+        said, thread = principal_info(data.get("transcript_path"))
         reason = check(tool, data.get("tool_input") or {}, uses, text,
-                       cwd=data.get("cwd") or ".", cards=cards, turn=turn, usage=usage)
+                       cwd=data.get("cwd") or ".", cards=cards, turn=turn, usage=usage, said=said, thread=thread)
     except Exception:  # fail open on our own bugs
         return 0
     if reason:
