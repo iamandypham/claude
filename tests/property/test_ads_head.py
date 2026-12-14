@@ -1,0 +1,134 @@
+"""Property tests for the Ads head rule engine (house-rules/scripts/ads_head.py; Andy 14 Dec "write all of it into
+code"). Rule ids: AH-R5-700, AH-R5-QUALITY, AH-R7-TEST, AH-R5-SCALE, AH-R10, AH-APPROACH, AH-ACCOUNT, AH-VERIFY-*,
+AH-ALARM-LEADS, AH-MONTHU, AH-ONECARD.
+"""
+import datetime as dt
+import os
+import sys
+import unittest
+
+from hypothesis import given, settings, strategies as st
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
+import ads_head as ah  # noqa: E402
+
+money = st.floats(min_value=0, max_value=20000, allow_nan=False)
+count = st.integers(min_value=0, max_value=40)
+days = st.dates(min_value=dt.date(2026, 11, 1), max_value=dt.date(2027, 2, 28))
+role = st.sampled_from(["scale", "test", None])
+row = st.fixed_dictionaries({"id": st.integers(10**14, 10**18).map(str), "spend_14d": money, "bookings_14d": count,
+                             "spend_life": money, "bookings_life": count, "held_calls": count, "qualified": count,
+                             "five_k_shows": count, "reads_over": st.integers(0, 4), "role": role})
+
+
+def run(date, sets=(), ads=(), pending=False, **kw):
+    return ah.decide(dict({"date": date.isoformat(), "sets": list(sets), "ads": list(ads), "pending_card": pending,
+                           "tracker": {"spend_7d": 1000, "bookings_7d": 4}, "callix": {"spend_7d": 1000,
+                           "unique_bookers_7d": 4}}, **kw))
+
+
+class Kills(unittest.TestCase):
+    @given(days, money, st.sampled_from(["14d", "life"]))
+    def test_700_zero_always_pauses(self, d, spend, window):
+        r = {"id": "1", "spend_" + window: 700 + spend, "bookings_" + window: 0}
+        v = run(d, ads=[r])
+        self.assertEqual([(b["rule"], b["action"]) for b in v["breaches"] + v["handoff"]
+                          if b["id"] == "1" and b["rule"] == "AH-R5-700"][0][1].split()[0], "pause")
+
+    @given(days, st.floats(min_value=0, max_value=699.99), count)
+    def test_under_700_no_zero_kill(self, d, spend, bk):
+        v = run(d, ads=[{"id": "1", "spend_14d": spend, "bookings_14d": bk}])
+        self.assertFalse([b for b in v["breaches"] if b["rule"] == "AH-R5-700"])
+
+    @given(days, st.integers(4, 40))
+    def test_quality_kill(self, d, held):
+        v = run(d, ads=[{"id": "1", "spend_14d": 100, "bookings_14d": 5, "held_calls": held, "qualified": 0}])
+        self.assertIn("AH-R5-QUALITY", [b["rule"] for b in v["breaches"] + v["handoff"]])
+
+    @given(st.floats(min_value=1500, max_value=20000), st.integers(1, 40))
+    def test_test_over_cap_pauses_unless_extension(self, spend, bk):
+        res = ah.judge_test({"spend_life": spend, "bookings_life": bk, "five_k_shows": 0})
+        if 3 <= bk <= 4 and spend <= ah.TEST_EXTENSION:
+            self.assertEqual(res[1], "extend")
+        elif spend / bk > ah.CAP:
+            self.assertEqual(res[1], "pause")
+        else:
+            self.assertTrue(res is None or res[1] != "pause")
+
+    @given(st.floats(min_value=0, max_value=1499.99), st.integers(0, 4))
+    def test_test_not_judged_early(self, spend, bk):
+        self.assertIsNone(ah.judge_test({"spend_life": spend, "bookings_life": bk}))
+
+    @given(st.integers(0, 4), st.floats(min_value=577, max_value=3000))
+    def test_scale_step_down_then_off(self, reads, c):
+        s = {"id": "9", "role": "scale", "spend_14d": c * 10, "bookings_14d": 10, "reads_over": reads}
+        v = run(dt.date(2026, 12, 15), sets=[s])
+        acts = [b["action"] for b in v["breaches"] + v["handoff"] if b["rule"] == "AH-R5-SCALE"]
+        self.assertEqual(acts, ["pause"] if reads + 1 >= 3 else ["step_down_20"])
+
+
+class Gates(unittest.TestCase):
+    @settings(max_examples=200)
+    @given(days, st.lists(row, max_size=6), st.lists(row, max_size=6), st.booleans())
+    def test_card_only_off_change_day_with_breach(self, d, sets, ads, pending):
+        v = run(d, sets, ads, pending)
+        self.assertEqual(v["card_allowed"], bool(v["breaches"]) and d.weekday() not in (0, 3) and not pending)
+        if v["card_allowed"]:
+            self.assertEqual(set(v["card"]["targets"]), {b["id"] for b in v["breaches"]})
+            self.assertIsNone(ah.gate(v, "card", []))
+            self.assertIsNone(ah.gate(v, "pause", v["card"]["targets"][:1]))
+        else:
+            self.assertIsNone(v["card"])
+            self.assertIsNotNone(ah.gate(v, "pause", ["1"]))
+        self.assertIsNotNone(ah.gate(v, "budget", []))
+        self.assertTrue(all(b["action"] == "pause" for b in v["breaches"]))
+        self.assertEqual(v["account"]["headline_source"], "tracker")
+
+    @given(days, st.lists(row, min_size=1, max_size=6))
+    def test_pause_never_outside_targets(self, d, ads):
+        v = run(d, ads=ads)
+        if v["card_allowed"]:
+            self.assertIsNotNone(ah.gate(v, "pause", v["card"]["targets"] + ["999"]))
+
+    @given(days)
+    def test_r10_window(self, d):
+        v = run(d, sets=[{"id": "5", "role": "test", "spend_life": 100, "bookings_life": 1}])
+        self.assertEqual(any(h["rule"] == "AH-R10" for h in v["handoff"]),
+                         dt.date(2026, 12, 14) <= d <= dt.date(2027, 1, 1))
+
+
+class Verify(unittest.TestCase):
+    @given(st.floats(min_value=100, max_value=20000), st.floats(min_value=0, max_value=0.5))
+    def test_spend_gap_flag(self, spend, g):
+        v = run(dt.date(2026, 12, 15), tracker={"spend_7d": spend, "bookings_7d": 10},
+                callix={"spend_7d": spend * (1 + g), "unique_bookers_7d": 10})
+        self.assertEqual(any(f.startswith("AH-VERIFY-SPEND10") for f in v["flags"]), ah.gap(spend, spend * (1 + g)) > 0.10)
+        self.assertEqual(v["account"]["cpbc_7d"], round(spend / 10, 2))  # headline stays the tracker
+
+    @given(st.integers(1, 60), st.integers(0, 60))
+    def test_unknown_share(self, total, unknown):
+        unknown = min(unknown, total)
+        v = run(dt.date(2026, 12, 15), tracker={"spend_7d": 1000, "bookings_7d": total, "unknown_bookings_7d": unknown})
+        self.assertEqual(any(f.startswith("AH-VERIFY-UNKNOWN20") for f in v["flags"]), unknown / total > 0.20)
+
+    @given(st.lists(st.integers(0, 15), min_size=3, max_size=3))
+    def test_leads_alarm(self, leads):
+        v = run(dt.date(2026, 12, 15), leads_daily=leads)
+        self.assertEqual(any(f.startswith("AH-ALARM-LEADS") for f in v["flags"]), sum(n < 5 for n in leads) >= 2)
+
+    def test_missing_callix_is_flagged(self):
+        v = ah.decide({"date": "2026-12-15", "tracker": {"spend_7d": 1, "bookings_7d": 1}})
+        self.assertTrue(any(f.startswith("AH-VERIFY-MISSING") for f in v["flags"]))
+
+    def test_dry_run_14_dec_numbers(self):
+        v = run(dt.date(2026, 12, 15), tracker={"spend_7d": 11075.88, "bookings_7d": 38, "unknown_bookings_7d": 10,
+                                               "cash_7d": 0},
+                callix={"spend_7d": 12260.63, "unique_bookers_7d": 42, "cash_7d": 11500, "unlinked_payments": 1})
+        names = {f.split(":")[0] for f in v["flags"]}
+        self.assertEqual(names, {"AH-VERIFY-SPEND10", "AH-VERIFY-CASH", "AH-VERIFY-UNKNOWN20"})
+        self.assertEqual(v["account"]["cpbc_7d"], 291.47)
+
+
+if __name__ == "__main__":
+    unittest.main()

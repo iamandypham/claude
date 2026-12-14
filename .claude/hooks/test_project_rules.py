@@ -2,7 +2,7 @@
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript, card_ids, own_usage
+from project_rules import check, transcript, card_ids, own_usage, h1
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -288,6 +288,51 @@ class P(unittest.TestCase):
         r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "project_rules.py")],
                            input="not json", capture_output=True, text=True)
         self.assertEqual(r.returncode, 0)
+
+
+class H1(unittest.TestCase):
+    CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ads-head"})
+    Q = "[Ads head] Pause 1 per Ad Rules v1?"
+    CARD = ("mcp__hearthbot__request_decision", {"question": Q})
+    RUN = "mcp__n8n-aed53206__execute_workflow"
+
+    def verdict(self, **kw):
+        d = tempfile.mkdtemp()
+        v = {"change_day": False, "card_allowed": True, "card": {"question": self.Q, "targets": ["120252537331900295"]}}
+        v.update(kw)
+        os.makedirs(os.path.join(d, "2026-12-15"))
+        with open(os.path.join(d, "2026-12-15", "verdict.json"), "w") as f:
+            json.dump(v, f)
+        return d
+
+    def h(self, tool, inp, uses, d):
+        return h1(tool, inp, list(uses), verdict_dir=d, today="2026-12-15")
+
+    def test_only_ads_head_runs(self):
+        self.assertIsNone(self.h(*self.CARD, [], "/nonexistent"))
+
+    def test_needs_verdict(self):
+        self.assertIn("no verdict", self.h(*self.CARD, [self.CLAIM], "/nonexistent"))
+
+    def test_card_rules(self):
+        d = self.verdict()
+        self.assertIsNone(self.h(*self.CARD, [self.CLAIM], d))
+        self.assertIn("question", self.h("mcp__hearthbot__request_decision", {"question": "Pause CA10?"}, [self.CLAIM], d))
+        self.assertIn("AH-MONTHU", self.h(*self.CARD, [self.CLAIM], self.verdict(change_day=True)))
+        self.assertIn("AH-ONECARD", self.h(*self.CARD, [self.CLAIM], self.verdict(card_allowed=False)))
+
+    def test_meta_write_only_targets_after_card(self):
+        d = self.verdict()
+        ok = {"workflowId": "XABX", "inputs": {"ids": "120252537331900295", "status": "PAUSED"}}
+        self.assertIn("R0", self.h(self.RUN, ok, [self.CLAIM], d))
+        self.assertIsNone(self.h(self.RUN, ok, [self.CLAIM, self.CARD], d))
+        bad = {"workflowId": "XABX", "inputs": {"ids": "120252453499850295", "status": "PAUSED"}}
+        self.assertIn("not in the verdict", self.h(self.RUN, bad, [self.CLAIM, self.CARD], d))
+        grok = {"task": "pause ad 120252453499850295 on Meta"}
+        self.assertIn("H1", self.h("mcp__n8n__operate", grok, [self.CLAIM, self.CARD], d))
+
+    def test_reads_pass(self):
+        self.assertIsNone(self.h("mcp__Callix__get_metrics", {"metric": "x"}, [self.CLAIM], "/nonexistent"))
 
 
 if __name__ == "__main__":

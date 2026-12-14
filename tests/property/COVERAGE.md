@@ -49,6 +49,10 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Test budget about 10% and under the daily goal; ceiling binds all scenarios | ads_math.test_budget_ok, within_ceiling | MoreRules |
 | Callix per-ad gap over 25% flagged; lead is ad-driven only if fbclid has "adid" | ads_math.callix_gap_flag, ad_driven | MoreRules |
 | Raise cap: +30% per set per day, earlier raises that day count (Andy 6 Dec, supersedes +20%) | ads_math.raise_ok | RaiseCap |
+| Ads head: $700 with 0 bookings, quality kill (4 held, 0 qualified) = pause (AH-R5-700, AH-R5-QUALITY) | ads_head.decide | test_ads_head.Kills |
+| Ads head: tests judged at $1,500 or 5 bookings, extension to $2,100, scale step-down then off on 3rd read (AH-R7-TEST, AH-R5-SCALE) | ads_head.judge_test, decide | test_ads_head.Kills |
+| Ads head: card only off Mon/Thu, with a pause breach, none pending; pause only verdict ids; never budgets (AH-MONTHU, AH-ONECARD, AH-R10) | ads_head.decide, gate; hook H1 | test_ads_head.Gates, test_project_rules.H1 |
+| Ads head: Callix vs tracker flags (spend/CPBC 10%, cash, unknown 20%, leads), headline stays the tracker (AH-VERIFY-*) | ads_head.decide | test_ads_head.Verify |
 | Total cash >= cash collected | ads_math.cash_ok | (one-line rule) |
 | Show rate: closer miss = showed, reschedule = cancelled, unknown never no-show | ads_math.show_rate | AdMath.test_show_rate |
 | Outreach exclusion: suppression tags, dnd, customer tags, Won, buyers by email/phone/name, booked call (F-041, rule 167) | outreach.exclusion_reasons | Exclusion |
