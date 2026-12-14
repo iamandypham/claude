@@ -199,6 +199,13 @@ class Offense(unittest.TestCase):
         self.assertTrue(any(f.startswith("AH-CASH-RECONCILE") for f in v["flags"]))
         self.assertEqual(v["roas"]["cash"]["cash"], 11500)
 
+    def test_backend_cash_shown_not_counted(self):
+        """DH-MONTHCASH (Andy 14 Dec): Dec $18K month cash (DFY closed in Dec); $12,091 backend shown apart."""
+        v = run(dt.date(2026, 12, 15), tracker={"spend_7d": 1000, "bookings_7d": 4, "cash_mtd": 18000, "spend_mtd": 19921.72},
+                callix={"spend_7d": 1000, "unique_bookers_7d": 4, "cash_mtd": 18000, "backend_cash_mtd": 12091})
+        self.assertEqual((v["roas"]["cash"]["cash"], v["roas"]["roas_mtd"], v["roas"]["backend_cash_mtd"]), (18000, 0.9, 12091))
+        self.assertFalse(any(f.startswith("AH-CASH-RECONCILE") for f in v["flags"]))
+
 
 class AutoPause(unittest.TestCase):
     """AH-AUTO-700 (Andy 14 Dec 01:52Z standing rule): verified $700/0 pauses run without a card; any failed check
@@ -278,6 +285,35 @@ class AutoPause(unittest.TestCase):
         v = run(dt.date(2026, 12, 16), ads=[{k: x for k, x in ad.items() if k != "bookings_30d"}])
         self.assertFalse([b for b in v["handoff"] if b["id"] == "6"])
         self.assertEqual([h["rule"] for h in v["held"] if h["id"] == "6"], ["AH-FATIGUE"])
+
+
+class BookId(unittest.TestCase):
+    """AH-DATA-BOOKID (audit 14 Dec): no id-level move when tracker and Callix disagree on that id's bookings."""
+    TONIGHT = [  # 14 Dec record: (name, role, spend_14d, spend_life, tracker bk14, Callix bk14)
+        ("SCALE | US broad", "scale", 8066.64, 8066.64, 8, 33), ("GEO-US09R", "test", 3612.42, 3612.42, 5, 16),
+        ("GEO-CA10", "test", 1567.89, 1567.89, 1, 9), ("US09R R1", "test", 2447.4, 2447.4, 4, 14)]
+
+    def test_tonights_four_held(self):
+        sets = [{"id": str(i), "name": n, "role": r, "spend_14d": s, "spend_life": sl, "bookings_14d": b,
+                 "bookings_life": b, "callix_bookings_14d": c, "reads_over": 2}
+                for i, (n, r, s, sl, b, c) in enumerate(self.TONIGHT)]
+        v = run(dt.date(2026, 12, 15), sets=sets)
+        self.assertEqual(v["breaches"], [])
+        self.assertFalse(v["card_allowed"])
+        self.assertEqual(sorted(c["id"] for c in v["book_conflicts"]), ["0", "1", "2", "3"])
+        self.assertFalse(any(h["action"] in ("pause", "step_down_20", "raise_20") for h in v["handoff"]))
+        self.assertTrue(any(f.startswith("AH-DATA-BOOKID") for f in v["flags"]))
+
+    @given(st.floats(min_value=500, max_value=1e5), st.integers(0, 50), st.integers(0, 50))
+    def test_no_move_on_conflicted_id(self, spend, bk, cx):
+        r = {"id": "9", "role": "test", "spend_14d": spend, "spend_life": spend, "bookings_14d": bk,
+             "bookings_life": bk, "callix_bookings_14d": cx}
+        v = run(dt.date(2026, 12, 15), sets=[r])
+        conflicted = (cx >= 3 and bk < 0.7 * cx) or (cx - bk > 2)
+        moves = [b for b in v["breaches"] + v["handoff"] if b["id"] == "9" and b["rule"] not in ("AH-R10", "AH-DATA-BOOKID")]
+        if conflicted:
+            self.assertEqual(moves, [])
+        self.assertEqual(ah.book_conflict(r), conflicted)
 
 
 class MassiveActionScale(unittest.TestCase):

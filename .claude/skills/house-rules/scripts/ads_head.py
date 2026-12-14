@@ -52,6 +52,11 @@ it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy
                  sources disagree (TG-HEALTH, TG-FRESH, TG-COVER, TG-ACCOUNT, TG-UNKNOWN); when they agree, a row
                  still moves only if its own tracker and Callix booking counts agree (TG-ROW). Blocked moves go to
                  "held" with reasons and one [Ads→Data] reconcile card per week; nothing goes to Andy.
+  AH-DATA-BOOKID (audit 14 Dec: SCALE tracker 8 vs Callix 33 bookings 14d drove pause cards on sets Callix put at
+                 $174-$244 CPBC) a set/ad whose tracker 14d bookings are under 70% of Callix's (Callix 3+), or 3+ under
+                 at $500+ 14d spend, is "conflicted": no pause, step-down, raise, extension, graduation or fatigue swap
+                 on it; it is listed in book_conflicts with both numbers (on the card if there is one) and the Data head
+                 finds which count is right (DH-BOOK-ID).
   AH-ONECARD     at most one card a day, only for a pause breach, never while a card is pending; the card text
                  and its pause targets come from here, and a pause runs only for those ids after Andy's tap.
 
@@ -112,6 +117,19 @@ def gap(a, b):
     return abs(b - a) / abs(a)
 
 
+BOOK_ID_SHARE = 0.70
+BOOK_ID_GAP = 2
+BOOK_ID_SPEND = 500.0
+
+
+def book_conflict(row):
+    """AH-DATA-BOOKID: tracker and Callix disagree on this id's 14d bookings."""
+    cx, bk = row.get("callix_bookings_14d"), row.get("bookings_14d", 0) or 0
+    if cx is None:
+        return False
+    return (cx >= 3 and bk < BOOK_ID_SHARE * cx) or (cx - bk > BOOK_ID_GAP and (row.get("spend_14d") or 0) >= BOOK_ID_SPEND)
+
+
 def zero_booking_breach(row):
     for window in ("14d", "life"):
         spend, bk = row.get("spend_" + window), row.get("bookings_" + window)
@@ -120,7 +138,7 @@ def zero_booking_breach(row):
     return None
 
 
-ATTRIBUTION_FLAGS = {"AH-VERIFY-SPEND10", "AH-VERIFY-UNKNOWN20", "AH-VERIFY-MISSING", "AH-VERIFY-HEALTH"}
+ATTRIBUTION_FLAGS = {"AH-DATA-BOOKID", "AH-VERIFY-SPEND10", "AH-VERIFY-UNKNOWN20", "AH-VERIFY-MISSING", "AH-VERIFY-HEALTH"}
 
 
 SYNC_MAX_H = 26
@@ -227,11 +245,15 @@ def decide(inp):
     day = dt.date.fromisoformat(inp["date"])
     change_day = day.weekday() in CHANGE_DAYS
     r10 = R10_FROM <= day <= R10_TO
-    breaches, handoff, approaching, flags = [], [], [], []
+    breaches, handoff, approaching, flags, conflicts = [], [], [], [], []
 
     def add(rule, row, action, why):
         item = {"rule": rule, "id": str(row["id"]), "name": row.get("name", ""), "action": action, "why": why}
-        (breaches if action == "pause" else handoff).append(item)
+        if rule != "AH-R10" and book_conflict(row):  # AH-DATA-BOOKID: no id-level move on a conflicted count
+            conflicts.append(dict(item, rule="AH-DATA-BOOKID", blocked_rule=rule, blocked_action=action,
+                                  tracker_bookings_14d=row.get("bookings_14d", 0),
+                                  callix_bookings_14d=row.get("callix_bookings_14d")))
+        (breaches if action == "pause" else handoff).append(item)  # truth_filter / AH-DATA-BOOKID below move held ones
 
     blocked_5k = []  # SW-ACT-SCALE: proven-CPBC sets with no $5K+ show recorded (DH-5K: tracker col Q blank)
     rows = [dict(r, kind="set") for r in inp.get("sets", [])] + [dict(r, kind="ad") for r in inp.get("ads", [])]
@@ -327,6 +349,8 @@ def decide(inp):
     leads = list(inp.get("leads_daily", []))[-3:]
     if sum(1 for n in leads if n < LEADS_MIN) >= 2:
         flags.append("AH-ALARM-LEADS: 2 of the last 3 days under 5 Meta leads")
+    if conflicts:
+        flags.append(f"AH-DATA-BOOKID: {len(conflicts)} decision(s) held, tracker vs Callix bookings disagree per id")
     if not data_verified(inp):
         flags.append("AH-DATA-UNVERIFIED: inputs not the builder's stamped record, or spend/bookings/Meta not fresh")
 
@@ -346,6 +370,12 @@ def decide(inp):
         flags.append(f"AH-SCALE-BLOCKED-5K: scale-up blocked: no $5K+ show source for {len(blocked_5k)} set(s) at <= $250 "
                      "CPBC (tracker col Q blank, DH-5K); say so on the run card")
     tg, held = truth_filter(inp, rows, breaches, auto, handoff)
+    booked_ids = {c["id"] for c in conflicts}  # AH-DATA-BOOKID: whatever the gate let through on a conflicted id is held too
+    for bucket in (breaches, auto, handoff):
+        for item in list(bucket):
+            if item["id"] in booked_ids and item.get("rule") != "AH-R10":
+                bucket.remove(item)
+                held.append(dict(item, held_because=["AH-DATA-BOOKID: tracker vs Callix bookings 14d disagree"]))
     hq_cards = truth_gate.data_card("ads-head", inp["date"], tg["reasons"], held, inp.get("open_cards", []),
                                     swarm.week_key, swarm.card_name)
     if held:
@@ -354,7 +384,10 @@ def decide(inp):
     card_allowed = bool(breaches) and not change_day and not pending
     card = None
     if card_allowed:
-        lines = [f"{b['name'] or b['id']} ({b['id']}): {b['why']} [{b['rule']}]" for b in breaches]
+        lines = [f"{b['name'] or b['id']} ({b['id']}): {b['why']} [{b['rule']}]" for b in breaches] + [
+            f"Not pausing {c['name'] or c['id']} ({c['id']}): tracker {c['tracker_bookings_14d']} vs Callix "
+            f"{c['callix_bookings_14d']} bookings 14d; the Data head checks which is right [AH-DATA-BOOKID]"
+            for c in conflicts]
         card = {"question": f"[Ads head] Pause {len(breaches)} per Ad Rules v1?",
                 "targets": [b["id"] for b in breaches], "lines": lines}
     if change_day:
@@ -362,7 +395,9 @@ def decide(inp):
     roas = None
     if "spend_mtd" in t:  # SW-CASH: reconcile tracker cash with Callix (and Whop/Stripe) before pace uses it
         cash = swarm.cash_mtd(t.get("cash_mtd", 0.0), inp.get("callix", {}).get("cash_mtd"), inp.get("other_cash_mtd"))
-        roas = {**swarm.roas_status(cash["cash"], t["spend_mtd"]), "cash": cash}
+        # DH-MONTHCASH: both cash_mtd values are DFY deals closed this month + first purchases from ads (Andy 14 Dec 04:18Z); backend cash is shown, never counted.
+        roas = {**swarm.roas_status(cash["cash"], t["spend_mtd"]), "cash": cash,
+                "backend_cash_mtd": (inp.get("callix") or {}).get("backend_cash_mtd")}
         if cash["reconcile"] and cash["source"] != "tracker":
             flags.append(f"AH-CASH-RECONCILE: {cash['source']} shows ${cash['gap']:,.0f} more cash than the tracker MTD")
         elif cash["reconcile"]:
@@ -378,7 +413,7 @@ def decide(inp):
         **swarm.onboarding("ads-head"),
         "truth_gate": tg, "held": held, "hq_cards": hq_cards,
         "data_first": truth_gate.data_first("ads-head", tg["reasons"], held),
-        "breaches": breaches, "auto_pause": auto, "handoff": handoff, "ranking": ranking, "approaching": approaching, "flags": flags,
+        "breaches": breaches, "book_conflicts": conflicts, "auto_pause": auto, "handoff": handoff, "ranking": ranking, "approaching": approaching, "flags": flags,
         "account": {"cpbc_7d": None if math.isinf(account) else round(account, 2), "band": band(account),
                     "headline_source": "tracker",
                     "callix_cpbc_7d": None if c_cpbc is None or math.isinf(c_cpbc) else round(c_cpbc, 2)},
