@@ -19,6 +19,13 @@
   SW-CASH     north-star cash is reconciled (review 14 Dec: tracker 7d cash $0 vs Callix $11.5K): cash_mtd() takes the
               tracker plus Callix (and Whop/Stripe when given); when another source is 10%+ higher it is used and the
               gap is flagged "reconcile" so a head or push fixes the tracker. Pace, mood and the letter use it.
+  SW-PROJECT  every move carries a projection with reasoning (Andy 14 Dec: "i always want projections btw for every
+              move the heads make, put it in EOD reports, the CEO letters" "with reasoning"): metric, from → to, by
+              when, because <why>, confidence, on TWO horizons (Andy 14 Dec: "think long term and short term ... short
+              term CPBC may rise ... but it also may lower long term"): short (7 days) and long (30 days). A head's
+              Slite run line must hold "projection: short ... long ... because ..." or "no move" (hook H2). A move is
+              judged on its own horizon: SW-STUCK only counts a change as failed after its horizon_days. Plans for raises/new ads are discounted by CALIBRATION (they ran ~25% worse CPBC
+              than projected, ads/projection-accuracy-2026-12-10). The CEO letter grades projections vs actuals.
   SW-STUCK    a head must research before proposing when its KPI missed target on the last 3 runs, or a change
               made 7+ days ago did not move its KPI the right way, or it has no move: identify the exact constraint,
               then ask Jeremy AI and study at least one outside source that fits our business type (DFY growth
@@ -125,6 +132,35 @@ def roas_status(cash_mtd, spend_mtd):
             "cash_needed_for_3x": round(max(0.0, ROAS_GOAL * spend_mtd - cash_mtd), 2)}
 
 
+def projection(kind, row=None, **kw):
+    """Projection for a move on two horizons: {metric, short, long, horizon_days, because, confidence}."""
+    row = row or {}
+    daily = (row.get("spend_14d") or 0.0) / 14
+    if kind == "auto_pause":
+        return {"metric": "wasted spend", "short": f"-${daily:,.0f}/day from tomorrow",
+                "long": f"-${daily * 30:,.0f} over 30 days, moved to sets that book", "horizon_days": 1,
+                "confidence": "high", "because": "0 bookings on $700+ in tracker and Callix"}
+    if kind == "raise_20":
+        c = (row.get("spend_14d") or 0.0) / max(row.get("bookings_14d") or 1, 1) * CALIBRATION
+        extra = 0.2 * daily * 7 / c if c else 0.0
+        return {"metric": "bookings/week", "short": f"+{extra:.1f}/week at ~${c:,.0f} CPBC (learning may lift CPBC first)",
+                "long": f"+{extra * 4:.0f} bookings over 30 days if CPBC settles under $250", "horizon_days": 14,
+                "confidence": "medium",
+                "because": f"+20% budget on a set booking at ${c / CALIBRATION:,.0f}; raises have run ~25% worse than plan"}
+    if kind in ("test_pack", "fatigue_swap"):
+        return {"metric": "CPBC", "short": "may rise 10-30% while new ads learn (7 days)",
+                "long": "lower over 30 days as fresh concepts replace tired ones", "horizon_days": 21,
+                "confidence": "medium", "n": kw.get("n", 5),
+                "because": "creative volume is the main lever for finding the next winner; judge at $1,500 or 5 bookings"}
+    return {"metric": kw.get("metric", "?"), "short": kw.get("short", "?"), "long": kw.get("long", "?"),
+            "horizon_days": kw.get("horizon_days", 7), "confidence": kw.get("confidence", "low"),
+            "because": kw.get("because", "")}
+
+
+def move_line_ok(text):
+    return bool(MOVE_LINE.search(text or ""))
+
+
 def cash_mtd(tracker, callix=None, other=None, tol=0.10):
     """Reconciled month-to-date cash: {cash, source, gap, reconcile}."""
     srcs = {"tracker": tracker or 0.0}
@@ -147,7 +183,8 @@ def stuck(head, history, changes=(), today=None, has_move=True):
     if len(recent) == STUCK_RUNS and not any(meets(v, target, up) for v in recent):
         reasons.append(f"{kpi} missed {target} on the last {STUCK_RUNS} runs")
     for c in changes:
-        if today and (dt.date.fromisoformat(today) - dt.date.fromisoformat(c["date"])).days >= CHANGE_DAYS:
+        wait = max(CHANGE_DAYS, int(c.get("horizon_days") or 0))  # SW-PROJECT: judge a move on its own horizon
+        if today and (dt.date.fromisoformat(today) - dt.date.fromisoformat(c["date"])).days >= wait:
             before, after = c.get("before"), c.get("after")
             if before is not None and after is not None and not (after > before if up else after < before):
                 reasons.append(f"change of {c['date']} did not move {kpi}")
@@ -161,7 +198,9 @@ ONBOARD_SECTIONS = ["Results so far", "What led to them", "Verified against", "C
                     "30-day plan"]
 LETTER_PATH = "/mnt/project-files/swarm/letters/{month}.md"
 LETTER_SECTIONS = ["How I feel", "The numbers vs goals", "What happened and why", "What we got wrong", "What worked",
-                   "Verified against", "Plan for next month", "What I need from Andy"]
+                   "Projections vs actuals", "Verified against", "Plan for next month", "What I need from Andy"]
+CALIBRATION = 1.25  # raise/add plans ran ~25% worse CPBC than projected (10 Dec read)
+MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\bno move\b", re.I | re.S)
 SOURCES = re.compile(r"\b(tracker|callix|meta|ghl|gohighlevel|whop|stripe|calendly|closers\.io|fathom)\b", re.I)
 MOODS = ("distressed", "concerned", "proud")
 

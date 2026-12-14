@@ -314,6 +314,13 @@ class H1(unittest.TestCase):
     def test_needs_verdict(self):
         self.assertIn("no verdict", self.h(*self.CARD, [self.CLAIM], "/nonexistent"))
 
+    def test_auto_pause_needs_no_card(self):
+        d = self.verdict(card_allowed=False, card=None, auto_pause=[{"id": "120252537331900299"}])
+        pause = {"workflowId": "x", "inputs": {"webhookData": {"body": {"pause": ["120252537331900299"]}}}}
+        self.assertIsNone(self.h(self.RUN, pause, [self.CLAIM], d))
+        pause["inputs"]["webhookData"]["body"]["pause"].append("120252537331900111")
+        self.assertIn("H1", self.h(self.RUN, pause, [self.CLAIM], d))
+
     def test_status_post_exempt(self):
         inp = {"workflowId": "DbWsLlIWeT1sdSzj", "inputs": {"webhookData": {"body": {
             "head": "ads-head", "kind": "update", "text": "Asked to pause 120252537331900295 on the morning card."}}}}
@@ -363,7 +370,8 @@ class H2(unittest.TestCase):
                 ("mcp__Asana__add_comment", {"task_id": "111", "text": "[Claude] answer"}),
                 ("mcp__Slite__get-note", {"noteId": "2jcdqkQ8I8U4qm"}),
                 ("mcp__Slite__get-note", {"noteId": "hcWGSitznQNPoD"}),
-                ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · ..."})]
+                ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · confirm texts · "
+                                         "projection: show rate short 50% -> 53% long 58% by 13 Jan because confirmations lift shows"})]
 
     def h(self, uses, d, tool=None, inp=None):
         return h2(tool or self.RES[0], inp or self.RES[1], list(uses), dirs=d, today="2026-12-15")
@@ -385,6 +393,13 @@ class H2(unittest.TestCase):
         claim = ("mcp__n8n__claim_routine_run", {"routine_key": "show-head", "run_key": "2026-12-15"})
         uses = [claim] + self.duties()[1:]
         self.assertIsNone(h2(*self.RES, uses, dirs=self.dirs()))
+
+    def test_move_needs_projection(self):
+        uses = self.duties()
+        uses[-1] = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · did stuff"})
+        self.assertIn("projection", self.h(uses, self.dirs()))
+        uses[-1] = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · no move"})
+        self.assertIsNone(self.h(uses, self.dirs()))
 
     def test_research_bash_must_be_rea(self):
         d = self.dirs(research_required=["stuck"])
@@ -429,9 +444,9 @@ if __name__ == "__main__":
 class H3(unittest.TestCase):
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ceo-letter"})
     RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
-    BODY = "".join(f"## {n}\ntracker CPBC 291 vs Callix 292 over 7 days, checked line by line today\n" for n in ("How I feel", "The numbers vs goals", "What happened and why",
-                                                "What we got wrong", "What worked", "Verified against",
-                                                "Plan for next month", "What I need from Andy"))
+    BODY = "".join("## " + n + "\ntracker CPBC 291 vs Callix 292 over 7 days, checked line by line today\n" for n in (
+        "How I feel", "The numbers vs goals", "What happened and why", "What we got wrong", "What worked",
+        "Projections vs actuals", "Verified against", "Plan for next month", "What I need from Andy"))
 
     def run_h3(self, facts=None, letter=None):
         d = tempfile.mkdtemp()

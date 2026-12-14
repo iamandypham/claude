@@ -9,6 +9,17 @@ it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy
                  extension to $2,100 (hand-off), over $2,100 without graduating = pause.
   AH-R5-SCALE    (R5) a scale set over $576 CPBC on the trailing 14 days = step down 20% (budget move, so a
                  change-day hand-off); the 3rd straight read over = pause.
+  AH-AUTO-700    STANDING RULE (Andy 14 Dec 01:52Z: "auto pausing at $700 with no booking as long as its verified and
+                 attribution is correct"): an AH-R5-700 breach is paused WITHOUT a card when every check passes:
+                 tracker synced under 26h ago; Meta read today says ACTIVE and gives the spend; tracker bookings 0
+                 AND Callix bookings 0 for that id in the same window (Callix count present); every unknown-source
+                 booking in the window traced (landing URL / Callix journey) and none to this id; the ad's url_tags
+                 checked correct by a Meta GET; not on the exceptions list (decisions.md); attribution healthy (no
+                 SPEND10, UNKNOWN20, MISSING or HEALTH flag). Any day, change days included. Each pause is read back,
+                 logged and posted with its undo. Any check failing = the normal card (or hand-off on change days).
+  AH-FATIGUE     an ad in a scale set with 7d frequency 3+ or 7d CPBC at 1.5x+ its 30d CPBC (3+ bookings in 30d) =
+                 fatigue swap hand-off (a fresh concept replaces it in the same set). A swap is not a test, so R10
+                 allows it (Jeremy 14 Dec: keep R10, keep refreshing creative).
   AH-SCALE-UP    (offense, review 14 Dec) a set with 5+ bookings in 14 days, 14d CPBC at or under $250 and a $5K+ show
                  = propose +20% (house cap 30%/day, ads_math.raise_ok) as a change-day hand-off.
   AH-RANK        every row with 14d cash gets cash ROAS and cost per $5K+ show; the verdict ranks rows by cash ROAS
@@ -96,6 +107,41 @@ def zero_booking_breach(row):
     return None
 
 
+ATTRIBUTION_FLAGS = {"AH-VERIFY-SPEND10", "AH-VERIFY-UNKNOWN20", "AH-VERIFY-MISSING", "AH-VERIFY-HEALTH"}
+
+
+SYNC_MAX_H = 26
+FATIGUE_FREQ = 3.0
+FATIGUE_DRIFT = 1.5
+
+
+def auto_700_ok(row, date, attribution_ok, inp=None):
+    """AH-AUTO-700 gate: (ok, reason). Every check must pass; otherwise the breach goes on the normal card."""
+    inp = inp or {}
+    z = zero_booking_breach(row)
+    if not z:
+        return False, "no $700/0 breach"
+    window = z[0]
+    synced = inp.get("tracker", {}).get("synced_hours_ago")
+    if synced is None or synced >= SYNC_MAX_H:
+        return False, "tracker sync older than 26h or unknown"
+    if not inp.get("unknown_traced") or row.get("unknown_matches", 0):
+        return False, "unknown-source bookings not all traced, or one traces to this id"
+    if row.get("url_tags_ok") is not True:
+        return False, "url_tags not checked correct by a Meta GET"
+    if str(row["id"]) in {str(x) for x in inp.get("exceptions", [])}:
+        return False, "on the exceptions list (decisions.md)"
+    if row.get("meta_read") != date or row.get("meta_status") != "ACTIVE":
+        return False, "no live Meta read today showing ACTIVE"
+    if row.get("callix_bookings_" + window) is None:
+        return False, "no Callix booking count for this id"
+    if row.get("callix_bookings_" + window) != 0:
+        return False, f"Callix shows {row['callix_bookings_' + window]} booking(s); tracker says 0"
+    if not attribution_ok:
+        return False, "attribution flags open (spend, unknown source, missing Callix or health)"
+    return True, f"Meta ACTIVE today, ${z[1]:,.0f} spend, 0 bookings in tracker and Callix ({window}), attribution OK"
+
+
 def judge_test(row):
     """Return (rule, action, why) for a test row, or None."""
     spend, bk = row.get("spend_life", 0.0), row.get("bookings_life", 0)
@@ -133,6 +179,14 @@ def decide(inp):
         if row.get("held_calls", 0) >= QUALITY_HELD and row.get("qualified", 0) == 0:
             add("AH-R5-QUALITY", row, "pause", f"{row['held_calls']} held calls, 0 qualified")
             continue
+        if row["kind"] == "ad" and row.get("role") == "scale":
+            f7, c7, c30 = row.get("frequency_7d"), row.get("cpbc_7d"), row.get("cpbc_30d")
+            tired = (f7 is not None and f7 >= FATIGUE_FREQ) or (
+                c7 is not None and c30 and row.get("bookings_30d", 0) >= 3 and c7 >= FATIGUE_DRIFT * c30)
+            if tired:
+                add("AH-FATIGUE", row, "fatigue_swap", f"frequency {f7} / 7d CPBC {c7} vs 30d {c30}: swap in a fresh "
+                    "concept (allowed inside R10)")
+                handoff[-1]["projection"] = swarm.projection("fatigue_swap", row)
         if row.get("role") == "test":
             if r10 and row["kind"] == "set":
                 add("AH-R10", row, "ask", "test live inside the 14 Dec-1 Jan test pause; Andy to rule")
@@ -146,6 +200,7 @@ def decide(inp):
                     and row.get("five_k_shows_14d", row.get("five_k_shows", 0)) >= 1):
                 add("AH-SCALE-UP", row, "raise_20", f"14d CPBC ${c14:,.0f} on {row['bookings_14d']} bookings with a "
                     "$5K+ show: +20% (cap 30%/day)")
+                handoff[-1]["projection"] = swarm.projection("raise_20", row)
                 continue
         if row.get("role") == "scale" and row["kind"] == "set":
             c = cpbc(row.get("spend_14d", 0.0), row.get("bookings_14d", 0))
@@ -175,6 +230,7 @@ def decide(inp):
     if tests_7d is not None and tests_7d < TESTS_PER_WEEK:
         handoff.append({"rule": "AH-TEST-VELOCITY", "id": "", "name": "test pack",
                         "action": "ask" if r10 else "test_pack",
+                        "projection": swarm.projection("test_pack", n=TESTS_PER_WEEK - tests_7d),
                         "why": f"{tests_7d} new creatives in 7 days, goal {TESTS_PER_WEEK}+"
                                + ("; tests are paused 14 Dec-1 Jan (R10): Andy to rule" if r10 else "")})
 
@@ -201,6 +257,18 @@ def decide(inp):
     if sum(1 for n in leads if n < LEADS_MIN) >= 2:
         flags.append("AH-ALARM-LEADS: 2 of the last 3 days under 5 Meta leads")
 
+    attribution_ok = not any(f.split(":")[0] in ATTRIBUTION_FLAGS for f in flags)
+    auto = []
+    by_id = {str(r["id"]): r for r in rows}
+    for b in list(breaches):
+        if b["rule"] == "AH-R5-700":
+            ok, why = auto_700_ok(by_id[b["id"]], inp["date"], attribution_ok, inp)
+            if ok:
+                auto.append(dict(b, action="auto_pause", checks=why,
+                                 projection=swarm.projection("auto_pause", by_id[b["id"]])))
+                breaches.remove(b)
+            else:
+                b["auto_blocked"] = why
     pending = bool(inp.get("pending_card"))
     card_allowed = bool(breaches) and not change_day and not pending
     card = None
@@ -225,7 +293,7 @@ def decide(inp):
         "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "research_required": research, "roas": roas, "memory_pages": [swarm.MEMORY["ads-head"], swarm.MEMORY["shared"]],
         **swarm.onboarding("ads-head"),
-        "breaches": breaches, "handoff": handoff, "ranking": ranking, "approaching": approaching, "flags": flags,
+        "breaches": breaches, "auto_pause": auto, "handoff": handoff, "ranking": ranking, "approaching": approaching, "flags": flags,
         "account": {"cpbc_7d": None if math.isinf(account) else round(account, 2), "band": band(account),
                     "headline_source": "tracker",
                     "callix_cpbc_7d": None if c_cpbc is None or math.isinf(c_cpbc) else round(c_cpbc, 2)},

@@ -155,3 +155,31 @@ class Cash(unittest.TestCase):
         r = swarm.cash_mtd(0.0, 11500.0)
         self.assertTrue(r["reconcile"])
         self.assertEqual((r["cash"], r["source"]), (11500.0, "callix"))
+
+
+class Projection(unittest.TestCase):
+    """SW-PROJECT (Andy 14 Dec: projections with reasoning for every move)."""
+
+    def test_move_line(self):
+        self.assertTrue(swarm.move_line_ok("projection: CPBC short 291 -> 300 long 240 by 13 Jan because new ads learn first"))
+        self.assertFalse(swarm.move_line_ok("projection: CPBC 291 -> 260 by 21 Dec because the two worst sets are off"))
+        self.assertTrue(swarm.move_line_ok("2026-12-15 · Ads · no move"))
+        self.assertFalse(swarm.move_line_ok("paused 2 ads"))
+        self.assertFalse(swarm.move_line_ok("projection: better soon because"))
+
+    @given(st.floats(100, 20000), st.integers(1, 60))
+    def test_raise_projection_is_discounted(self, spend, bk):
+        p = swarm.projection("raise_20", {"spend_14d": spend, "bookings_14d": bk})
+        self.assertIn("worse than plan", p["because"])
+        cpbc = float(p["short"].split("~$")[1].split()[0].replace(",", ""))
+        self.assertTrue(p["long"])
+        self.assertAlmostEqual(cpbc, round(spend / bk * swarm.CALIBRATION), delta=1)
+
+    def test_letter_has_projection_section(self):
+        self.assertIn("Projections vs actuals", swarm.LETTER_SECTIONS)
+
+
+    def test_stuck_waits_for_horizon(self):
+        ch = [{"date": "2026-12-01", "before": 291, "after": 300, "horizon_days": 21}]
+        self.assertFalse(swarm.stuck("ads-head", [], ch, "2026-12-15"))
+        self.assertTrue(swarm.stuck("ads-head", [], ch, "2026-12-23"))

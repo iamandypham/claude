@@ -1,6 +1,6 @@
 """Property tests for the Ads head rule engine (house-rules/scripts/ads_head.py; Andy 14 Dec "write all of it into
 code"). Rule ids: AH-R5-700, AH-R5-QUALITY, AH-R7-TEST, AH-R5-SCALE, AH-R10, AH-APPROACH, AH-ACCOUNT, AH-VERIFY-*,
-AH-ALARM-LEADS, AH-MONTHU, AH-ONECARD, AH-SCALE-UP, AH-RANK, AH-TEST-VELOCITY, AH-R7-5K.
+AH-ALARM-LEADS, AH-MONTHU, AH-ONECARD, AH-SCALE-UP, AH-RANK, AH-TEST-VELOCITY, AH-R7-5K, AH-AUTO-700, AH-FATIGUE.
 """
 import datetime as dt
 import os
@@ -178,3 +178,53 @@ class Offense(unittest.TestCase):
                 callix={"spend_7d": 1000, "unique_bookers_7d": 4, "cash_mtd": 11500})
         self.assertTrue(any(f.startswith("AH-CASH-RECONCILE") for f in v["flags"]))
         self.assertEqual(v["roas"]["cash"]["cash"], 11500)
+
+
+class AutoPause(unittest.TestCase):
+    """AH-AUTO-700 (Andy 14 Dec 01:52Z standing rule): verified $700/0 pauses run without a card; any failed check
+    sends the breach to the normal card."""
+
+    def row(self, **kw):
+        r = {"id": "5", "spend_14d": 820.0, "bookings_14d": 0, "meta_read": "2026-12-15", "meta_status": "ACTIVE",
+             "callix_bookings_14d": 0, "url_tags_ok": True}
+        r.update(kw)
+        return r
+
+    def go(self, date, ads, **kw):
+        kw.setdefault("tracker", {"spend_7d": 1000, "bookings_7d": 4, "synced_hours_ago": 2})
+        kw.setdefault("unknown_traced", True)
+        return run(date, ads=ads, **kw)
+
+    def test_all_checks_pass_auto(self):
+        v = self.go(dt.date(2026, 12, 15), [self.row()])
+        self.assertEqual([a["id"] for a in v["auto_pause"]], ["5"])
+        self.assertIn("long", v["auto_pause"][0]["projection"])
+        self.assertFalse(v["breaches"])
+
+    @given(st.sampled_from([{"meta_read": "2026-12-14"}, {"meta_status": "PAUSED"}, {"callix_bookings_14d": None},
+                            {"callix_bookings_14d": 1}, {"url_tags_ok": None}, {"unknown_matches": 1}]))
+    def test_any_failed_check_goes_to_card(self, bad):
+        v = self.go(dt.date(2026, 12, 15), [self.row(**bad)])
+        self.assertFalse(v["auto_pause"])
+        self.assertEqual([b["id"] for b in v["breaches"]], ["5"])
+        self.assertTrue(v["breaches"][0]["auto_blocked"])
+
+    def test_attribution_and_freshness_block(self):
+        d = dt.date(2026, 12, 15)
+        self.assertFalse(self.go(d, [self.row()], callix={})["auto_pause"])
+        self.assertFalse(self.go(d, [self.row()], tracker={"spend_7d": 1000, "bookings_7d": 4, "unknown_bookings_7d": 2,
+                                                         "synced_hours_ago": 2})["auto_pause"])
+        self.assertFalse(self.go(d, [self.row()], tracker={"spend_7d": 1000, "bookings_7d": 4,
+                                                         "synced_hours_ago": 30})["auto_pause"])
+        self.assertFalse(self.go(d, [self.row()], unknown_traced=False)["auto_pause"])
+        self.assertFalse(self.go(d, [self.row()], exceptions=["5"])["auto_pause"])
+
+    def test_change_days_included(self):
+        self.assertTrue(self.go(dt.date(2026, 12, 14), [self.row(meta_read="2026-12-14")])["auto_pause"])
+
+    def test_fatigue_swap_allowed_in_r10(self):
+        ad = {"id": "6", "role": "scale", "frequency_7d": 3.4, "spend_14d": 300, "bookings_14d": 2}
+        v = run(dt.date(2026, 12, 16), ads=[ad])
+        self.assertEqual([(b["rule"], b["action"]) for b in v["handoff"] if b["id"] == "6"], [("AH-FATIGUE", "fatigue_swap")])
+        ad2 = {"id": "7", "role": "scale", "cpbc_7d": 450, "cpbc_30d": 250, "bookings_30d": 6}
+        self.assertTrue([b for b in run(dt.date(2026, 12, 16), ads=[ad2])["handoff"] if b["rule"] == "AH-FATIGUE"])
