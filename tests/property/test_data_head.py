@@ -350,3 +350,45 @@ class Builder(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------- DH-5K: tracker col Q fill (fixture copy of live Code node) ----------
+QWF = "agF5Ae4nmoSjuXHQ"
+LIQ_BANDS = ["Less Than $5k", "$5,000 to $10,000", "$10,000 to $20,000", "$20,000 to $50,000", "$50,000+"]
+
+
+def tf_item(email, band, at):
+    return {"submitted_at": at, "answers": [{"type": "email", "email": email, "field": {"id": "e"}},
+                                            {"type": "choice", "choice": {"label": band}, "field": {"id": "q38RpQuP1ia2"}}]}
+
+
+@needs_node
+class ColQFill(unittest.TestCase):
+    def plan(self, tf, rows):
+        return n8n_node.run(n8n_node.code(QWF, "Plan Q writes"),
+                            {"Typeform responses": [{"items": tf}], "Tracker rows": [{"values": rows}]})
+
+    def test_dh5k_band_maps_to_y_n_and_never_overwrites(self):
+        tf = [tf_item("a@x.test", LIQ_BANDS[0], "2026-12-01T00:00:00Z"), tf_item("b@x.test", LIQ_BANDS[1], "2026-12-01T00:00:00Z"),
+              tf_item("c@x.test", LIQ_BANDS[4], "2026-12-01T00:00:00Z")]
+        rows = [["Person"], ["A@x.test|+1"] + [""] * 16, ["b@x.test"] + [""] * 16, ["c@x.test"] + [""] * 15 + ["N"], ["d@x.test"]]
+        out = self.plan(tf, rows)
+        got = {d["range"]: d["values"][0][0] for d in out[0]["body"]["data"]}
+        self.assertEqual(got, {"'Tracker (per booking)'!Q28": "N", "'Tracker (per booking)'!Q29": "Y"})
+
+    def test_dh5k_latest_answer_wins_and_nothing_to_write_is_empty(self):
+        tf = [tf_item("a@x.test", LIQ_BANDS[2], "2026-12-05T00:00:00Z"), tf_item("a@x.test", LIQ_BANDS[0], "2026-12-01T00:00:00Z")]
+        out = self.plan(tf, [["a@x.test"]])
+        self.assertEqual(out[0]["body"]["data"][0]["values"], [["Y"]])
+        self.assertEqual(self.plan([], [["a@x.test"]]), [])
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.lists(st.tuples(st.sampled_from(["a", "b", "c"]), st.sampled_from(LIQ_BANDS), st.sampled_from(["", "Y", "N"])), max_size=6))
+    def test_dh5k_property_only_blank_cells_written(self, spec):
+        tf = [tf_item(f"{e}@x.test", band, f"2026-12-0{i + 1}T00:00:00Z") for i, (e, band, _) in enumerate(spec)]
+        rows = [[f"{e}@x.test"] + [""] * 15 + [q] for e, _, q in spec]
+        out = self.plan(tf, rows)
+        for d in (out[0]["body"]["data"] if out else []):
+            i = int(d["range"].split("!Q")[1]) - 27
+            self.assertEqual(rows[i][16], "")
+            self.assertIn(d["values"][0][0], ("Y", "N"))

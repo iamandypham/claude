@@ -1,0 +1,13 @@
+{
+ "id": "agF5Ae4nmoSjuXHQ",
+ "name": "BG — Tracker col Q fill ($5K+ fit from Typeform, hourly :25)",
+ "versionId": "5aa6c39e-7271-4093-80d8-76a90c852162",
+ "copied": "2026-12-14",
+ "note": "Code node copied verbatim from live n8n (no personal data or secrets). sha256_live is the hash of the live source at versionId.",
+ "codeNodes": {
+  "Plan Q writes": "// Tracker col Q fill (DH-5K, Data head catch-up 14 Dec 2026 9:41 AM ET). Col Q \"Lead Qualified (Y/N)\" = the $5K+ fit the\n// swarm heads read (five_k_shows); nothing wrote it, so every test read 0 $5K+ shows. Source: Typeform vo5b0ncp liquid\n// cash answer (field q38RpQuP1ia2): 'Less Than $5k' -> N; '$5,000 to $10,000' and up -> Y. Latest answer per email wins.\n// Writes ONLY blank Q cells on rows whose email answered; never overwrites a filled Q. Rollback: deactivate this workflow\n// and clear the cells it wrote (each run's ranges are in its output count; Q was blank on every row before 14 Dec).\nconst LIQ = 'q38RpQuP1ia2';\nconst SID = '1Td5ePA32TMZDNABUHpl0eU3SDfDvBH1Ktb4Xnaadx40';\nconst tf = (($('Typeform responses').first().json || {}).items) || [];\nconst when = (r) => String(r.submitted_at || r.landed_at || '');\nconst ans = {};\nfor (const r of tf.slice().sort((a, b) => when(a).localeCompare(when(b)))) {\n  let em = '', liq = '';\n  for (const a of (r.answers || [])) {\n    if (a.type === 'email') em = a.email;\n    const f = a.field || {};\n    if (f.id === LIQ || f.ref === LIQ) liq = (a.choice && a.choice.label) || a.text || '';\n  }\n  em = String(em || (r.hidden || {}).email || '').trim().toLowerCase();\n  if (!em || !liq) continue;\n  if (/less than/i.test(liq)) ans[em] = 'N';\n  else if (/\\$\\s?(5|10|20|50),000/.test(liq)) ans[em] = 'Y';\n}\nconst rows = (($('Tracker rows').first().json || {}).values) || [];\nconst data = [];\nlet y = 0, n = 0;\nrows.forEach((r, i) => {\n  if (!r || !r[0] || String(r[0]).startsWith('Person')) return;\n  if (String(r[16] || '').trim() !== '') return;\n  const em = String(r[0]).split('|')[0].trim().toLowerCase();\n  const v = ans[em]; if (!v) return;\n  data.push({ range: \"'Tracker (per booking)'!Q\" + (27 + i), values: [[v]] });\n  if (v === 'Y') y++; else n++;\n});\nif (!data.length) return [];\nreturn [{ json: { url: 'https://sheets.googleapis.com/v4/spreadsheets/' + SID + '/values:batchUpdate',\n  body: { valueInputOption: 'RAW', data }, writes: data.length, y, n, answers: Object.keys(ans).length } }];\n"
+ },
+ "sha256_live": {
+  "Plan Q writes": "4d513dd2889fe3b0fb87bf755ca7de3e801bdeeb14b80355ab5786e76269a930"
+ }
+}
