@@ -1,0 +1,145 @@
+"""Property tests for the Close head (house-rules/scripts/close_head.py; swarm build 14 Dec 2026).
+Rule ids: CH-PAID, CH-RATE, CH-GRADE, CH-COVER, CH-NEAR, CH-LEVERS, CH-RUBRIC, CH-DECIDER, CH-FIT, CH-DECIDE, CH-SEND,
+CH-ANDY.
+"""
+import datetime as dt
+import os
+import sys
+import unittest
+
+from hypothesis import given, strategies as st
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
+import close_head as ch  # noqa: E402
+
+DAY = dt.date(2026, 12, 15)
+b = st.one_of(st.none(), st.booleans())
+call = st.fixed_dictionaries({
+    "call_date": st.integers(0, 70).map(lambda n: (DAY - dt.timedelta(days=n)).isoformat()),
+    "closer": st.sampled_from(["Jay", "Louis", None]),
+    "showed": st.booleans(), "cash": st.one_of(st.none(), st.sampled_from([0.0, 1000.0, 1999.0, 2000.0, 12000.0])),
+    "fit": st.booleans(), "money_stated": st.booleans(), "wants_now": st.booleans(), "final_no": st.booleans(),
+    "followup_recorded": st.booleans(), "recorded": st.booleans(),
+    "red_flags": st.lists(st.sampled_from(["partner", "budget", "trader_only", "later"]), max_size=2),
+    "objection_isolated": b, "pitch_tied_to_discovery": b, "link_live": b, "decider_on_call": b,
+    "rubric_score": st.one_of(st.none(), st.integers(0, 100)),
+})
+
+
+def run(calls, **kw):
+    return ch.decide({"date": DAY.isoformat(), "calls": calls, **kw})
+
+
+class Paid(unittest.TestCase):
+    @given(st.lists(call, max_size=30))
+    def test_rate_is_payments_over_held_in_window(self, calls):
+        v = run(calls)
+        win = [c for c in calls if 0 < (DAY - dt.date.fromisoformat(c["call_date"])).days <= 30 and c["showed"]]
+        want = None if not win else round(sum((c["cash"] or 0) >= 2000 for c in win) / len(win), 4)
+        self.assertEqual(v["close_rate_30d"], want)
+        self.assertEqual(v["held_30d"], len(win))
+
+    def test_stage_never_counts(self):
+        c = {"call_date": "2026-12-10", "closer": "Jay", "cash": 0.0, "stage": "closed"}
+        self.assertEqual(run([c])["close_rate_30d"], 0.0)
+        self.assertEqual(run([dict(c, cash=1999.0)])["close_rate_30d"], 0.0)  # under $2K is not high-ticket
+        self.assertEqual(run([dict(c, cash=2000.0)])["close_rate_30d"], 1.0)
+
+    def test_missing_payment_lookup_flagged(self):
+        v = run([{"call_date": "2026-12-10", "closer": "Jay"}])
+        self.assertTrue(any(f.startswith("CH-PAID") for f in v["flags"]))
+
+
+class Grade(unittest.TestCase):
+    def test_dec_numbers(self):
+        """Dec-shaped: 30 held, 2 paid $12K, 60 booked, show 50%, CPBC $474 -> implied ROAS ~0.84; 14% doubles it."""
+        calls = [{"call_date": "2026-12-10", "closer": "Jay", "cash": 12000.0 if i < 2 else 0.0} for i in range(30)]
+        v = run(calls, booked_30d=60, show_rate_30d=0.5, cpbc_30d=474.0)
+        g = v["grade"]
+        self.assertEqual(g["cash_per_booked_call"], 400.0)
+        self.assertEqual(g["cash_per_held_call"], 800.0)
+        self.assertAlmostEqual(g["implied_roas_at"]["14%"] / g["implied_roas_now"], 0.14 / (2 / 30), places=1)
+        self.assertGreater(g["implied_roas_at"]["14%"], 2 * g["implied_roas_now"] - 0.01)
+
+
+class Cover(unittest.TestCase):
+    @given(st.integers(3, 12), st.integers(0, 12))
+    def test_card_below_90(self, n, rec):
+        rec = min(rec, n)
+        calls = [{"call_date": "2026-12-10", "closer": "Jay", "cash": 0.0, "recorded": i < rec} for i in range(n)]
+        cards = [c for c in run(calls)["hq_cards"] if c["to"] == "data-head"]
+        self.assertEqual(bool(cards), rec / n < 0.90)
+
+
+class Near(unittest.TestCase):
+    @given(st.lists(call, max_size=30))
+    def test_near_miss_definition(self, calls):
+        v = run(calls)
+        for n in v["near_misses"]:
+            self.assertLessEqual((DAY - dt.date.fromisoformat(n["call_date"])).days, 21)
+        want = [c for c in calls if (DAY - dt.date.fromisoformat(c["call_date"])).days <= 21 and c["showed"] and c["fit"]
+                and c["money_stated"] and c["wants_now"] and (c["cash"] or 0) < 2000 and not c["final_no"]
+                and not c["followup_recorded"]]
+        self.assertEqual(len(v["near_misses"]), len(want))
+        self.assertEqual(v["card_allowed"], bool(want))
+        self.assertEqual(v["card_question"] is not None, bool(want))
+
+    def test_pending_card_blocks(self):
+        c = {"call_date": "2026-12-12", "showed": True, "fit": True, "money_stated": True, "wants_now": True, "cash": 0.0}
+        self.assertTrue(run([c])["card_allowed"])
+        self.assertFalse(run([c], pending_card=True)["card_allowed"])
+
+
+class Send(unittest.TestCase):
+    @given(st.lists(call, max_size=20))
+    def test_never_sends_and_every_move_has_projection(self, calls):
+        v = run(calls, open_decisions=[{"since": "2026-12-04", "what": "$1K refundable deposit"}])
+        self.assertFalse(v["sends_allowed"])
+        for m in v["moves"]:
+            self.assertTrue(m["gated"])
+            p = m["projection"]
+            self.assertTrue(p["short"] and p["long"] and p["because"])
+        self.assertTrue(any("deposit" in a for a in v["morning_asks"]))
+
+
+class Levers(unittest.TestCase):
+    def closable(self, n, **kw):
+        return [dict({"call_date": "2026-12-10", "closer": "Jay", "cash": 0.0, "fit": True, "money_stated": True,
+                      "wants_now": True}, **kw) for _ in range(n)]
+
+    def test_link_lever_coaching_is_a_draft(self):
+        v = run(self.closable(6, link_live=False))
+        self.assertTrue(any("Jay" in a and "link_live" in a for a in v["morning_asks"]))
+        self.assertFalse(run(self.closable(4, link_live=False))["morning_asks"])  # under 5 calls: no claim
+
+    def test_operator_agreement(self):
+        v = run(self.closable(1, operator_20k=True, shown_agreement=False))
+        self.assertTrue(any("shown_agreement" in a for a in v["morning_asks"]))
+
+    def test_rubric(self):
+        v = run(self.closable(5, rubric_score=40))
+        self.assertTrue(any("rubric" in a for a in v["morning_asks"]))
+
+    def test_decider_card(self):
+        v = run(self.closable(5, decider_on_call=False) + self.closable(5, decider_on_call=True))
+        self.assertTrue(any(c["to"] == "show-head" for c in v["hq_cards"]))
+        v = run(self.closable(2, decider_on_call=False) + self.closable(8, decider_on_call=True))
+        self.assertFalse(any(c["to"] == "show-head" for c in v["hq_cards"]))
+
+    def test_fit_card(self):
+        v = run(self.closable(10, red_flags=["budget"]))
+        self.assertTrue(any(c["to"] == "ads-head" for c in v["hq_cards"]))
+        self.assertEqual(v["close_by_tier"]["flagged"]["held"], 10)
+
+
+class Decide(unittest.TestCase):
+    def test_age(self):
+        v = run([], open_decisions=[{"since": "2026-12-10", "what": "x"}])
+        self.assertFalse(v["morning_asks"])
+        v = run([], open_decisions=[{"since": "2026-12-08", "what": "x"}])
+        self.assertTrue(v["morning_asks"])
+
+
+if __name__ == "__main__":
+    unittest.main()

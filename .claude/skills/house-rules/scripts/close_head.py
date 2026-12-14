@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Close head rule engine: the daily close-rate agent acts only on what this file decides (coordinator brief 14 Dec
+2026: close rate is the biggest cash-ROAS lever, ~6-7% now; 14% roughly doubles ROAS; Goals Board target 20%).
+Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Callix rubric 9 Dec, Dec closable read
+10 Dec, close model 11 Dec (Slite TqOE5IJ19cmWUV, wHkZGoi410V6wz).
+
+  CH-PAID     a call is "paid" only from payments (Callix list_payments / Whop / Stripe): net high-ticket cash of
+              PAID_MIN ($2K) or more by that prospect after the call. Callix call stage never counts (late payers stay
+              no_close; avatar audit 3 Dec).
+  CH-RATE     close rate on held calls dated in the WINDOW days before the run date, overall, per closer and per lead
+              tier ("clean" = none of the 4 red flags of close-model-dec11, "flagged" = any), plus the 30 days before.
+  CH-GRADE    shared grade (review 14 Dec): cash per booked call (cash from calls in the window / booked calls in the
+              window) and cash per held call; implied cash ROAS = show x close x cash per deal / CPBC, now and at the
+              14% and 20% marks.
+  CH-COVER    recorded share of held calls per closer (14 days). A closer under COVER_MIN with 3+ held calls = a
+              [Close→Data] card: those calls are invisible to grading (Jay's notetaker missed 83 meetings).
+  CH-NEAR     near-miss = closable (showed, trading fit, money stated before price, wants now), unpaid, call within
+              NEAR_DAYS, not marked final no, and no recorded follow-up call. Listed with its stopper. Re-close messages
+              are DRAFTS; sending needs Andy or Louis (gated).
+  CH-LEVERS   per closer, on closable calls in the window (5+): rate of each lever from the deep dive and Dec read:
+              objection isolated, pitch tied to discovery, link or deposit live on the call, decider on the call, and
+              shown written agreement on $20K+/mo operator calls. A lever under LEVER_MIN = a coaching DRAFT for the
+              morning ask (Andy/Louis decide what reaches the closer; nothing is said on a closer's behalf).
+  CH-RUBRIC   Callix "Closer behaviours before payment (v1)" / pre-price framework score averaged per closer (graded
+              calls only); under RUBRIC_MIN on 5+ graded calls joins that closer's coaching draft.
+  CH-DECIDER  decider absent on 30%+ of closable unpaid calls (5+) = a [Close→Show] card: confirm the decider
+              attends at confirmation (Show owns pre-call messages).
+  CH-FIT      qualified share (held calls with no red flag) under the 70% KPI on 10+ held calls = a [Close→Ads] card.
+  CH-DECIDE   open decisions (e.g. $1K refundable deposit, open since 4 Dec) 7+ days old = MORNING ASK lines.
+  CH-SEND     sends_allowed is always false: the Close head never messages leads or clients and never sends coaching
+              or commitments to closers itself (hook H2 blocks send tools in close-head runs).
+  CH-ANDY     one card per run, only when there are near-misses with drafts and no Close head card is pending.
+  SW-*        joint cards, answers, run card, research, memory, onboarding, projections: swarm.py.
+
+Usage: close_head.py check <inputs.json> [verdict.json]
+"""
+import datetime as dt
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import swarm  # noqa: E402
+
+PAID_MIN = 2000.0
+WINDOW = 30
+NEAR_DAYS = 21
+COVER_DAYS = 14
+COVER_MIN = 0.90
+LEVER_MIN = 0.80
+LEVER_N = 5
+RUBRIC_MIN = 50.0
+DECIDER_MAX = 0.30
+FIT_MIN_HELD = 10
+DECIDE_DAYS = 7
+MARKS = (0.14, 0.20)
+RECLOSE_RATE = 0.10  # estimate: share of near-misses a dated re-close turns into cash; no measured base yet
+LEVERS = ("objection_isolated", "pitch_tied_to_discovery", "link_live", "decider_on_call")
+OPERATOR_LEVER = "shown_agreement"  # only on $20K+/mo operator calls
+CARD_QUESTION = "[Close head] Approve these re-close drafts? (Andy or Louis)"
+
+
+def d(s):
+    return dt.date.fromisoformat(s)
+
+
+def in_window(c, start, end):
+    return start <= d(c["call_date"]) < end
+
+
+def is_paid(c):
+    return float(c.get("cash") or 0.0) >= PAID_MIN
+
+
+def held(calls):
+    return [c for c in calls if c.get("showed", True)]
+
+
+def rate(calls):
+    h = held(calls)
+    return None if not h else round(sum(is_paid(c) for c in h) / len(h), 4)
+
+
+def tier(c):
+    return "flagged" if c.get("red_flags") else "clean"
+
+
+def closable(c):
+    return bool(c.get("showed", True) and c.get("fit") and c.get("money_stated") and c.get("wants_now"))
+
+
+def by(calls, key):
+    out = {}
+    for c in calls:
+        out.setdefault(key(c), []).append(c)
+    return dict(sorted(out.items()))
+
+
+def implied_roas(show, close, cash_per_deal, cpbc):
+    if not show or close is None or not cash_per_deal or not cpbc:
+        return None
+    return round(show * close * cash_per_deal / cpbc, 2)
+
+
+def projection_reclose(n, cash_per_deal):
+    deals = n * RECLOSE_RATE
+    return {"metric": "cash from near-misses", "short": f"+{deals:.1f} deals / ~${deals * cash_per_deal:,.0f} in 7 days",
+            "long": f"+{deals * 1.5:.1f} deals / ~${deals * 1.5 * cash_per_deal:,.0f} in 30 days", "horizon_days": 30,
+            "confidence": "low",
+            "because": f"{n} closable calls said yes to the fit but never paid; a dated re-close usually recovers some "
+                       f"(estimate {RECLOSE_RATE:.0%}, no measured base yet)"}
+
+
+def projection_coach(closer, lever, now, held_30d):
+    lift = 0.02
+    return {"metric": f"close rate ({closer})", "short": f"{now:.0%} lever rate; close rate flat in 7 days (coaching lag)",
+            "long": f"+{lift:.0%} close rate over 30 days (~{held_30d * lift:.1f} more deals)", "horizon_days": 30,
+            "confidence": "low",
+            "because": f"{lever} separated buyers from non-buyers in the 9 Dec deep dive and 10 Dec read"}
+
+
+def decide(inp):
+    day = d(inp["date"])
+    calls = inp.get("calls", [])
+    win = [c for c in calls if in_window(c, day - dt.timedelta(days=WINDOW), day)]
+    prev = [c for c in calls if in_window(c, day - dt.timedelta(days=2 * WINDOW), day - dt.timedelta(days=WINDOW))]
+    cover = [c for c in calls if in_window(c, day - dt.timedelta(days=COVER_DAYS), day)]
+    hw = held(win)
+    close = rate(win)
+    flags, wanted, coaching, asks, moves = [], [], {}, [], []
+    week = swarm.week_key(inp["date"])
+
+    # CH-GRADE
+    cash = sum(float(c.get("cash") or 0.0) for c in hw)
+    deals = sum(is_paid(c) for c in hw)
+    booked = inp.get("booked_30d")
+    show = inp.get("show_rate_30d")
+    cpd = (cash / deals) if deals else inp.get("cash_per_deal_fallback")
+    grade = {"cash_window": round(cash, 2), "deals": deals, "held": len(hw), "booked": booked,
+             "cash_per_booked_call": round(cash / booked, 2) if booked else None,
+             "cash_per_held_call": round(cash / len(hw), 2) if hw else None,
+             "cash_per_deal": None if cpd is None else round(cpd, 2),
+             "implied_roas_now": implied_roas(show, close, cpd, inp.get("cpbc_30d")),
+             "implied_roas_at": {f"{m:.0%}": implied_roas(show, m, cpd, inp.get("cpbc_30d")) for m in MARKS}}
+
+    # CH-COVER
+    coverage = {}
+    for name, cs in by(held(cover), lambda c: c.get("closer") or "unknown").items():
+        share = sum(bool(c.get("recorded")) for c in cs) / len(cs)
+        coverage[name] = {"held": len(cs), "recorded_share": round(share, 4)}
+        if len(cs) >= 3 and share < COVER_MIN:
+            key = f"cover-{name.lower()}-{week}"
+            wanted.append({"key": key, "section": "joint", "from": "close-head", "to": "data-head",
+                           "name": swarm.card_name("close-head", "data-head", key,
+                                                   f"{name}: {share:.0%} of {len(cs)} held calls recorded (14d); "
+                                                   "fix capture so these calls can be graded")})
+
+    # CH-NEAR
+    near = []
+    for c in calls:
+        age = (day - d(c["call_date"])).days
+        if 0 <= age <= NEAR_DAYS and closable(c) and not is_paid(c) and not c.get("final_no") \
+                and not c.get("followup_recorded"):
+            near.append({"call_id": c.get("call_id"), "call_date": c["call_date"], "closer": c.get("closer"),
+                         "stopper": c.get("stopper") or "unknown", "followup_dated": bool(c.get("followup_dated"))})
+    near.sort(key=lambda x: x["call_date"], reverse=True)
+    if near:
+        moves.append({"move": "re-close drafts", "gated": True, "n": len(near),
+                      "projection": projection_reclose(len(near), cpd or 0.0)})
+
+    # CH-LEVERS + CH-RUBRIC (coaching drafts, never sent by the head)
+    levers = {}
+    for name, cs in by([c for c in hw if closable(c)], lambda c: c.get("closer") or "unknown").items():
+        row = {"closable": len(cs)}
+        for lv in LEVERS:
+            seen = [c for c in cs if c.get(lv) is not None]
+            row[lv] = None if not seen else round(sum(bool(c[lv]) for c in seen) / len(seen), 4)
+            if len(seen) >= LEVER_N and row[lv] < LEVER_MIN:
+                coaching.setdefault(name, []).append(f"{lv} {row[lv]:.0%} on {len(seen)} closable calls")
+        ops = [c for c in cs if c.get("operator_20k") and c.get(OPERATOR_LEVER) is not None]
+        row[OPERATOR_LEVER] = None if not ops else round(sum(bool(c[OPERATOR_LEVER]) for c in ops) / len(ops), 4)
+        if ops and row[OPERATOR_LEVER] < LEVER_MIN:
+            coaching.setdefault(name, []).append(f"{OPERATOR_LEVER} {row[OPERATOR_LEVER]:.0%} on {len(ops)} $20K+ operator calls")
+        levers[name] = row
+    rubric = {}
+    for name, cs in by(hw, lambda c: c.get("closer") or "unknown").items():
+        g = [float(c["rubric_score"]) for c in cs if c.get("rubric_score") is not None]
+        rubric[name] = {"graded": len(g), "avg": round(sum(g) / len(g), 1) if g else None}
+        if len(g) >= LEVER_N and sum(g) / len(g) < RUBRIC_MIN:
+            coaching.setdefault(name, []).append(f"pre-price rubric avg {sum(g) / len(g):.0f}/100 on {len(g)} calls")
+    for name, items in sorted(coaching.items()):
+        held_n = len([c for c in hw if (c.get("closer") or "unknown") == name])
+        first = items[0].split(" ")[0]
+        asks.append(f"Coaching draft for {name} (Andy or Louis decides if and how it reaches them): " + "; ".join(items))
+        moves.append({"move": f"coaching draft {name}", "gated": True,
+                      "projection": projection_coach(name, first, levers.get(name, {}).get(first) or 0.0, held_n)})
+
+    # CH-DECIDER
+    lost = [c for c in hw if closable(c) and not is_paid(c) and c.get("decider_on_call") is not None]
+    absent = [c for c in lost if not c["decider_on_call"]]
+    if len(lost) >= LEVER_N and len(absent) / len(lost) >= DECIDER_MAX:
+        key = f"decider-{week}"
+        wanted.append({"key": key, "section": "show-head", "from": "close-head", "to": "show-head",
+                       "name": swarm.card_name("close-head", "show-head", key,
+                                               f"decider absent on {len(absent)}/{len(lost)} closable unpaid calls (30d); "
+                                               "confirm the decider attends at confirmation")})
+
+    # CH-FIT
+    qualified = None
+    if hw:
+        qualified = round(sum(tier(c) == "clean" for c in hw) / len(hw), 4)
+        if len(hw) >= FIT_MIN_HELD and qualified < swarm.KPIS["close-head"]["qualified_share"][0]:
+            key = f"fit-{week}"
+            wanted.append({"key": key, "section": "ads-head", "from": "close-head", "to": "ads-head",
+                           "name": swarm.card_name("close-head", "ads-head", key,
+                                                   f"only {qualified:.0%} of {len(hw)} held calls had no red flag (goal "
+                                                   "70%); which ads bring flagged leads?")})
+
+    # CH-DECIDE
+    for od in inp.get("open_decisions", []):
+        if (day - d(od["since"])).days >= DECIDE_DAYS:
+            asks.append(f"Decision open since {od['since']}: {od['what']} (owner {od.get('owner', 'Andy+Louis')})")
+
+    if close is None:
+        flags.append("CH-RATE: no held calls in the window")
+    elif close < swarm.KPIS["close-head"]["close_rate_held"][0]:
+        flags.append(f"CH-RATE: {WINDOW}d close rate {close:.1%} by payments, under 20% (next mark 14%)")
+    unknown_pay = [c for c in hw if c.get("cash") is None]
+    if unknown_pay:
+        flags.append(f"CH-PAID: {len(unknown_pay)} held calls have no payment lookup; check list_payments before trusting the rate")
+
+    cards = swarm.new_cards(wanted, inp.get("open_cards", []))
+    allowed = bool(near) and not inp.get("pending_card")
+    return {
+        "date": inp["date"], "head": "close-head",
+        "close_rate_30d": close, "close_rate_prior_30d": rate(prev), "held_30d": len(hw),
+        "close_by_closer": {k: {"held": len(held(v)), "close": rate(v)} for k, v in by(win, lambda c: c.get("closer") or "unknown").items()},
+        "close_by_tier": {k: {"held": len(held(v)), "close": rate(v)} for k, v in by(win, tier).items()},
+        "qualified_share": qualified, "grade": grade, "coverage_14d": coverage, "levers": levers, "rubric": rubric,
+        "near_misses": near, "moves": moves, "morning_asks": asks, "sends_allowed": False,
+        "hq_cards": cards, "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
+        "run_card": f"[Close run {inp['date']}]", "flags": flags,
+        "research_required": swarm.stuck("close-head", inp.get("kpi_history", []), inp.get("changes", []), inp["date"],
+                                         has_move=bool(moves)),
+        "memory_pages": [swarm.MEMORY["close-head"], swarm.MEMORY["shared"]],
+        **swarm.onboarding("close-head"),
+        "card_allowed": allowed, "card_question": CARD_QUESTION if allowed else None,
+    }
+
+
+def main(argv):
+    if len(argv) < 3 or argv[1] != "check":
+        print(__doc__.split("Usage:")[1].strip())
+        return 2
+    with open(argv[2]) as f:
+        out = json.dumps(decide(json.load(f)), indent=1)
+    if len(argv) > 3:
+        with open(argv[3], "w") as f:
+            f.write(out + "\n")
+    print(out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
