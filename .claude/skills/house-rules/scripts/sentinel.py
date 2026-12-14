@@ -30,6 +30,7 @@ Usage: sentinel.py dispatch <events.json> <dispatch_rows.json> <control.json> [n
 """
 import datetime as dt
 import json
+import os
 import sys
 from zoneinfo import ZoneInfo
 
@@ -38,8 +39,17 @@ ACCOUNT = "2389616335178001"
 EXEC_WF = "23Jw80ESPSQMr2mn"
 SENTINEL_WF = "BeiqAgsXeOCRoDZN"
 DISPATCH_TRIGGER = "trig_01Ev3M5xUf6RvEtWwEJrbsVH"
-HEAD_TRIGGERS = {"ads-head": "trig_015ikMHBhRhJNX94zdYZ4xz7", "show-head": "trig_017z8RoWPp8kFqmWsE4A39fj",
-                 "close-head": "trig_01SJLfGC1ktDuhRFFoSmseNi", "data-head": "trig_01CXiEiiahdfUReaRy1NJjQh"}  # poke-only fresh-session event tasks
+# Poke-only fresh-session event tasks, per Claude project. The bg-clone project ("Shared BG") took over the heads on
+# 14 Dec 2026 (/mnt/project-files/swarm/handover-2026-12-14/trigger-map.md); its Default environment sets
+# BG_PROJECT=bg-clone. Unset or unknown = bg-marketing.
+PROJECT_HEAD_TRIGGERS = {
+    "bg-marketing": {"ads-head": "trig_015ikMHBhRhJNX94zdYZ4xz7", "show-head": "trig_017z8RoWPp8kFqmWsE4A39fj",
+                     "close-head": "trig_01SJLfGC1ktDuhRFFoSmseNi", "data-head": "trig_01CXiEiiahdfUReaRy1NJjQh"},
+    "bg-clone": {"ads-head": "trig_018MvcWG5WPLD29X5mrpHckv", "show-head": "trig_017M8Q6SCFzBmkkqKkYa3DHc",
+                 "close-head": "trig_01Gs5GQuKxFUjT7CxSmfSgCg", "data-head": "trig_01XTx8veuyYSQ4Y3uFRSmTFd"},
+}
+PROJECT = os.environ.get("BG_PROJECT", "bg-marketing")
+HEAD_TRIGGERS = PROJECT_HEAD_TRIGGERS.get(PROJECT, PROJECT_HEAD_TRIGGERS["bg-marketing"])
 # An owner with no event task yet is routed to the head that covers it (payments go to the Close head until a Cash head).
 HEAD_FALLBACK = {"cash-head": "close-head"}
 COORDINATOR_TRIGGERS = {"trig_01QpmmZp14q8e8k5UNfN16QM"}
