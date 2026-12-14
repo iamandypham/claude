@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Show head rule engine: the daily show-rate agent acts only on what this file decides (Andy 14 Dec 2026: build the
 other heads; Ads and Show "have to work together to get cost per booked call under 250 while keeping show rate above
-60%"). Show rate is the tracker's (per-booking Call Outcome), counted by ads_math.show_rate (SHOW rule SR-1).
+60%"). Show rate is the tracker's (per-booking Call Outcome), counted by ads_math.show_rate (SR-2, Andy 14 Dec 03:53Z:
+cancels count as no-shows, "we paid for the bookings but didnt take it").
 
-  SH-RATE     show rate on calls dated in the 7 days before the run date (decided calls only; cancelled and unknown
-              left out), plus the 7 days before that for the trend.
+  SH-RATE     show rate on calls dated in the 7 days before the run date: showed / (showed + no-show + cancelled);
+              unknown left out. Plus the 7 days before that for the trend.
+  SH-CANCEL   (Andy 14 Dec 03:53Z "have to fix cancels too") 7d cancel rate is a Show head KPI and lever; over
+              CANCEL_MAX = flag + research (who cancelled and why: 1-5 Dec cancels were all ours, Jay 32 / Nathan 9,
+              mostly long-dated bookings). Fixes are drafts for Andy; the head never changes calendars itself.
   SH-SET      an ad set with 5+ decided calls in the last 14 days and show rate under 50% = a [Show→Ads] card: judge
               that set on cost per showed call, not CPBC alone.
   SH-UNKNOWN  past calls with no outcome are listed for marking (never counted as no-shows).
@@ -32,6 +36,7 @@ SET_MIN_DECIDED = 5
 SET_FLOOR = 0.50
 ANDY_MIN_DECIDED = 10
 UNKNOWN_MAX = 0.20   # estimate (14 Dec)
+CANCEL_MAX = 0.15    # estimate (14 Dec): no agreed target yet; Andy to set
 SET_ATTR_MIN = 0.80  # estimate (14 Dec): same bar as TG-COVER
 
 
@@ -41,7 +46,7 @@ def window(calls, start, end):
 
 
 def decided(calls):
-    return [c for c in calls if ads_math.outcome_class(c.get("outcome")) in ("showed", "noshow")]
+    return [c for c in calls if ads_math.outcome_class(c.get("outcome")) in ("showed", "noshow", "cancelled")]
 
 
 def decide(inp):
@@ -88,10 +93,16 @@ def decide(inp):
         flags.append(f"SH-RATE: 7d show rate {rate:.0%} under 60%")
     if rate is None:
         flags.append("SH-RATE: no decided calls in the last 7 days")
+    cancel = ads_math.cancel_rate([c.get("outcome") for c in last7])
+    if cancel is not None and cancel > CANCEL_MAX:
+        flags.append(f"SH-CANCEL: 7d cancel rate {cancel:.0%} over {CANCEL_MAX:.0%}; find who cancelled and why")
 
     cpbc = inp.get("ads_cpbc_7d")
     joint = swarm.joint_card(inp["date"], cpbc, rate)
-    if joint:
+    if joint and hold:
+        # Review 14 Dec: the joint card reads tracker CPBC; on untrusted data it is held like every other move.
+        held.append({"rule": "SW-JOINT", "key": joint["key"], "held_because": hold})
+    elif joint:
         wanted.append(joint)
     n7 = len(decided(last7))
     andy = (rate is not None and rate < swarm.SHOW_GOAL and n7 >= ANDY_MIN_DECIDED
@@ -107,6 +118,7 @@ def decide(inp):
         "date": inp["date"], "head": "show-head", "inputs_stamp": inp.get("_stamp"),
         "show_rate_7d": None if rate is None else round(rate, 4), "decided_7d": n7,
         "show_rate_prior_7d": None if prior is None else round(prior, 4),
+        "cancel_rate_7d": None if cancel is None else round(cancel, 4),
         "joint_ok": swarm.joint_ok(cpbc, rate), "ads_cpbc_7d": cpbc,
         "per_set_14d": {k: {"decided": len(decided([{"outcome": o} for o in v])),
                             "show_rate": ads_math.show_rate(v)} for k, v in sorted(per_set.items())},

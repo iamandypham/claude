@@ -79,12 +79,13 @@ class ShowHead(unittest.TestCase):
                               "freshness": {"spend": "verified", "bookings": "verified", "meta_status": "verified"}})
         last7 = [x for x in calls if DAY - dt.timedelta(days=7) <= dt.date.fromisoformat(x["call_date"]) < DAY]
         s = sum(x["outcome"] in ("showed", "closer_miss") for x in last7)
-        n = sum(x["outcome"] == "noshow" for x in last7)
+        n = sum(x["outcome"] in ("noshow", "cancelled", "rescheduled") for x in last7)  # SR-2: cancels count as no-shows
         self.assertEqual(v["show_rate_7d"], None if s + n == 0 else round(s / (s + n), 4))
         self.assertEqual(v["card_allowed"], v["show_rate_7d"] is not None and s / (s + n) < 0.60 and s + n >= 10
                          and not pending and v["unknown_share_14d"] <= 0.20)  # SH-TRUTH
         self.assertEqual(any(k["key"].startswith("joint-") for k in v["hq_cards"]),
-                         not swarm.joint_ok(c, None if s + n == 0 else s / (s + n)))
+                         not swarm.joint_ok(c, None if s + n == 0 else s / (s + n))
+                         and v["unknown_share_14d"] <= 0.20)  # review 14 Dec: the joint card is held on untrusted data
         for k in v["hq_cards"]:
             if k["key"].startswith("show-"):
                 st_ = v["per_set_14d"][k["key"].split("-", 1)[1].rsplit("-2026", 1)[0]]
