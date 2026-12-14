@@ -15,8 +15,8 @@ issued.
   DH-LIVE     the verdict's inputs_stamp must be one of the builder's recent stamps for that head (last 30 runs) and,
               in hook H4, the record's date must be the run's ET date (DH-DATE).
   DH-FRESH    spend and cash older than 26h, bookings older than 6h, or a failed source = not verified (builder).
-  DH-CASH / DH-SPEND / DH-BOOK / DH-UNLINK / DH-UNKNOWN / DH-HEALTH / DH-PENDING / DH-CLOSE   builder issues (see the
-              n8n node). The close record (Close head, CR-* in the node) is the fourth head.
+  DH-CASH / DH-SPEND / DH-BOOK / DH-UNLINK / DH-UNKNOWN / DH-HEALTH / DH-PENDING / DH-CLOSE / DH-BACKOUT   builder
+              issues (see the n8n node; DH-BACKOUT = backed-out summary missing/stale, node "Add backed-out"). The close record (Close head, CR-* in the node) is the fourth head.
   DH-ROUTE    each issue is a FIX (the Data head fixes it under the standing approval: backup first, rollback named,
               test after) or a TASK to its owner in Swarm HQ (Jay, Nathan, Louis or Andy), never both; open tasks are
               not re-created.
@@ -78,6 +78,8 @@ ROUTES = [
     ("DH-UNKNOWN", "", "fix", "data-head", "Trace each unknown-source booking by landing URL / Callix journey and set "
                                            "its source; note the ones that can't be traced."),
     ("DH-FRESH", "", "fix", "data-head", "Re-run the stale source's sync and confirm the builder reads it fresh."),
+    ("DH-BACKOUT", "", "fix", "data-head", "Open n8n irU4rRi1CSwNNRJq executions: fix the failing read (Calendly PAT, "
+                                           "Project Blue key, GHL token) or re-run it, then re-run the builder."),
     ("DH-CLOSE", "tracker cash", "fix", "data-head", "Find the Callix payment for each $2K+ tracker cash row (link it to "
                                                      "the prospect, UNLINK flow) or correct the tracker cash."),
     ("DH-CLOSE", "", "fix", "data-head", "Fix the close record source: Callix calls/payments read, or prospects whose "

@@ -9,6 +9,12 @@ cancels count as no-shows, "we paid for the bookings but didnt take it").
   SH-CANCEL   (Andy 14 Dec 03:53Z "have to fix cancels too") 7d cancel rate is a Show head KPI and lever; over
               CANCEL_MAX = flag + research (who cancelled and why: 1-5 Dec cancels were all ours, Jay 32 / Nathan 9,
               mostly long-dated bookings). Fixes are drafts for Andy; the head never changes calendars itself.
+  SH-BACKOUT  (Andy 14 Dec 15:40Z: "the people that texted that they were out, we cancel those guys. We have to track
+              that too and try and minimize that"; a move "is just a reschedule ... counted differently") backed-out
+              rate = lead-decided cancels that were not moved (out + time clash, BO-* in n8n irU4rRi1CSwNNRJq) / DFY
+              bookings, by ET booking week, from the builder's show record "backed_out". KPI = the last 4 complete weeks
+              pooled; over BACKOUT_MAX = flag with the top reasons. Missing or stale data = flag for the Data head
+              (DH-BACKOUT), never a guess. Fixes are drafts for Andy (lead messages, page and calendar changes).
   SH-SET      an ad set with 5+ decided calls in the last 14 days and show rate under 50% = a [Show→Ads] card: judge
               that set on cost per showed call, not CPBC alone.
   SH-UNKNOWN  past calls with no outcome are listed for marking (never counted as no-shows).
@@ -38,6 +44,9 @@ ANDY_MIN_DECIDED = 10
 UNKNOWN_MAX = 0.20   # estimate (14 Dec)
 CANCEL_MAX = 0.15    # estimate (14 Dec): no agreed target yet; Andy to set
 SET_ATTR_MIN = 0.80  # estimate (14 Dec): same bar as TG-COVER
+BACKOUT_MAX = 0.05   # estimate (14 Dec): baseline 26 Nov-13 Dec ~5% (9 out of ~180 bookings); Andy to set
+BACKOUT_WEEKS = 4
+BACKOUT_MIN_BOOKINGS = 20
 
 
 def window(calls, start, end):
@@ -47,6 +56,31 @@ def window(calls, start, end):
 
 def decided(calls):
     return [c for c in calls if ads_math.outcome_class(c.get("outcome")) in ("showed", "noshow", "cancelled")]
+
+
+def backout(inp):
+    """SH-BACKOUT: pooled rate over the last BACKOUT_WEEKS complete ET booking weeks before the run date."""
+    bo = inp.get("backed_out") or {}
+    day = dt.date.fromisoformat(inp["date"])
+    this_week = (day - dt.timedelta(days=day.weekday())).isoformat()
+    done = sorted((w for w in bo.get("weeks", []) if w.get("week", "") < this_week), key=lambda w: w["week"])
+    last = done[-BACKOUT_WEEKS:]
+    n = sum(int(w.get("bookings") or 0) for w in last)
+    b = sum(int(w.get("backed_out") or 0) for w in last)
+    hi = b + sum(int(w.get("unknown") or 0) + int(w.get("released_no_reply") or 0) for w in last)
+    reasons = {}
+    for w in last:
+        for k, v in (w.get("reasons") or {}).items():
+            reasons[k] = reasons.get(k, 0) + int(v or 0)
+    clash = sum(int(w.get("clash") or 0) for w in last)
+    if clash:
+        reasons["time_clash"] = clash
+    return {"ok": bool(bo.get("ok")), "weeks": [w["week"] for w in last], "bookings": n, "backed_out": b,
+            "rate": round(b / n, 4) if n else None, "rate_upper": round(hi / n, 4) if n else None,
+            "moved": sum(int(w.get("moved") or 0) for w in last),
+            "last_week": ({"week": last[-1]["week"], "rate": last[-1].get("rate"), "backed_out": last[-1].get("backed_out"),
+                           "bookings": last[-1].get("bookings")} if last else None),
+            "reasons": dict(sorted(reasons.items(), key=lambda kv: -kv[1]))}
 
 
 def decide(inp):
@@ -97,6 +131,14 @@ def decide(inp):
     if cancel is not None and cancel > CANCEL_MAX:
         flags.append(f"SH-CANCEL: 7d cancel rate {cancel:.0%} over {CANCEL_MAX:.0%}; find who cancelled and why")
 
+    bk = backout(inp)
+    if not bk["ok"]:
+        flags.append("SH-BACKOUT: no fresh backed-out data (DH-BACKOUT); Data head fixes it, no guess")
+    elif bk["rate"] is not None and bk["bookings"] >= BACKOUT_MIN_BOOKINGS and bk["rate"] > BACKOUT_MAX:
+        top = ", ".join(f"{k} {v}" for k, v in list(bk["reasons"].items())[:3] if v)
+        flags.append(f"SH-BACKOUT: {bk['backed_out']} of {bk['bookings']} bookings backed out ({bk['rate']:.0%}, "
+                     f"{len(bk['weeks'])}wk) over {BACKOUT_MAX:.0%}; top reasons: {top or 'none tagged'}")
+
     cpbc = inp.get("ads_cpbc_7d")
     joint = swarm.joint_card(inp["date"], cpbc, rate)
     if joint and hold:
@@ -119,6 +161,7 @@ def decide(inp):
         "show_rate_7d": None if rate is None else round(rate, 4), "decided_7d": n7,
         "show_rate_prior_7d": None if prior is None else round(prior, 4),
         "cancel_rate_7d": None if cancel is None else round(cancel, 4),
+        "backed_out_rate_4w": bk["rate"] if bk["ok"] else None, "backed_out": bk,
         "joint_ok": swarm.joint_ok(cpbc, rate), "ads_cpbc_7d": cpbc,
         "per_set_14d": {k: {"decided": len(decided([{"outcome": o} for o in v])),
                             "show_rate": ads_math.show_rate(v)} for k, v in sorted(per_set.items())},
