@@ -94,6 +94,14 @@ class CloseRecord(unittest.TestCase):
         rec, _, _ = self.run_close(n)
         self.assertEqual(sorted(str(c["callix_call_id"]) for c in rec["calls"]), ["None", "c1"])
 
+    def test_payment_repeated_across_pages_counted_once(self):
+        """Review 14 Dec: a payment that two pages both return must not double the cash."""
+        n = close_nodes([trow("a@zz.test", "2026-12-05")], jay=[call("c1", "pA", "2026-12-05")], prospects=[("pA", "a@zz.test")])
+        p = pay("pA", 3000, "2026-12-07", _id="P1")
+        n["Close payments 75d"] = [{"data": [p], "hasMore": True}, {"data": [p], "hasMore": False}]
+        rec, _, _ = self.run_close(n)
+        self.assertEqual(rec["calls"][0]["cash"], 3000)
+
     def test_payment_net_of_refunds_assigned_once_to_latest_call(self):
         n = close_nodes([trow("a@zz.test", "2026-11-20"), trow("a@zz.test", "2026-12-05"), trow("b@zz.test", "2026-12-06")],
                         jay=[call("c1", "pA", "2026-12-05")], prospects=[("pA", "a@zz.test")],
@@ -134,8 +142,9 @@ class CloseRecord(unittest.TestCase):
     @settings(max_examples=25, deadline=None)
     @given(st.lists(st.tuples(st.integers(-40, 0), st.integers(-70, 5), st.sampled_from(["showed", "noshow", "cancelled", ""])),
                     max_size=12))
-    def test_booked_30d_equals_ads_cpbc_denominator(self, spec):
-        """Audit 14 Dec: cash per booked call and CPBC share one booked count (CR-BOOKED = Build inputs bookings_30d)."""
+    def test_booked_30d_uses_the_ads_row_rule(self, spec):
+        """Audit 14 Dec: CR-BOOKED uses Build inputs' bookings_30d row test (Booked Date >= today-30). With every row on
+        a listed ad the two counts are equal; account-wide, close also counts rows with no Ad ID (review 14 Dec)."""
         import datetime as dt
         day = lambda k: (dt.date(2026, 12, 14) + dt.timedelta(days=k)).isoformat()
         rows = [trow(f"r{i}@zz.test", day(c), outcome=o, booked=day(b)) for i, (b, c, o) in enumerate(spec)]
@@ -215,9 +224,24 @@ class CloseHeadGrades(unittest.TestCase):
         self.assertEqual(merged[0].get(key), call.get(key))
         self.assertEqual(merged[0]["stopper"], GRADE["stopper"])
 
-    def test_grade_for_unknown_call_refused(self):
-        with self.assertRaises(ValueError):
-            ch.decide({"date": "2026-12-14", "calls": [builder_call(1, cash=0)], "grades": {"nope": GRADE}})
+    def test_grade_for_a_call_not_in_the_record_is_skipped(self):
+        """Review 14 Dec: ledger grades for calls aged out of the 60-day record must not fail the run."""
+        inp = {"date": "2026-12-14", "calls": [builder_call(1, cash=0)], "grades": {"nope": GRADE}}
+        self.assertEqual(ch.merge_judgment(inp), inp["calls"])
+        ch.decide(inp)
+
+    def test_head_may_name_only_an_unknown_closer(self):
+        known, unknown = builder_call(1, cash=0), dict(builder_call(2, cash=0), closer="unknown", recorded=False)
+        inp = {"date": "2026-12-14", "calls": [known, unknown],
+               "grades": {known["call_id"]: {"closer": "Zed"}, unknown["call_id"]: {"closer": "Louis"}}}
+        m = {c["call_id"]: c for c in ch.merge_judgment(inp)}
+        self.assertEqual((m[known["call_id"]]["closer"], m[unknown["call_id"]]["closer"]), (known["closer"], "Louis"))
+
+    def test_unknown_closer_is_a_flag_not_a_cover_card(self):
+        calls = [dict(builder_call(i, cash=0), closer="unknown", recorded=False, call_date="2026-12-10") for i in range(1, 5)]
+        v = ch.decide({"date": "2026-12-14", "calls": calls})
+        self.assertFalse(any("cover-unknown" in (c.get("key") or c.get("name", "")) for c in v["hq_cards"]))
+        self.assertTrue(any(f.startswith("CH-COVER") for f in v["flags"]))
 
     def test_close_is_a_stamped_head_with_judgment_context_only(self):
         self.assertIn("close", dh.HEADS)

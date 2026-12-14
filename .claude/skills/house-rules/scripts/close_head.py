@@ -32,8 +32,9 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
               held calls; a hand-typed cash number is not a payment). Kept with the stamped inputs as a second check.
   CH-TRUTH    calls come from the n8n builder's stamped "close" record (truth layer, hook H4: data_head.py fetch close,
               data_head.py inputs with context, then check). The head adds judgment only: "grades" {call_id: ledger
-              keys} and "rubric_score" {call_id: 0-100} are merged into the calls here; a grade for an unknown call_id
-              is refused, and builder fields (BUILDER_CALL_KEYS) in a grade are ignored, so the builder always wins.
+              keys} and "rubric_score" {call_id: 0-100} are merged into the calls here; a grade for a call_id not in
+              the record is skipped, and builder fields (BUILDER_CALL_KEYS) in a grade are ignored, so the builder
+              always wins (only a builder closer of "unknown" may be named by the head, from the calendar host).
   CH-SEND     sends_allowed is always false: the Close head never messages leads or clients and never sends coaching
               or commitments to closers itself (hook H2 blocks send tools in close-head runs).
   CH-ANDY     one card per run, only when there are near-misses with drafts and no Close head card is pending.
@@ -76,15 +77,17 @@ def merge_judgment(inp):
     grades, rubric = inp.get("grades") or {}, inp.get("rubric_score") or {}
     if not grades and not rubric:
         return calls
-    ids = {c.get("call_id") for c in calls}
-    probs = [f"grade for unknown call_id {k}" for k in list(grades) + list(rubric) if k not in ids]
-    if probs:
-        raise ValueError("CH-TRUTH: " + "; ".join(probs[:10]))
+    # A ledger grade for a call no longer in the record (aged past 60 days, tracker edit) is skipped, not an error.
     out = []
     for c in calls:
         m = dict(c)
-        # builder fields always win: a ledger file repeats call_id/call_date/closer/showed, those keys are ignored
-        m.update({k: v for k, v in (grades.get(c.get("call_id")) or {}).items() if k not in BUILDER_CALL_KEYS})
+        g = grades.get(c.get("call_id")) or {}
+        # builder fields always win: a ledger file repeats call_id/call_date/closer/showed, those keys are ignored;
+        # the one exception is closer on a call the builder could not attribute (no matched recording -> "unknown"),
+        # which the head may fill from the calendar host (CH-COVER needs a name to count missed recordings).
+        m.update({k: v for k, v in g.items() if k not in BUILDER_CALL_KEYS})
+        if c.get("closer") in (None, "", "unknown") and isinstance(g.get("closer"), str) and g["closer"].strip():
+            m["closer"] = g["closer"].strip()
         if c.get("call_id") in rubric:
             m["rubric_score"] = rubric[c["call_id"]]
         out.append(m)
@@ -193,6 +196,11 @@ def decide(inp):
     for name, cs in by(held(cover), lambda c: c.get("closer") or "unknown").items():
         share = sum(bool(c.get("recorded")) for c in cs) / len(cs)
         coverage[name] = {"held": len(cs), "recorded_share": round(share, 4)}
+        if name == "unknown":  # no recording and no calendar host named: not a closer, so a flag, not a card
+            if cs:
+                flags.append(f"CH-COVER: {len(cs)} held calls (14d) have no recording and no closer; name the calendar "
+                             "host as a grade {call_id: {\"closer\": ...}} so missed recordings count against a closer")
+            continue
         if len(cs) >= 3 and share < COVER_MIN:
             key = f"cover-{name.lower()}-{week}"
             wanted.append({"key": key, "section": "joint", "from": "close-head", "to": "data-head",

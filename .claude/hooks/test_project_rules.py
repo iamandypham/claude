@@ -613,9 +613,13 @@ class H4Close(unittest.TestCase):
         dirs, rec = self.setup(tamper=lambda i: i["calls"][0].update(cash=0))
         self.assertIn("H4", self.h(dirs, rec))
 
-    def test_grade_for_unknown_call_blocked(self):
-        dirs, rec = self.setup(grades={"notacall0000": {"stopper": "trust"}})
-        self.assertIn("re-run failed", self.h(dirs, rec))
+    def test_list_shaped_verdict_or_record_blocks(self):
+        """Review 14 Dec: a JSON list in verdict.json or record.json must not skip the gate."""
+        for name in ("verdict.json", "record.json"):
+            dirs, rec = self.setup()
+            path = os.path.join(dirs["close-head"], "2026-12-15", name)
+            json.dump([1], open(path, "w"))
+            self.assertIsNotNone(self.h(dirs, rec), name)
 
 
 class H4More(H4):

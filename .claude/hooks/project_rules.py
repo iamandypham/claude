@@ -604,7 +604,8 @@ def load_verdict(head, today, dirs=None):
     path = os.path.join((dirs or HEAD_DIRS)[head], today, "verdict.json")
     try:
         with open(path) as f:
-            return json.load(f), path
+            v = json.load(f)
+        return (v if isinstance(v, dict) else None), path  # a list-shaped verdict is no verdict (never fail open)
     except (OSError, ValueError):
         return None, path
 
@@ -694,6 +695,8 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
         today = datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
     v, path = load_verdict(key, today, dirs)
     if v is None:
+        if os.path.exists(path):
+            return f"H4: {path} is not a verdict object; re-run the head's check on inputs.json."
         return None  # H1/H2 already require the verdict
     run_dir = os.path.dirname(path)
     head, module = STAMP_HEADS[key]
@@ -712,6 +715,8 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
             rec = json.load(f)
         with open(os.path.join(run_dir, "inputs.json")) as f:
             inputs = json.load(f)
+        if not isinstance(rec, dict) or not isinstance(inputs, dict):
+            raise ValueError("record.json and inputs.json must be JSON objects")
     except (OSError, ValueError):
         if resolve and down_now():
             return None  # DH-DOWN: builder unreachable all run; the run card must say so; no card or Meta write
