@@ -104,6 +104,10 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       (never fails open). A card needs the verdict's card_allowed. Meta-write gating applies to the Ads head only.
       If the builder can't be reached now, the run may still resolve (DH-DOWN, even with no record), but no card or
       Meta write passes.
+      AH-TRUTH (Andy 14 Dec 03:43Z): an Ads/Show/Close head card or Meta write is refused when truth_gate.py,
+      run on inputs.json itself, says the sources disagree (data health under 70, unverified freshness, tracker vs
+      Callix bookings/spend/cash gap, unknown-source share, per-set coverage under 80%). TG-HANDOFF: a head's
+      create_tasks "[X→Y] key: ..." card must have its key in the verdict's hq_cards.
   H5  Sentinel dispatch (SW-DISPATCH, Andy 14 Dec 01:50Z: "It never wakes the 332k coordinator session"). In a session
       that claimed routine_key sentinel-dispatch, fire_trigger may target only a head event task, after
       `sentinel.py dispatch` ran and its records were written to swarm_dispatch, with no text; never the coordinator. Head event runs wake nobody.
@@ -672,7 +676,9 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
 # H4: stamped inputs (truth layer)
 STAMP_HEADS = {"ads-head": ("ads", "ads_head"), "show-head": ("show", "show_head"), "data-head": ("data", "data_head"),
                "close-head": ("close", "close_head")}
-VOLATILE_KEYS = ("onboarding_required", "onboarding_path")  # depend on files the run writes after deciding
+VOLATILE_KEYS = ("onboarding_required", "onboarding_path")
+HANDOFF = re.compile(r"\[(\w+)\u2192(\w+)\] ([^:\"\]\[]+):")  # "[Ads→Data] key: ask" in a create_tasks call
+TRUTH_HEADS = ("ads", "show", "close")  # truth_gate.HEAD_CHECKS (Data head is the one fixing, so never blocked)  # depend on files the run writes after deciding
 
 
 def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
@@ -686,7 +692,8 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
     meta = key == "ads-head" and (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
                                   or (tool == "Bash" and "graph.facebook.com" in blob))
     resolve = tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True
-    if not (meta or resolve or tool in CARD_TOOLS):
+    hq = tool == "mcp__Asana__create_tasks" and bool(HANDOFF.findall(json.dumps(inp, ensure_ascii=False)))
+    if not (meta or resolve or hq or tool in CARD_TOOLS):
         return None
     if today is None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", run_key):
         today = run_key
@@ -743,6 +750,18 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
         return "H4: inputs don't match the builder's stamp: " + "; ".join(probs) + "."
     if tool in CARD_TOOLS and v.get("card_allowed") is False:
         return f"H4: {key}'s verdict says card_allowed false; no card this run."
+    if hq:  # TG-HANDOFF: a head's [X→Y] HQ card must be one its verdict asked for (no hand-off on unverified numbers)
+        want = {str(c.get("key")) for c in v.get("hq_cards") or [] if isinstance(c, dict)}
+        extra = sorted({k.strip() for _, _, k in HANDOFF.findall(json.dumps(inp, ensure_ascii=False))} - want)
+        if extra:
+            return (f"H4 (TG-HANDOFF): HQ hand-off card(s) {extra} are not in {key}'s verdict hq_cards {sorted(want)}; "
+                    "post only the verdict's cards.")
+    if (meta or tool in CARD_TOOLS) and head in TRUTH_HEADS:  # AH-TRUTH, checked from inputs.json, not the verdict
+        import truth_gate
+        tg = truth_gate.gate(inputs, truth_gate.HEAD_CHECKS[head])
+        if tg["blocked"]:
+            return ("H4 (AH-TRUTH): sources disagree, so no card or Meta write: " + "; ".join(tg["reasons"])
+                    + ". Hand the gap to the Data head (the verdict's [→Data] card) and fix the data first.")
     live, reachable = data_head.live_problems(v, head, fetcher)
     if live and not (resolve and not reachable):
         return "H4: " + "; ".join(live) + ". Fetch a fresh record and re-run the check." + (

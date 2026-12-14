@@ -74,13 +74,15 @@ class ShowHead(unittest.TestCase):
     @settings(max_examples=150)
     @given(st.lists(call, max_size=40), cpbc, st.booleans())
     def test_verdict(self, calls, c, pending):
-        v = show_head.decide({"date": DAY.isoformat(), "calls": calls, "ads_cpbc_7d": c, "pending_card": pending})
+        v = show_head.decide({"date": DAY.isoformat(), "calls": calls, "ads_cpbc_7d": c, "pending_card": pending,
+                              "health": 100, "_stamp": "a" * 64,
+                              "freshness": {"spend": "verified", "bookings": "verified", "meta_status": "verified"}})
         last7 = [x for x in calls if DAY - dt.timedelta(days=7) <= dt.date.fromisoformat(x["call_date"]) < DAY]
         s = sum(x["outcome"] in ("showed", "closer_miss") for x in last7)
         n = sum(x["outcome"] == "noshow" for x in last7)
         self.assertEqual(v["show_rate_7d"], None if s + n == 0 else round(s / (s + n), 4))
         self.assertEqual(v["card_allowed"], v["show_rate_7d"] is not None and s / (s + n) < 0.60 and s + n >= 10
-                         and not pending)
+                         and not pending and v["unknown_share_14d"] <= 0.20)  # SH-TRUTH
         self.assertEqual(any(k["key"].startswith("joint-") for k in v["hq_cards"]),
                          not swarm.joint_ok(c, None if s + n == 0 else s / (s + n)))
         for k in v["hq_cards"]:
@@ -149,7 +151,8 @@ class Cash(unittest.TestCase):
         r = swarm.cash_mtd(tr, cx, ot)
         self.assertGreaterEqual(r["cash"], round(tr, 2) - 0.01)
         top = max(x for x in (tr, cx, ot) if x is not None)
-        self.assertEqual(r["reconcile"], top > tr * 1.10 + 1e-9)
+        low = min(x for x in (cx, ot) if x is not None) if (cx, ot) != (None, None) else tr
+        self.assertEqual(r["reconcile"], top > tr * 1.10 + 1e-9 or low < tr * 0.90 - 1e-9)  # both directions (14 Dec)
 
     def test_dec14_gap(self):
         r = swarm.cash_mtd(0.0, 11500.0)

@@ -27,9 +27,14 @@ call = st.fixed_dictionaries({
 })
 
 
+VERIFIED = {"_stamp": "a" * 64, "health": 100,
+            "freshness": {"spend": "verified", "bookings": "verified", "cash": "verified", "meta_status": "verified"}}
+
+
 def run(calls, **kw):
+    """Close rules on verified data (CH-TRUTH passes); pass health/freshness to test the gate."""
     calls = [dict(c, payment_id="pay_x") if (c.get("cash") or 0) >= 2000 else c for c in calls]
-    return ch.decide({"date": DAY.isoformat(), "calls": calls, **kw})
+    return ch.decide({"date": DAY.isoformat(), "calls": calls, **VERIFIED, **kw})
 
 
 class Paid(unittest.TestCase):
@@ -37,7 +42,8 @@ class Paid(unittest.TestCase):
     def test_rate_is_payments_over_held_in_window(self, calls):
         v = run(calls)
         win = [c for c in calls if 0 < (DAY - dt.date.fromisoformat(c["call_date"])).days <= 30 and c["showed"]]
-        want = None if not win else round(sum((c["cash"] or 0) >= 2000 for c in win) / len(win), 4)
+        known = [c for c in win if c["cash"] is not None]  # CH-MATCH: no payment lookup = unknown, not unpaid
+        want = None if not known else round(sum(c["cash"] >= 2000 for c in known) / len(known), 4)
         self.assertEqual(v["close_rate_30d"], want)
         self.assertEqual(v["held_30d"], len(win))
 
@@ -94,11 +100,13 @@ class Near(unittest.TestCase):
         for n in v["near_misses"]:
             self.assertLessEqual((DAY - dt.date.fromisoformat(n["call_date"])).days, 21)
         want = [c for c in calls if (DAY - dt.date.fromisoformat(c["call_date"])).days <= 21 and c["showed"] and c["fit"]
-                and c["money_stated"] and c["wants_now"] and (c["cash"] or 0) < 2000 and not c["final_no"]
-                and not c["followup_recorded"]]
+                and c["money_stated"] and c["wants_now"] and c["cash"] is not None and c["cash"] < 2000
+                and not c["final_no"] and not c["followup_recorded"]]  # CH-MATCH: unknown payment is never a near-miss
         self.assertEqual(len(v["near_misses"]), len(want))
-        self.assertEqual(v["card_allowed"], bool(want))
-        self.assertEqual(v["card_question"] is not None, bool(want))
+        win = [c for c in calls if 0 < (DAY - dt.date.fromisoformat(c["call_date"])).days <= 30 and c["showed"]]
+        unmatched_ok = not win or sum(c["cash"] is None for c in win) / len(win) <= 0.10
+        self.assertEqual(v["card_allowed"], bool(want) and unmatched_ok)
+        self.assertEqual(v["card_question"] is not None, v["card_allowed"])
 
     def test_pending_card_blocks(self):
         c = {"call_date": "2026-12-12", "showed": True, "fit": True, "money_stated": True, "wants_now": True, "cash": 0.0}
@@ -121,7 +129,13 @@ class Send(unittest.TestCase):
 class Levers(unittest.TestCase):
     def closable(self, n, **kw):
         return [dict({"call_date": "2026-12-10", "closer": "Jay", "showed": True, "cash": 0.0, "fit": True, "money_stated": True,
-                      "wants_now": True}, **kw) for _ in range(n)]
+                      "wants_now": True, "recorded": True}, **kw) for _ in range(n)]
+
+    def test_partial_recording_holds_coaching(self):
+        """CH-PARTIAL: a closer with under 90% of held calls recorded gets no coaching draft (partial sample)."""
+        v = run(self.closable(6, link_live=False) + self.closable(4, recorded=False))
+        self.assertFalse(any("link_live" in a for a in v["morning_asks"]))
+        self.assertTrue(any(h["rule"] == "CH-PARTIAL" for h in v["held"]))
 
     def test_link_lever_coaching_is_a_draft(self):
         v = run(self.closable(6, link_live=False))
@@ -158,3 +172,19 @@ class Decide(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Truth(unittest.TestCase):
+    """CH-MATCH / CH-TRUTH (Andy 14 Dec 03:43Z: never decide on data missing half the picture)."""
+    near = {"call_date": "2026-12-12", "showed": True, "fit": True, "money_stated": True, "wants_now": True, "cash": 0.0}
+
+    def test_low_health_or_cash_conflict_no_card(self):
+        self.assertTrue(run([self.near])["card_allowed"])
+        self.assertFalse(run([self.near], health=25)["card_allowed"])
+        fresh = dict(VERIFIED["freshness"], cash="conflict")
+        self.assertFalse(run([self.near], freshness=fresh)["card_allowed"])
+
+    def test_unmatched_prospect_is_not_a_near_miss(self):
+        v = run([dict(self.near, prospect_matched=False)])
+        self.assertFalse(v["near_misses"])
+        self.assertIsNone(v["close_rate_30d"])

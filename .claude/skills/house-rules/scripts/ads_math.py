@@ -86,9 +86,11 @@ def within_ceiling(scenarios, ceiling):
     return all(s <= ceiling for s in scenarios)
 
 
-# CALLIX-GAP (lesson 11 Nov): per-ad bookings come from the Master Ads Tracker; flag Callix when it misses 25%+.
+# CALLIX-GAP (lesson 11 Nov; two-sided 14 Dec after the tracker credited CA10 with 1 booking vs Callix 9): flag when
+# tracker and Callix per-ad bookings differ by 25%+ of the larger, in either direction, on 3+ bookings.
 def callix_gap_flag(tracker_bookings, callix_bookings):
-    return tracker_bookings > 0 and (tracker_bookings - callix_bookings) / tracker_bookings > 0.25
+    hi = max(tracker_bookings, callix_bookings)
+    return hi >= 3 and abs(tracker_bookings - callix_bookings) / hi > 0.25
 
 
 # AD-DRIVEN (lesson): a lead is ad-driven only when its decoded fbclid carries "adid".

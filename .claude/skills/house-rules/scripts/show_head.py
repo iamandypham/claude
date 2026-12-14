@@ -10,6 +10,10 @@ other heads; Ads and Show "have to work together to get cost per booked call und
   SH-UNKNOWN  past calls with no outcome are listed for marking (never counted as no-shows).
   SH-ANDY     one proposal card to Andy only when the 7-day show rate is under 60% on 10+ decided calls and no
               Show head card is pending. The head never messages leads or changes reminders itself.
+  SH-TRUTH    (truth_gate.py, Andy 14 Dec 03:43Z: never decide on a tracker missing half the bookings) no SH-SET card and
+              no SH-ANDY card while the gate is blocked (TG-HEALTH, TG-FRESH), while over UNKNOWN_MAX of the 14-day
+              past calls have no outcome, or (SH-SET only) while under SET_ATTR_MIN of 14-day calls carry an ad set.
+              Held items are listed in "held"; the run hands the gap to the Data head instead.
   SW-*        joint goal, hand-off cards, answers and run card: swarm.py.
 
 Usage: show_head.py check <inputs.json> [verdict.json]
@@ -22,10 +26,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ads_math  # noqa: E402
 import swarm  # noqa: E402
+import truth_gate  # noqa: E402
 
 SET_MIN_DECIDED = 5
 SET_FLOOR = 0.50
 ANDY_MIN_DECIDED = 10
+UNKNOWN_MAX = 0.20   # estimate (14 Dec)
+SET_ATTR_MIN = 0.80  # estimate (14 Dec): same bar as TG-COVER
 
 
 def window(calls, start, end):
@@ -50,11 +57,25 @@ def decide(inp):
     for c in last14:
         per_set.setdefault(c.get("set") or "unknown", []).append(c.get("outcome"))
     week = swarm.week_key(inp["date"])
+    tg = truth_gate.gate(inp, truth_gate.HEAD_CHECKS["show"])
+    n_unknown = sum(1 for c in last14 if ads_math.outcome_class(c.get("outcome")) == "unknown")
+    n_known = len(decided(last14))
+    unknown_share = n_unknown / (n_known + n_unknown) if (n_known + n_unknown) else 0.0
+    live = [c for c in last14 if ads_math.outcome_class(c.get("outcome")) != "cancelled"]
+    set_share = (sum(1 for c in live if (c.get("set") or "unknown") != "unknown") / len(live)) if live else 0.0
+    hold = list(tg["reasons"])
+    if unknown_share > UNKNOWN_MAX:
+        hold.append(f"SH-TRUTH: {n_unknown} of {n_known + n_unknown} past calls (14d) have no outcome")
+    set_hold = hold + ([f"SH-TRUTH: only {set_share:.0%} of 14d calls carry an ad set"] if set_share < SET_ATTR_MIN else [])
+    held = []
     for name, outs in sorted(per_set.items()):
         n = len(decided([{"outcome": o} for o in outs]))
         r = ads_math.show_rate(outs)
         if name != "unknown" and n >= SET_MIN_DECIDED and r is not None and r < SET_FLOOR:
             key = f"show-{name}-{week}"
+            if set_hold:
+                held.append({"rule": "SH-SET", "set": name, "held_because": set_hold})
+                continue
             wanted.append({"key": key, "section": "ads-head", "from": "show-head", "to": "ads-head",
                            "name": swarm.card_name("show-head", "ads-head", key,
                                                    f"{name} shows {r:.0%} on {n} decided calls (14d); judge it on "
@@ -72,10 +93,16 @@ def decide(inp):
     joint = swarm.joint_card(inp["date"], cpbc, rate)
     if joint:
         wanted.append(joint)
-    cards = swarm.new_cards(wanted, inp.get("open_cards", []))
     n7 = len(decided(last7))
     andy = (rate is not None and rate < swarm.SHOW_GOAL and n7 >= ANDY_MIN_DECIDED
             and not inp.get("pending_card"))
+    if andy and hold:
+        held.append({"rule": "SH-ANDY", "held_because": hold})
+        andy = False
+    wanted += truth_gate.data_card("show-head", inp["date"], hold, held, [], swarm.week_key, swarm.card_name)
+    cards = swarm.new_cards(wanted, inp.get("open_cards", []))
+    if held:
+        flags.append(f"SH-TRUTH: {len(held)} move(s) held until the data is verified; handed to the Data head")
     return {
         "date": inp["date"], "head": "show-head", "inputs_stamp": inp.get("_stamp"),
         "show_rate_7d": None if rate is None else round(rate, 4), "decided_7d": n7,
@@ -83,6 +110,9 @@ def decide(inp):
         "joint_ok": swarm.joint_ok(cpbc, rate), "ads_cpbc_7d": cpbc,
         "per_set_14d": {k: {"decided": len(decided([{"outcome": o} for o in v])),
                             "show_rate": ads_math.show_rate(v)} for k, v in sorted(per_set.items())},
+        "truth_gate": tg, "held": held, "data_first": truth_gate.data_first("show-head", hold, held),
+        "unknown_share_14d": round(unknown_share, 4),
+        "set_attribution_14d": round(set_share, 4),
         "hq_cards": cards, "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "run_card": f"[Show run {inp['date']}]", "flags": flags,
         "research_required": swarm.stuck("show-head", inp.get("kpi_history", []), inp.get("changes", []), inp["date"]),

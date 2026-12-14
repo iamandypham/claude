@@ -507,8 +507,6 @@ class H2(unittest.TestCase):
         self.assertIsNone(self.h([self.CLOSE], self.dirs(card_allowed=True, card_question=q), *card))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 
@@ -574,6 +572,50 @@ class H4(unittest.TestCase):
         os.remove(os.path.join(dirs["data-head"], "2026-12-15", "record.json"))
         self.assertIn("DH-INPUTS", self.h(dirs, rec))
         self.assertIsNone(h4(*self.RES, [], dirs=dirs))
+
+class H4Truth(unittest.TestCase):
+    """AH-TRUTH + TG-HANDOFF (Andy 14 Dec 03:43Z): replay of the 13 Dec Ads record (health 25, tracker 42 vs Callix 102
+    per-set bookings): no card, no Meta write; HQ hand-offs only the verdict's [Ads→Data] card."""
+    CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ads-head", "run_key": "2026-12-15"})
+
+    def setup(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
+        import ads_head, data_head, hashlib
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+        nums = json.load(open(os.path.join(root, "tests", "fixtures", "swarm", "ads-2026-12-13-carded.json")))
+        for k in ("_stamp", "pending_card", "exceptions", "open_cards", "inbound", "changes"):
+            nums.pop(k, None)
+        nums["date"] = "2026-12-15"
+        nj = json.dumps(nums)
+        rec = {"head": "ads", "stamp": hashlib.sha256(nj.encode()).hexdigest(), "numbers_json": nj}
+        inputs = data_head.make_inputs(rec, {"pending_card": False, "open_cards": []})
+        v = ads_head.decide(inputs)
+        d = tempfile.mkdtemp()
+        run = os.path.join(d, "2026-12-15")
+        os.makedirs(run)
+        for name, obj in (("record.json", rec), ("inputs.json", inputs), ("verdict.json", v)):
+            with open(os.path.join(run, name), "w") as f:
+                json.dump(obj, f)
+        return {"ads-head": d}, rec, v
+
+    def h(self, tool, inp):
+        dirs, rec, _ = self.setup()
+        return h4(tool, inp, [self.CLAIM], dirs=dirs, fetcher=lambda head: {"stamp": rec["stamp"], "recent": [rec["stamp"]]})
+
+    def test_meta_write_blocked_on_disagreeing_sources(self):
+        r = self.h("Bash", {"command": "curl -X POST https://graph.facebook.com/v21.0/120252537331900295 -d status=PAUSED"})
+        self.assertIn("AH-TRUTH", r)
+
+    def test_card_blocked(self):
+        self.assertIsNotNone(self.h("mcp__hearthbot__request_decision", {"question": "[Ads head] Pause 3 per Ad Rules v1?"}))
+
+    def test_only_verdict_handoffs(self):
+        _, _, v = self.setup()
+        good = v["hq_cards"][0]["name"]
+        self.assertIsNone(self.h("mcp__Asana__create_tasks", {"tasks": [{"name": good}]}))
+        bad = "[Ads→Show] pause-ca10: CA10 CPBC $1,562, judge it"
+        self.assertIn("TG-HANDOFF", self.h("mcp__Asana__create_tasks", {"tasks": [{"name": bad}]}))
+
 
 class H4Close(unittest.TestCase):
     """H4 on the Close head (truth layer phase 2): stamped close record; a grade changing cash is refused."""
@@ -700,3 +742,7 @@ class H3(unittest.TestCase):
         self.assertIsNone(self.run_h3(bad, "Mood: distressed\n" + self.BODY))
         good = {"cash_roas": 3.4, "kpis_hit": 8, "kpis_total": 10}
         self.assertIsNone(self.run_h3(good, "Mood: proud\n" + self.BODY))
+
+
+if __name__ == "__main__":
+    unittest.main()
