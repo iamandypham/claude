@@ -118,7 +118,7 @@ def email_problems(text):
 # SEQUENCE (dreaming 227; lesson 14 Dec 11:12 PM E4-E6 repeated advice): a multi-email file split on "## E<n>"
 # headings. Each email names the one What-we-teach section it owns on a "Teaches:" line; no two share one.
 SECTIONS = ("reach", "capture", "nurture", "discord", "sales", "offer", "proof", "systems")
-EMAIL_HEAD = re.compile(r"^##\s*(E\d+)\b.*$", re.M)
+EMAIL_HEAD = re.compile(r"^##\s*(E\d+)\b.*$", re.M | re.I)
 TEACHES = re.compile(r"^\s*teaches\s*:\s*([A-Za-z]+)", re.I | re.M)
 
 
