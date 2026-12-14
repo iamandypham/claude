@@ -7,12 +7,15 @@ usage:
   taste_critic.py init OURS --kind ad-static|page|graphic|video-graphic --reference WINNER_IMAGE --source WHERE
                   [--mobile SHOT_360PX] [--covers FILE ...] [--target ID_OR_URL ...] [--attempt N]
       Writes a record to the critic folder with every file's sha256 and empty scores; prints its path.
-      OURS is the image the critic looks at (render, page screenshot, video still). --covers adds the files that
-      get shown or published (index.html, the .mp4). --target names a published thing (artifact slug, site/form/
+      OURS is the image the critic looks at (render, page screenshot, video still). --covers adds every file that
+      gets shown or published: for a page, index.html AND every image/css it loads (publish_files checks each one);
+      for video, the .mp4. Keep covered files under /mnt/project-files so other threads can verify them. Re-running
+      init on a scored image refuses (use --force to start over). --target names a published thing (artifact slug, site/form/
       page id, URL, Meta media id) so a publish call naming it passes. Pages need --mobile (a 360 px wide shot).
   taste_critic.py check RECORD      Prints every problem (rule id first); exit 1 if any. Fill "scores" (winner
       first, then ours, 1-5 each), "hard_fails" ([] or the fails found) and "gaps" before checking.
-  taste_critic.py sheet RECORD      Builds the side-by-side sheet (winner | ours, with scores) Andy sees.
+  taste_critic.py sheet RECORD      Builds the side-by-side sheet (winner | ours, with scores) Andy sees; it is covered
+      by the record, so it attaches once the record passes. Run it last, after the scores are final.
   taste_critic.py find FILE         Names the passing record that covers FILE, or exits 1.
   taste_critic.py exempt FILE --why "chart / screenshot / evidence ..." [--target SLUG]   FILE is not a design.
 
@@ -23,6 +26,7 @@ import argparse
 import datetime
 import glob
 import hashlib
+import io
 import json
 import os
 import re
@@ -174,6 +178,10 @@ def init(a, critic_dir):
     if a.mobile:
         rec["mobile"] = _entry(a.mobile)
     path = _record_path(a.ours, critic_dir)
+    if os.path.exists(path) and not a.force:
+        old = load(path)
+        if any(v is not None for side in (old.get("scores") or {}).values() for v in (side or {}).values()):
+            raise SystemExit(f"{path} already holds scores for this exact image; edit it, or init --force to start over")
     _write(rec, path)
     return path
 
@@ -207,12 +215,17 @@ def sheet(path):
         x += im.width + pad
     gaps = str(rec.get("gaps") or "")[:160]
     draw.text((pad, h + pad + 110), "Gap: " + gaps, fill="black", font=small)
-    verdict = "PASS" if not [q for q in problems(rec) if not q.startswith("TC-SHEET")] else "FAIL"
+    unsheeted = {k: v for k, v in rec.items() if k != "sheet"}
+    verdict = "PASS" if not [q for q in problems(unsheeted) if not q.startswith("TC-SHEET")] else "FAIL"
     draw.text((pad, h + pad + 160), f"Critic: {verdict}  ({rec.get('kind')}, attempt {rec.get('attempt')})",
               fill="black", font=font)
     target = os.path.splitext(path)[0].replace(".critic", "") + ".sheet.png"
-    out.save(target)
-    rec["sheet"] = _entry(target)
+    buf = io.BytesIO()
+    out.save(buf, format="PNG")
+    data = buf.getvalue()
+    with open(target, "wb") as f:  # sha from the bytes written, not a re-read (network mount lag, TC1 feedback 14 Dec)
+        f.write(data)
+    rec["sheet"] = {"path": os.path.abspath(target), "sha256": hashlib.sha256(data).hexdigest()}
     _write(rec, path)
     return target
 
@@ -251,6 +264,7 @@ def main(argv):
     i.add_argument("--covers", nargs="*")
     i.add_argument("--target", nargs="*")
     i.add_argument("--attempt", type=int, default=1)
+    i.add_argument("--force", action="store_true")
     for name in ("check", "sheet", "find"):
         sub.add_parser(name).add_argument("path")
     e = sub.add_parser("exempt")

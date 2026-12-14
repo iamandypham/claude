@@ -1046,7 +1046,8 @@ class TC1(unittest.TestCase):
 
     def record(self, kind="ad-static", winner=(4, 4, 4, 4, 4), ours=(5, 4, 4, 4, 4), sheet=True, **kw):
         a = type("A", (), dict(ours=self.ours, kind=kind, reference=self.win, source="Meta ad library 1234",
-                               mobile=kw.get("mobile"), covers=kw.get("covers"), target=kw.get("target"), attempt=1))
+                               mobile=kw.get("mobile"), covers=kw.get("covers"), target=kw.get("target"), attempt=1,
+                               force=True))
         path = self.tc.init(a, self.cdir)
         rec = json.load(open(path))
         rec["scores"] = {"winner": dict(zip(self.tc.RUBRIC, winner)), "ours": dict(zip(self.tc.RUBRIC, ours))}
@@ -1155,6 +1156,21 @@ class TC1(unittest.TestCase):
         self.record()
         r = subprocess.run([sys.executable, hook], input=json.dumps(ev), capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_sheet_attaches_and_rebuild_stays_valid(self):
+        p = self.record()
+        self.tc.sheet(p)  # a second build must keep the record passing and the sheet attachable
+        sheet = json.load(open(p))["sheet"]["path"]
+        self.assertEqual(self.tc.problems(json.load(open(p))), [])
+        self.assertIsNone(self.post(sheet))
+
+    def test_init_keeps_filled_scores(self):
+        p = self.record()
+        a = type("A", (), dict(ours=self.ours, kind="ad-static", reference=self.win, source="x", mobile=None,
+                               covers=None, target=None, attempt=1, force=False))
+        with self.assertRaises(SystemExit):
+            self.tc.init(a, self.cdir)
+        self.assertEqual(json.load(open(p))["scores"]["ours"]["real"], 5)
 
     def test_cli_prints_usage(self):
         cli = os.path.join(os.path.dirname(self.tc.__file__), "taste_critic.py")
