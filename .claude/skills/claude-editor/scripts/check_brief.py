@@ -2,7 +2,7 @@
 """Validate a claude-editor brief + render config before anything renders.
 
 Replaces the prose rules that used to live in SKILL.md / styles/*.md (brief fields,
-hook title rules, ad rules 1-5 and 7, R-101, R-104). build_cut.py calls validate()
+hook title rules, ad rules 1-5 and 7, R-101, R-104; fonts and contrast via design_rules.py). build_cut.py calls validate()
 first and refuses to render on any error.
 
 Usage: python3 check_brief.py render_config.json [brief.json]
@@ -12,6 +12,9 @@ import json
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from design_rules import check as design_check  # noqa: E402  D-F1 fonts, D-C1 contrast
 
 # Edit styles a brief may name (2_style). Kept in code: the check must not depend on prose files.
 STYLES = {
@@ -151,6 +154,8 @@ def validate(cfg, brief=None, base="."):
         check_title(" ".join(title_lines), template, look, errors, warnings)
     elif look != "legacy":
         errors.append("hook has no title line")
+
+    errors.extend(design_check(cfg))
 
     names_ok = {n.lower() for n in cfg.get("names_ok", [])}
     words = _words_in_cut(cfg, base)
