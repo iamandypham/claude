@@ -209,7 +209,8 @@ class Builder(unittest.TestCase):
         self.assertEqual((s["callix_bookings_14d"], s["callix_booking_events_14d"]), (3, 5))
         self.assertEqual(ad["callix_bookings_14d"], 3)
         self.assertEqual(out["data"]["booker_match"], {"basis": "unique_prospects", "events": 5, "events_no_prospect": 1, "bookers": 3,
-                                                       "prospect_read": 3, "with_ad": 3, "same_ad": 1, "other_ad": 0, "tracker_no_ad": 1, "not_in_tracker": 1})
+                                                       "prospect_read": 3, "with_ad": 3, "same_ad": 1, "other_ad": 0, "tracker_no_ad": 1, "not_in_tracker": 1,
+                                                       "after_booking": 0})
         self.assertEqual(sorted(res["staticData"]["book_px"]["pA"]["h"]), [h("zztest-a@example.com")])
         self.assertNotIn("zztest", json.dumps(out))  # counts only: the record is served on a public URL
 
@@ -228,12 +229,39 @@ class Builder(unittest.TestCase):
         out = {o["head"]: json.loads(o["numbers_json"]) for o in n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)["out"]}
         self.assertEqual(out["ads"]["sets"][0]["callix_bookings_14d"], 9)
 
+    def test_book_after_click_not_credited(self):
+        """DH-BOOK-AFTER (Data head catch-up 14 Dec 12:41 PM ET): Callix lastAdId is the latest click, which can come after
+        the booking (Ari booked 4 Dec on NOFILM-T1, clicked PLAN-T1 11 Dec): PLAN-T1 read 0 tracker vs 3 Callix. A booker whose
+        last ad was created after their latest booking, or whose booking event's last-touch campaign differs from the
+        prospect's current one, is not credited to that ad."""
+        nd = nodes(cx14=5)
+        nd["Meta ads"] = [{"data": [{"id": "1", "name": "ad one", "adset_id": "9", "effective_status": "ACTIVE", "created_time": "2026-12-01T00:00:00+0000"},
+                                    {"id": "2", "name": "ad two", "adset_id": "9", "effective_status": "ACTIVE", "created_time": "2026-12-12T00:00:00+0000"}]}]
+        ev = lambda pid, days, cmp: {"eventType": "call_booked", "prospectId": pid, "occurredAt": NOW - days * 86400000, "lastUtmCampaign": cmp}
+        nd["Callix booked 14d"] = [{"data": [ev("pA", 3, "C1"), ev("pB", 5, "C1"), ev("pC", 2, "C0"), ev("pD", 2, None), ev("pE", 1, "C1")]}]
+        px = lambda pid, ad, cmp: {"_id": pid, "email": f"zztest-{pid}@example.com", "lastAdId": ad, "lastUtmCampaign": cmp}
+        # pA same campaign, ad older than booking -> credited; pB ad created after booking -> not; pC campaign changed -> not;
+        # pD no paid touch at booking, paid now -> not; pE credited.
+        nd["Booker prospects"] = [px("pA", "1", "C1"), px("pB", "2", "C1"), px("pC", "1", "C1"), px("pD", "1", "C1"), px("pE", "1", "C1")]
+        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        ads = {str(a["id"]): a for a in out["ads"]["ads"]}
+        self.assertEqual(ads["1"]["callix_bookings_14d"], 2)
+        self.assertEqual(out["data"]["booker_match"]["after_booking"], 3)
+        self.assertEqual(res["staticData"]["book_px"]["pA"]["v"], 2)
+
+    def test_booker_ids_rereads_old_cache(self):
+        """DH-BOOK-AFTER: cache rows written before the campaign field (no v 2) are read again once."""
+        nd = {"Callix booked 14d": [{"data": [{"eventType": "call_booked", "prospectId": "pA"}, {"eventType": "call_booked", "prospectId": "pB"}]}]}
+        out = n8n_node.run(n8n_node.code(WF, "Booker ids"), nd, now_ms=NOW, static={"book_px": {"pA": {"at": "2026-12-14", "v": 2}, "pB": {"at": "2026-12-14"}}})
+        self.assertEqual(out, [{"id": "pB"}])
+
     def test_booker_ids_skips_cached_today(self):
         """DH-BOOK-UNIQ: only bookers not cached today are read again; never an empty item list."""
         today = "2026-12-14"
         nd = {"Callix booked 14d": [{"data": [{"eventType": "call_booked", "prospectId": "pA"}, {"eventType": "call_booked", "prospectId": "pB"},
                                               {"eventType": "lead_created", "prospectId": "pL"}]}]}
-        out = n8n_node.run(n8n_node.code(WF, "Booker ids"), nd, now_ms=NOW, static={"book_px": {"pA": {"at": today}}})
+        out = n8n_node.run(n8n_node.code(WF, "Booker ids"), nd, now_ms=NOW, static={"book_px": {"pA": {"at": today, "v": 2}}})
         self.assertEqual(out, [{"id": "pB"}])
         self.assertEqual(n8n_node.run(n8n_node.code(WF, "Booker ids"), {}, now_ms=NOW, static={}), [{"id": "none"}])
 
