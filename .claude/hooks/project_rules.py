@@ -66,6 +66,12 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       operate/ask job to launch/load/swap ads) needs a signal check earlier in the session: a Callix
       tracking read, a Whop pixel/events read (validate_pixel, /events journey), or a Meta pixel
       read (adspixels, test events, events received). Pausing ads or budget-only edits pass.
+  S2  SCALE takes only tested ads (Andy 14 Dec "Apply all." on content loop proposal 2; lesson L162, 13 Dec:
+      4 untested Higgsfield statics went into SCALE as "dead-slot swaps"). An ad create/load/swap/turn-on
+      (same writes as S1) whose text names a SCALE set needs (a) a read earlier in the session of the creative
+      scorecard (n8n data table WjhVtteq0ek7fIrt) or the Ads head verdict/scoreboard (ads/ads-head/), and
+      (b) the write text naming the test the ad passed ("passed test ...", "test winner", "tested in ...").
+      New, unproven creative goes to a TEST set. A write that names only an ad set id can't be read here.
   W1  Wrap-up line (project rule 4, Andy: "Is this good to resolve?"; dreaming 212). A thread can't
       resolve itself while its last post to Andy neither says "resolving" nor names the open item.
   W2  A named check time always posts its result (dreaming 213; lesson 11 Dec, Andy "You forgot to
@@ -447,6 +453,27 @@ def s1(tool, inp, uses):
                 "adspixels stats or test events. Put the result as a row in checks.md, fix a missing signal or "
                 "tell Andy, then load the ads.")
     return None
+
+
+SCALE_SET = re.compile(r"\bSCALE\b")
+TEST_PROOF = re.compile(r"passed (its |a |the )?test|test[- ](winner|pass(ed)?)|\btested (in|on|at)\b", re.I)
+SCORECARD_READ = re.compile(r"WjhVtteq0ek7fIrt|creative_scorecard|ads/ads-head/(runs|scoreboard|watchlist)", re.I)
+
+
+def s2(tool, inp, uses):
+    """S2: an ad goes into a SCALE set only after it passed a test (lesson L162)."""
+    if not ad_write(tool, inp, uses):
+        return None
+    blob = json.dumps(inp)
+    if not SCALE_SET.search(blob):
+        return None
+    read = any(SCORECARD_READ.search(json.dumps(i)) for _, i in uses)
+    if read and TEST_PROOF.search(blob):
+        return None
+    return ("S2: SCALE takes only ads that passed a test (Andy 14 Dec, lesson L162). New creative goes into a TEST "
+            "set. To move a tested ad into SCALE: read its result first (creative scorecard data table "
+            "WjhVtteq0ek7fIrt or ads/ads-head/ verdict), then name the test it passed in the write, e.g. "
+            "\"passed test in NOFILM-T1: 8 bookings, $266 CPBC\".")
 
 
 def r1(tool, inp, uses):
@@ -1047,7 +1074,7 @@ def h6(tool, inp, uses, text=""):
 def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None):
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
-    reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
+    reason = (s1(tool, inp, uses) or s2(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text)
               or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or w1(tool, inp, uses, text)

@@ -158,6 +158,27 @@ class P(unittest.TestCase):
         self.assertIsNone(self.blocked(mc, {"text": "Updated Slite page X. Lessons: none. Board: none."}))
         self.assertIsNone(self.blocked(mc, {"text": "Published workflow, checking now."}, uses=[pub]))
 
+    def test_s2_scale_takes_tested_ads_only(self):
+        cx = ("mcp__Callix__get_tracking_setup", {})
+        card = ("mcp__n8n-aed53206__get_data_table_rows", {"dataTableId": "WjhVtteq0ek7fIrt", "projectId": "p"})
+        untested = ("mcp__Higgsfield__meta_ads_write", {"action": "create_ad", "adset": "SCALE | dead-slot swap N7"})
+        r = self.blocked(*untested, uses=[cx])
+        self.assertIn("S2", r or "")
+        # a test claim without reading the result still blocks
+        claim = ("mcp__Higgsfield__meta_ads_write",
+                 {"action": "duplicate ad into SCALE", "note": "passed test in NOFILM-T1: 8 bookings, $266 CPBC"})
+        self.assertIn("S2", self.blocked(*claim, uses=[cx]) or "")
+        self.assertIsNone(self.blocked(*claim, uses=[cx, card]))
+        # Grokbot launch into SCALE, ads-head verdict read + named test
+        job = ("mcp__n8n__operate", {"task": "Launch the P2 ads into SCALE in Meta act_1, tested in NOFILM-T1", "requester": "claude"})
+        vd = ("Read", {"file_path": "/mnt/project-files/ads/ads-head/runs/2026-12-14/verdict.json"})
+        self.assertIn("S2", self.blocked(*job, uses=[cx]) or "")
+        self.assertNotIn("S2", self.blocked(*job, uses=[cx, vd]) or "")
+        # TEST sets, lowercase "scale" and pauses are not gated
+        self.assertIsNone(self.blocked("mcp__Higgsfield__meta_ads_write", {"action": "create_ad", "adset": "TEST | R20"}, uses=[cx]))
+        self.assertIsNone(self.blocked("mcp__Higgsfield__meta_ads_write", {"action": "create_ad to scale reach", "adset": "T2"}, uses=[cx]))
+        self.assertIsNone(self.blocked("mcp__Higgsfield__meta_ads_write", {"action": "pause ad in SCALE"}))
+
     def test_s1_signal_before_ads(self):
         cx = ("mcp__Callix__get_tracking_setup", {})
         whop = ("mcp__Whop__call_read_operation", {"operation": "validate_pixel", "url": "https://x/apply"})
