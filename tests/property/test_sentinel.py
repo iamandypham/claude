@@ -113,7 +113,12 @@ class Dispatch(unittest.TestCase):
         evs = [{"event_key": "k", "signal": "kill_line", "owner": "ads-head", "created_at": NOW.isoformat()}]
         self.assertEqual(sentinel.dispatch(evs, [], [], NOW)["wakes"], [])
 
-    @given(st.text(max_size=30), st.sampled_from(["Ads", "Show", "Close", "Cash", "Coordinator", "HR"]))
+    def test_data_cards_reach_the_data_head(self):
+        """14 Dec: [Ads→Data] card 1221451356746961 made no swarm_events row (Data missing from the owner map)."""
+        row = sentinel.hq_event("1221451356746961", "[Ads→Data] reconcile-ads-2026-W50: reconcile bookings")
+        self.assertEqual(row["owner"], "data-head")
+
+    @given(st.text(max_size=30), st.sampled_from(["Ads", "Show", "Close", "Cash", "Data", "Coordinator", "HR"]))
     def test_hq_event_owner_is_card_target(self, rest, to):
         row = sentinel.hq_event("1221", f"[Coordinator→{to}] {rest}")
         if to in sentinel.HQ_LABEL_OWNER:
@@ -124,7 +129,7 @@ class Dispatch(unittest.TestCase):
 
 
 BG = {"account_id": sentinel.ACCOUNT, "status": "ACTIVE", "effective_status": "ACTIVE", "daily_budget": 30000}
-BREACH = {"sync_h": 2, "windows": [{"spend": 900, "bookings": 0}]}
+BREACH = {"sync_h": 2, "unknown_matches": 0, "windows": [{"spend": 900, "bookings": 0, "callix_bookings": 0}]}
 
 
 class ExecCheck(unittest.TestCase):
@@ -148,12 +153,24 @@ class ExecCheck(unittest.TestCase):
                "verdict_date": TODAY_ET}
         self.assertFalse(sentinel.exec_check(req, BG, TODAY_ET, reads=BREACH)[0])
 
-    @given(st.integers(0, 2000), st.integers(0, 3), st.floats(0, 60), st.sampled_from(["ACTIVE", "PAUSED"]))
-    def test_auto_pause_only_on_own_verified_breach(self, spend, bk, sync, status):
+    @given(st.integers(0, 2000), st.integers(0, 3), st.floats(0, 60), st.sampled_from(["ACTIVE", "PAUSED"]),
+           st.sampled_from([None, 0, 1, 9]), st.sampled_from([None, 0, 1]))
+    def test_auto_pause_only_on_own_verified_breach(self, spend, bk, sync, status, cx, unk):
+        """AH-TRUTH: tracker 0 is not proof; Callix must also read 0 and no unknown booking may trace to the id."""
         req = {"action": "pause", "head": "ads-head", "rule": "AH-AUTO-700", "verdict_date": TODAY_ET}
-        reads = {"sync_h": sync, "windows": [{"spend": spend, "bookings": bk}]}
+        w = {"spend": spend, "bookings": bk}
+        if cx is not None:
+            w["callix_bookings"] = cx
+        reads = {"sync_h": sync, "windows": [w]}
+        if unk is not None:
+            reads["unknown_matches"] = unk
         ok, _ = sentinel.exec_check(req, {**BG, "status": status, "effective_status": status}, TODAY_ET, reads=reads)
-        self.assertEqual(ok, spend >= 700 and bk == 0 and sync < 26 and status == "ACTIVE")
+        self.assertEqual(ok, spend >= 700 and bk == 0 and sync < 26 and status == "ACTIVE" and cx == 0 and unk == 0)
+
+    def test_dec14_ca10_tracker_zero_callix_nine_refused(self):
+        req = {"action": "pause", "head": "ads-head", "rule": "AH-AUTO-700", "verdict_date": TODAY_ET}
+        reads = {"sync_h": 1, "unknown_matches": 0, "windows": [{"spend": 1562, "bookings": 0, "callix_bookings": 9}]}
+        self.assertFalse(sentinel.exec_check(req, BG, TODAY_ET, reads=reads)[0])
 
     def test_auto_pause_needs_todays_verdict_and_kill_switch(self):
         req = {"action": "pause", "head": "ads-head", "rule": "AH-AUTO-700", "verdict_date": "2026-12-14"}
@@ -180,9 +197,18 @@ def tracker(sync="12/15/2026, 11:00:00 AM · 0 changes", rows=()):
     return [{"values": head + [list(r) for r in rows]}]
 
 
-def guard(v, before, spend=None, trk=None):
+def ads_record(row_id="111111111111111", callix=0, health=100, traced=True, sets=None, date=None, unknown=0):
+    """Data head stamped ads record as the builder endpoint returns it (Auto record node)."""
+    nums = {"date": date or TODAY_ET, "health": health, "unknown_traced": traced,
+            "sets": sets if sets is not None else [{"id": "9", "bookings_14d": 10, "callix_bookings_14d": 10}],
+            "ads": [{"id": row_id, "bookings_14d": 0, "callix_bookings_14d": callix, "callix_bookings_life": callix,
+                     "unknown_matches": unknown}]}
+    return [{"head": "ads", "stamp": "s", "numbers_json": json.dumps(nums)}]
+
+
+def guard(v, before, spend=None, trk=None, rec=None):
     nodes = {"Validate": v, "Before": before, "Auto spend": spend or [{"data": []}] * len(before),
-             "Auto tracker": trk or tracker()}
+             "Auto tracker": trk or tracker(), "Auto record": rec if rec is not None else ads_record()}
     return n8n_node.run(n8n_node.code(EXE, "Guard"), nodes, now_ms=NOW_MS, execution={"id": "1", "mode": "production"})
 
 
@@ -236,14 +262,29 @@ class ExecutorNodes(unittest.TestCase):
 
     OTHER_BOOKING = ["q", "", "Meta", "", "999999999999999", "", "2026-12-12"]  # another ad: tracker dates are ISO
 
-    def _auto(self, status="ACTIVE", spend="900", tracker_rows=(OTHER_BOOKING,), sync=None, campaign="120200000000000001"):
+    def _auto(self, status="ACTIVE", spend="900", tracker_rows=(OTHER_BOOKING,), sync=None, campaign="120200000000000001",
+              rec=None):
         v = [{"action": "pause", "id": "111111111111111", "approval": "", "rule": "AH-AUTO-700", "dry_run": False}]
         before = [{"id": "111111111111111", "account_id": sentinel.ACCOUNT, "status": status, "effective_status": status,
                    "campaign_id": campaign}]
         spend_rows = [{"data": [{"ad_id": "111111111111111", "spend": spend, "date_start": "2026-12-02"},
                                 {"ad_id": "111111111111111", "spend": spend, "date_start": "2026-10-15"}]}]
         trk = tracker(sync, tracker_rows) if sync else tracker(rows=tracker_rows)
-        return guard(v, before, spend_rows, trk)[0]
+        return guard(v, before, spend_rows, trk, rec)[0]
+
+    def test_guard_auto_pause_truth_gate(self):
+        """AH-TRUTH (14 Dec): tracker 0 is not proof. Record must be today's, health >= 70, coverage >= 80%,
+        unknowns traced, Callix 0 for the id (13 Dec: CA10 tracker 1 vs Callix 9; sets 42 vs 102; health 25)."""
+        self.assertEqual(self._auto()["post"], {"status": "PAUSED"})
+        self.assertIn("Callix shows 9", self._auto(rec=ads_record(callix=9))["refusal"])
+        self.assertIn("data health 25", self._auto(rec=ads_record(health=25))["refusal"])
+        gap = [{"id": "9", "bookings_14d": 42, "callix_bookings_14d": 102}]
+        self.assertIn("42 bookings vs Callix 102", self._auto(rec=ads_record(sets=gap))["refusal"])
+        self.assertIn("not traced", self._auto(rec=ads_record(traced=False))["refusal"])
+        self.assertIn("not today", self._auto(rec=ads_record(date="2026-12-01"))["refusal"])
+        self.assertIn("no stamped", self._auto(rec=[{}])["refusal"])
+        self.assertIn("traces to", self._auto(rec=ads_record(unknown=1))["refusal"])
+        self.assertIn("not in the stamped", self._auto(rec=ads_record(row_id="222"))["refusal"])
 
     def test_guard_auto_pause_recheck(self):
         self.assertEqual(self._auto()["post"], {"status": "PAUSED"})  # $900, 0 bookings, synced 1h20 ago

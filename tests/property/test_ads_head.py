@@ -12,6 +12,7 @@ from hypothesis import given, settings, strategies as st
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import ads_head as ah  # noqa: E402
+import swarm  # noqa: E402
 
 money = st.floats(min_value=0, max_value=20000, allow_nan=False)
 count = st.integers(min_value=0, max_value=40)
@@ -22,8 +23,23 @@ row = st.fixed_dictionaries({"id": st.integers(10**14, 10**18).map(str), "spend_
                              "five_k_shows": count, "reads_over": st.integers(0, 4), "role": role})
 
 
+def agree(r):
+    """A row whose Callix counts match the tracker (the default world: sources agree, so AH-TRUTH lets rules run)."""
+    r = dict(r)
+    for w in ("14d", "life", "30d", "7d"):
+        if "bookings_" + w in r:
+            r.setdefault("callix_bookings_" + w, r["bookings_" + w])
+    return r
+
+
+VERIFIED = {"_stamp": "a" * 64, "health": 100,
+            "freshness": {"spend": "verified", "bookings": "verified", "cash": "verified", "meta_status": "verified"}}
+
+
 def run(date, sets=(), ads=(), pending=False, **kw):
-    return ah.decide(dict({"date": date.isoformat(), "sets": list(sets), "ads": list(ads), "pending_card": pending,
+    """Rules on verified, agreeing data (AH-TRUTH passes); pass health/freshness/_stamp/callix to test the gate."""
+    return ah.decide(dict({"date": date.isoformat(), "sets": [agree(r) for r in sets], "ads": [agree(r) for r in ads],
+                           "pending_card": pending, **VERIFIED,
                            "tracker": {"spend_7d": 1000, "bookings_7d": 4}, "callix": {"spend_7d": 1000,
                            "unique_bookers_7d": 4}}, **kw))
 
@@ -144,7 +160,11 @@ class Offense(unittest.TestCase):
              "five_k_shows_14d": shows, "role": "scale"}
         v = run(d, sets=[r])
         acts = [(b["rule"], b["action"]) for b in v["breaches"] + v["handoff"] if b["id"] == "7"]
-        self.assertIn(("AH-SCALE-UP", "raise_20"), acts)
+        if swarm.in_no_raise(d):  # SW-ACT-SCALE: no raise steps in the Christmas ~50% cut window
+            self.assertNotIn(("AH-SCALE-UP", "raise_30"), acts)
+            self.assertFalse([a for a in acts if a[1] == "pause"])
+        else:  # SW-ACT-SCALE: +30% step every run while it holds (massive action, Andy 14 Dec)
+            self.assertIn(("AH-SCALE-UP", "raise_30"), acts)
         self.assertNotIn("7", v.get("card", None) and v["card"]["targets"] or [])
 
     @given(days, st.floats(min_value=250.01, max_value=2000), st.integers(0, 40))
@@ -179,6 +199,13 @@ class Offense(unittest.TestCase):
         self.assertTrue(any(f.startswith("AH-CASH-RECONCILE") for f in v["flags"]))
         self.assertEqual(v["roas"]["cash"]["cash"], 11500)
 
+    def test_backend_cash_shown_not_counted(self):
+        """DH-MONTHCASH (Andy 14 Dec): Dec $18K month cash (DFY closed in Dec); $12,091 backend shown apart."""
+        v = run(dt.date(2026, 12, 15), tracker={"spend_7d": 1000, "bookings_7d": 4, "cash_mtd": 18000, "spend_mtd": 19921.72},
+                callix={"spend_7d": 1000, "unique_bookers_7d": 4, "cash_mtd": 18000, "backend_cash_mtd": 12091})
+        self.assertEqual((v["roas"]["cash"]["cash"], v["roas"]["roas_mtd"], v["roas"]["backend_cash_mtd"]), (18000, 0.9, 12091))
+        self.assertFalse(any(f.startswith("AH-CASH-RECONCILE") for f in v["flags"]))
+
 
 class AutoPause(unittest.TestCase):
     """AH-AUTO-700 (Andy 14 Dec 01:52Z standing rule): verified $700/0 pauses run without a card; any failed check
@@ -204,13 +231,20 @@ class AutoPause(unittest.TestCase):
         self.assertIn("long", v["auto_pause"][0]["projection"])
         self.assertFalse(v["breaches"])
 
-    @given(st.sampled_from([{"meta_read": "2026-12-14"}, {"meta_status": "PAUSED"}, {"callix_bookings_14d": None},
-                            {"callix_bookings_14d": 1}, {"url_tags_ok": None}, {"unknown_matches": 1}]))
+    @given(st.sampled_from([{"meta_read": "2026-12-14"}, {"meta_status": "PAUSED"}, {"url_tags_ok": None},
+                            {"unknown_matches": 1}]))
     def test_any_failed_check_goes_to_card(self, bad):
         v = self.go(dt.date(2026, 12, 15), [self.row(**bad)])
         self.assertFalse(v["auto_pause"])
         self.assertEqual([b["id"] for b in v["breaches"]], ["5"])
         self.assertTrue(v["breaches"][0]["auto_blocked"])
+
+    @given(st.sampled_from([None, 1, 3]))
+    def test_callix_disagrees_is_held_not_carded(self, cx):
+        """AH-TRUTH / TG-ROW: tracker 0 but Callix has bookings (or no count) = no pause, no card; held for Data."""
+        v = self.go(dt.date(2026, 12, 15), [self.row(callix_bookings_14d=cx)])
+        self.assertFalse(v["auto_pause"] or v["breaches"] or v["card"])
+        self.assertEqual([h["id"] for h in v["held"]], ["5"])
 
     def test_attribution_and_freshness_block(self):
         d = dt.date(2026, 12, 15)
@@ -232,7 +266,8 @@ class AutoPause(unittest.TestCase):
         fresh = {"spend": "verified", "bookings": "verified", "meta_status": "verified", key: state}
         v = self.go(d, [self.row()], freshness=fresh)
         self.assertFalse(v["auto_pause"])
-        self.assertEqual([b["id"] for b in v["breaches"]], ["5"])
+        self.assertFalse(v["breaches"] or v["card"])  # AH-TRUTH (TG-FRESH): unverified inputs never card either
+        self.assertEqual([h["id"] for h in v["held"]], ["5"])
 
     def test_verdict_carries_stamp(self):
         self.assertEqual(self.go(dt.date(2026, 12, 15), [self.row()])["inputs_stamp"], "a" * 64)
@@ -241,8 +276,59 @@ class AutoPause(unittest.TestCase):
         self.assertTrue(self.go(dt.date(2026, 12, 14), [self.row(meta_read="2026-12-14")])["auto_pause"])
 
     def test_fatigue_swap_allowed_in_r10(self):
-        ad = {"id": "6", "role": "scale", "frequency_7d": 3.4, "spend_14d": 300, "bookings_14d": 2}
+        ad = {"id": "6", "role": "scale", "frequency_7d": 3.4, "spend_14d": 300, "bookings_14d": 2, "bookings_30d": 4}
         v = run(dt.date(2026, 12, 16), ads=[ad])
         self.assertEqual([(b["rule"], b["action"]) for b in v["handoff"] if b["id"] == "6"], [("AH-FATIGUE", "fatigue_swap")])
         ad2 = {"id": "7", "role": "scale", "cpbc_7d": 450, "cpbc_30d": 250, "bookings_30d": 6}
         self.assertTrue([b for b in run(dt.date(2026, 12, 16), ads=[ad2])["handoff"] if b["rule"] == "AH-FATIGUE"])
+        # Review 14 Dec: no Callix 30d count = fatigue is judged on nothing it can check, so it is held (no 14d fallback)
+        v = run(dt.date(2026, 12, 16), ads=[{k: x for k, x in ad.items() if k != "bookings_30d"}])
+        self.assertFalse([b for b in v["handoff"] if b["id"] == "6"])
+        self.assertEqual([h["rule"] for h in v["held"] if h["id"] == "6"], ["AH-FATIGUE"])
+
+
+class BookId(unittest.TestCase):
+    """AH-DATA-BOOKID (audit 14 Dec): no id-level move when tracker and Callix disagree on that id's bookings."""
+    TONIGHT = [  # 14 Dec record: (name, role, spend_14d, spend_life, tracker bk14, Callix bk14)
+        ("SCALE | US broad", "scale", 8066.64, 8066.64, 8, 33), ("GEO-US09R", "test", 3612.42, 3612.42, 5, 16),
+        ("GEO-CA10", "test", 1567.89, 1567.89, 1, 9), ("US09R R1", "test", 2447.4, 2447.4, 4, 14)]
+
+    def test_tonights_four_held(self):
+        sets = [{"id": str(i), "name": n, "role": r, "spend_14d": s, "spend_life": sl, "bookings_14d": b,
+                 "bookings_life": b, "callix_bookings_14d": c, "reads_over": 2}
+                for i, (n, r, s, sl, b, c) in enumerate(self.TONIGHT)]
+        v = run(dt.date(2026, 12, 15), sets=sets)
+        self.assertEqual(v["breaches"], [])
+        self.assertFalse(v["card_allowed"])
+        self.assertEqual(sorted(c["id"] for c in v["book_conflicts"]), ["0", "1", "2", "3"])
+        self.assertFalse(any(h["action"] in ("pause", "step_down_20", "raise_20") for h in v["handoff"]))
+        self.assertTrue(any(f.startswith("AH-DATA-BOOKID") for f in v["flags"]))
+
+    @given(st.floats(min_value=500, max_value=1e5), st.integers(0, 50), st.integers(0, 50))
+    def test_no_move_on_conflicted_id(self, spend, bk, cx):
+        r = {"id": "9", "role": "test", "spend_14d": spend, "spend_life": spend, "bookings_14d": bk,
+             "bookings_life": bk, "callix_bookings_14d": cx}
+        v = run(dt.date(2026, 12, 15), sets=[r])
+        conflicted = (cx >= 3 and bk < 0.7 * cx) or (cx - bk > 2)
+        moves = [b for b in v["breaches"] + v["handoff"] if b["id"] == "9" and b["rule"] not in ("AH-R10", "AH-DATA-BOOKID")]
+        if conflicted:
+            self.assertEqual(moves, [])
+        self.assertEqual(ah.book_conflict(r), conflicted)
+
+
+class MassiveActionScale(unittest.TestCase):
+    """SW-ACT-SCALE on real data (audit 14 Dec): the 13 Dec replay record has tracker vs Callix bookings 3-4x apart and no
+    $5K+ show source, so no +30% raise may come out of it; the blocked offense is said out loud."""
+
+    def test_13_dec_replay_no_raise(self):
+        import json
+        fx = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixtures", "swarm",
+                          "ads-2026-12-13-carded.json")
+        v = ah.decide(json.load(open(fx)))
+        self.assertFalse([h for h in v["handoff"] if h.get("action") == "raise_30"])
+
+    def test_blocked_without_5k_source(self):
+        r = {"id": "9", "spend_14d": 1600.0, "bookings_14d": 8, "spend_life": 1600.0, "bookings_life": 8, "role": "scale"}
+        v = run(dt.date(2026, 12, 15), sets=[r])
+        self.assertTrue(any(f.startswith("AH-SCALE-BLOCKED-5K") for f in v["flags"]))
+        self.assertFalse([h for h in v["handoff"] if h.get("action") == "raise_30"])

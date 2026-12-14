@@ -237,13 +237,20 @@ class AdMath(unittest.TestCase):
     @given(st.lists(st.sampled_from(["showed", "closer_miss", "our_miss", "noshow", "no_show", "cancelled", "rescheduled", "", None, "pending"]),
                     max_size=20))
     def test_show_rate(self, outcomes):
-        """SHOW (SR-1): closer miss counts as showed; reschedules and unknowns never count as no-shows."""
+        """SHOW (SR-1 + SR-2, Andy 14 Dec "cancels count as no shows"): closer miss counts as showed; cancels and
+        reschedules are in the denominator; unknowns are never counted."""
         r = ads_math.show_rate(outcomes)
         s = sum(o in ("showed", "closer_miss", "our_miss") for o in outcomes)
         n = sum(o in ("noshow", "no_show") for o in outcomes)
-        self.assertEqual(r, None if s + n == 0 else s / (s + n))
-        more = ads_math.show_rate(outcomes + ["rescheduled", None])
-        self.assertEqual(more, r)
+        x = sum(o in ("cancelled", "rescheduled") for o in outcomes)
+        self.assertEqual(r, None if s + n + x == 0 else s / (s + n + x))
+        self.assertEqual(ads_math.show_rate(outcomes + [None, "pending"]), r)
+        self.assertEqual(ads_math.cancel_rate(outcomes), None if s + n + x == 0 else x / (s + n + x))
+
+    def test_show_rate_dec13_basis(self):
+        """SR-2 restated: 6-12 Dec calls 17 showed / 17 no-show / 20 cancelled = 31%, not the old 50%."""
+        o = ["showed"] * 17 + ["no-show"] * 17 + ["cancelled"] * 20 + ["pending"] * 2
+        self.assertAlmostEqual(ads_math.show_rate(o), 17 / 54)
 
 
 # ---------- times ----------
@@ -304,9 +311,14 @@ class MoreRules(unittest.TestCase):
     @settings(max_examples=200)
     @given(st.integers(0, 200), st.integers(0, 200))
     def test_callix_gap(self, tracker, callix):
-        """CALLIX-GAP: the tracker is the count; Callix missing more than a quarter is flagged."""
-        assume(callix <= tracker)
-        self.assertEqual(ads_math.callix_gap_flag(tracker, callix), tracker > 0 and callix < 0.75 * tracker)
+        """CALLIX-GAP (two-sided 14 Dec): tracker and Callix differ by over a quarter of the larger, 3+ bookings."""
+        hi = max(tracker, callix)
+        self.assertEqual(ads_math.callix_gap_flag(tracker, callix), hi >= 3 and abs(tracker - callix) > 0.25 * hi)
+        self.assertEqual(ads_math.callix_gap_flag(tracker, callix), ads_math.callix_gap_flag(callix, tracker))
+
+    def test_callix_gap_dec14(self):
+        for t, c in ((1, 9), (5, 16), (4, 14), (8, 33)):  # GEO-CA10, GEO-US09R, US09R R1, SCALE (14d, 13 Dec)
+            self.assertTrue(ads_math.callix_gap_flag(t, c))
 
     @settings(max_examples=200)
     @given(st.text(alphabet="abcdefghij0123456789_.", max_size=30), st.text(alphabet="abcdefghij0123456789_.", max_size=30))

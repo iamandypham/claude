@@ -35,6 +35,13 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
               keys} and "rubric_score" {call_id: 0-100} are merged into the calls here; a grade for a call_id not in
               the record is skipped, and builder fields (BUILDER_CALL_KEYS) in a grade are ignored, so the builder
               always wins (only a builder closer of "unknown" may be named by the head, from the calendar host).
+  CH-MATCH    (AH-TRUTH, 14 Dec) a held call whose payment lookup is missing (cash None) or whose prospect didn't
+              match Callix (prospect_matched false) is UNKNOWN, not unpaid: it is left out of the close rate and the
+              near-miss list (a payer must never get a re-close draft). Over UNMATCHED_MAX of 30d held calls unknown,
+              or builder cash freshness not "verified", or truth_gate blocked (TG-HEALTH, TG-FRESH) = no card to Andy.
+  CH-PARTIAL  coaching drafts only for a closer with recorded_share >= COVER_MIN (14d); CH-FIT counts recorded calls
+              only and needs overall recorded share >= COVER_MIN. Otherwise the item is held and the [Close→Data]
+              cover card carries the gap.
   CH-SEND     sends_allowed is always false: the Close head never messages leads or clients and never sends coaching
               or commitments to closers itself (hook H2 blocks send tools in close-head runs).
   CH-ANDY     one card per run, only when there are near-misses with drafts and no Close head card is pending.
@@ -49,6 +56,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import swarm  # noqa: E402
+import truth_gate  # noqa: E402
 
 PAID_MIN = 2000.0
 WINDOW = 30
@@ -63,6 +71,7 @@ FIT_MIN_HELD = 10
 DECIDE_DAYS = 7
 MARKS = (0.14, 0.20)
 RECLOSE_RATE = 0.10  # estimate: share of near-misses a dated re-close turns into cash; no measured base yet
+UNMATCHED_MAX = 0.10  # estimate (14 Dec)
 LEVERS = ("objection_isolated", "pitch_tied_to_discovery", "link_live", "decider_on_call")
 OPERATOR_LEVER = "shown_agreement"  # only on $20K+/mo operator calls
 CARD_QUESTION = "[Close head] Approve these re-close drafts? (Andy or Louis)"
@@ -106,6 +115,11 @@ def is_paid(c):
     return float(c.get("cash") or 0.0) >= PAID_MIN
 
 
+def matched(c):
+    """CH-MATCH: the payment lookup ran and the prospect matched; otherwise paid/unpaid is unknown."""
+    return c.get("cash") is not None and c.get("prospect_matched") is not False
+
+
 def validate(calls):
     """CH-INPUT: problems that make the input unusable; [] = ok."""
     probs = []
@@ -122,7 +136,7 @@ def held(calls):
 
 
 def rate(calls):
-    h = held(calls)
+    h = [c for c in held(calls) if matched(c)]
     return None if not h else round(sum(is_paid(c) for c in h) / len(h), 4)
 
 
@@ -212,7 +226,7 @@ def decide(inp):
     near = []
     for c in calls:
         age = (day - d(c["call_date"])).days
-        if 0 <= age <= NEAR_DAYS and closable(c) and not is_paid(c) and not c.get("final_no") \
+        if 0 <= age <= NEAR_DAYS and closable(c) and matched(c) and not is_paid(c) and not c.get("final_no") \
                 and not c.get("followup_recorded"):
             near.append({"call_id": c.get("call_id"), "call_date": c["call_date"], "closer": c.get("closer"),
                          "stopper": c.get("stopper") or "unknown", "followup_dated": bool(c.get("followup_dated"))})
@@ -241,6 +255,14 @@ def decide(inp):
         rubric[name] = {"graded": len(g), "avg": round(sum(g) / len(g), 1) if g else None}
         if len(g) >= LEVER_N and sum(g) / len(g) < RUBRIC_MIN:
             coaching.setdefault(name, []).append(f"pre-price rubric avg {sum(g) / len(g):.0f}/100 on {len(g)} calls")
+    held_moves = []
+    for name in list(coaching):
+        cov = coverage.get(name)
+        if cov is None or cov["recorded_share"] < COVER_MIN:
+            why = (f"only {cov['recorded_share']:.0%} of {cov['held']} held calls recorded (14d); coaching on a partial "
+                   "sample") if cov else "no 14d recording coverage for this closer; coaching on an unknown sample"
+            held_moves.append({"rule": "CH-PARTIAL", "closer": name, "held_because": [why]})
+            del coaching[name]
     for name, items in sorted(coaching.items()):
         held_n = len([c for c in hw if (c.get("closer") or "unknown") == name])
         first = items[0].split(" ")[0]
@@ -249,7 +271,7 @@ def decide(inp):
                       "projection": projection_coach(name, first, levers.get(name, {}).get(first) or 0.0, held_n)})
 
     # CH-DECIDER
-    lost = [c for c in hw if closable(c) and not is_paid(c) and c.get("decider_on_call") is not None]
+    lost = [c for c in hw if matched(c) and closable(c) and not is_paid(c) and c.get("decider_on_call") is not None]
     absent = [c for c in lost if not c["decider_on_call"]]
     if len(lost) >= LEVER_N and len(absent) / len(lost) >= DECIDER_MAX:
         key = f"decider-{week}"
@@ -260,9 +282,15 @@ def decide(inp):
 
     # CH-FIT
     qualified = None
-    if hw:
-        qualified = round(sum(tier(c) == "clean" for c in hw) / len(hw), 4)
-        if len(hw) >= FIT_MIN_HELD and qualified < swarm.KPIS["close-head"]["qualified_share"][0]:
+    rec = [c for c in hw if c.get("recorded")]
+    rec_share = len(rec) / len(hw) if hw else 0.0
+    if rec:
+        qualified = round(sum(tier(c) == "clean" for c in rec) / len(rec), 4)
+        if len(rec) >= FIT_MIN_HELD and qualified < swarm.KPIS["close-head"]["qualified_share"][0] \
+                and rec_share < COVER_MIN:
+            held_moves.append({"rule": "CH-PARTIAL", "closer": "all",
+                               "held_because": [f"CH-FIT on {rec_share:.0%} recorded held calls (need {COVER_MIN:.0%})"]})
+        elif len(rec) >= FIT_MIN_HELD and qualified < swarm.KPIS["close-head"]["qualified_share"][0]:
             key = f"fit-{week}"
             wanted.append({"key": key, "section": "ads-head", "from": "close-head", "to": "ads-head",
                            "name": swarm.card_name("close-head", "ads-head", key,
@@ -282,14 +310,36 @@ def decide(inp):
     if unknown_pay:
         flags.append(f"CH-PAID: {len(unknown_pay)} held calls have no payment lookup; check list_payments before trusting the rate")
 
-    cards = swarm.new_cards(wanted, inp.get("open_cards", []))
     allowed = bool(near) and not inp.get("pending_card")
+    tg = truth_gate.gate(inp, truth_gate.HEAD_CHECKS["close"])
+    unmatched = [c for c in hw if not matched(c)]
+    unmatched_share = len(unmatched) / len(hw) if hw else 0.0
+    hold = list(tg["reasons"])
+    if (inp.get("freshness") or {}).get("cash") != "verified":
+        hold.append(f"CH-MATCH: builder cash is {(inp.get('freshness') or {}).get('cash', 'missing')}, not verified")
+    if unmatched_share > UNMATCHED_MAX:
+        hold.append(f"CH-MATCH: {len(unmatched)} of {len(hw)} held calls (30d) have no payment match")
+    if allowed and hold:
+        held_moves.append({"rule": "CH-ANDY", "held_because": hold})
+        allowed = False
+    if hold:  # review 14 Dec: hand-offs to other heads (fit, decider) are moves too; only Data-bound cards go out
+        for card in [w for w in wanted if w.get("to") != "data-head"]:
+            wanted.remove(card)
+            held_moves.append({"rule": "CH-HANDOFF", "key": card["key"], "held_because": hold})
+    if unmatched:
+        flags.append(f"CH-MATCH: {len(unmatched)} held calls (30d) left out of the close rate (payment unknown)")
+    wanted += truth_gate.data_card("close-head", inp["date"], hold, held_moves, [], swarm.week_key, swarm.card_name)
+    cards = swarm.new_cards(wanted, inp.get("open_cards", []))
+    if held_moves:
+        flags.append(f"CH-TRUTH: {len(held_moves)} move(s) held until the data is verified; handed to the Data head")
     return {
         "date": inp["date"], "head": "close-head", "inputs_stamp": inp.get("_stamp"),
         "close_rate_30d": close, "close_rate_prior_30d": rate(prev), "held_30d": len(hw),
         "close_by_closer": {k: {"held": len(held(v)), "close": rate(v)} for k, v in by(win, lambda c: c.get("closer") or "unknown").items()},
         "close_by_tier": {k: {"held": len(held(v)), "close": rate(v)} for k, v in by(win, tier).items()},
         "qualified_share": qualified, "grade": grade, "coverage_14d": coverage, "levers": levers, "rubric": rubric,
+        "truth_gate": tg, "held": held_moves, "unmatched_30d": len(unmatched),
+        "data_first": truth_gate.data_first("close-head", hold, held_moves),
         "near_misses": near, "moves": moves, "morning_asks": asks, "sends_allowed": False,
         "hq_cards": cards, "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "run_card": f"[Close run {inp['date']}]", "flags": flags,

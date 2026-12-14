@@ -81,6 +81,8 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       today's ET verdict from house-rules/scripts/ads_head.py at ads/ads-head/runs/<date>/verdict.json;
       the card must be allowed (not Mon/Thu, a pause breach, none pending) and carry the verdict's
       question; a write may name only the verdict's pause targets, after the card was posted.
+  H2  (also SW-ACT, Andy 14 Dec "massive action": the run card lists MIN_MOVES "Next moves", never "nothing to do";
+      a DRAFT card needs a #marketing-team draft post linking the doc and the card)
   H2  Swarm head runs finish their duties (Andy 14 Dec: heads assign each other tasks, research when stuck,
       "everything will be stored in Slite, so we never have to remake mistakes"). In a session that claimed
       routine_key ads-head, show-head or close-head, set_thread_resolved needs that day's verdict and: its run card
@@ -104,6 +106,13 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       (never fails open). A card needs the verdict's card_allowed. Meta-write gating applies to the Ads head only.
       If the builder can't be reached now, the run may still resolve (DH-DOWN, even with no record), but no card or
       Meta write passes.
+      AH-TRUTH (Andy 14 Dec 03:43Z): an Ads/Show/Close head card or Meta write is refused when truth_gate.py,
+      run on inputs.json itself, says the sources disagree (data health under 70, unverified freshness, tracker vs
+      Callix bookings/spend/cash gap, unknown-source share, per-set coverage under 80%). TG-HANDOFF: a head's
+      create_tasks "[X→Y] key: ..." card must have its key in the verdict's hq_cards.
+  H1c Change-day task (routine_key ad-change-day) follows today's Ads verdict truth gate (audit 14 Dec): no Meta
+      write on an id in verdict.held; a card naming a held id must show the tracker vs Callix conflict (contain
+      "Callix"); no Ads verdict for today = no card or Meta write naming an ad id.
   H5  Sentinel dispatch (SW-DISPATCH, Andy 14 Dec 01:50Z: "It never wakes the 332k coordinator session"). In a session
       that claimed routine_key sentinel-dispatch, fire_trigger may target only a head event task, after
       `sentinel.py dispatch` ran and its records were written to swarm_dispatch, with no text; never the coordinator. Head event runs wake nobody.
@@ -111,6 +120,11 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       that claimed ads-head-event, show-head-event, close-head-event or data-head-event, set_thread_resolved needs the shared and
       own Slite memory pages read and a line appended to the own page with a projection or "no move". Only the
       Ads head calls the executor, and only to pause (H1 also covers ads-head-event); CH-SEND holds for Close.
+  H7  Head performance review (HR-CARD; Andy 14 Dec: who keeps the heads improving -> review Mon/Wed/Fri). In a session
+      that claimed head-review, set_thread_resolved needs swarm/hr/reviews/<date>.scores.json (head_review.py grade)
+      and a scorecard <date>.md that passes head_review.lint (code's weakest head, change class, backup, projection).
+      HR-LOG: every refusal in a head run (any key in HEAD_DIRS, event runs, creative-queue) appends a row to
+      swarm/hook-refusals.jsonl so the review can grade reliability.
   R1  Meta writes go through n8n before Grokbot (dreaming 215; lesson 11 Dec, the Dmytrii swap sat
       85 min on an unanswered Grokbot job). A Grokbot operate/ask job that changes Meta ads, ad sets,
       creatives or budgets is blocked until this session tried the n8n route (a temp workflow with the
@@ -573,6 +587,55 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
     return None
 
 
+# H1c: change-day task follows the Ads verdict's truth gate (audit 14 Dec)
+def change_day_session(uses):
+    return any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") == "ad-change-day" for n, i in uses)
+
+
+def h1c(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
+    """H1c (AH-TRUTH on change days): no Meta write on an id today's Ads verdict holds, and a card that names a held id
+    must show the tracker vs Callix conflict, not a move."""
+    if not change_day_session(uses):
+        return None
+    blob = json.dumps(inp, ensure_ascii=False)
+    meta = (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
+            or (tool == "Bash" and "graph.facebook.com" in blob) or EXEC_HOOK in blob)
+    ids = set(AD_ID.findall(blob))
+    if not ids or not (meta or tool in CARD_TOOLS):
+        return None
+    if today is None:
+        from zoneinfo import ZoneInfo
+        today = datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    path = os.path.join(verdict_dir, today, "verdict.json")
+    try:
+        with open(path) as f:
+            verdict = json.load(f)
+        if "held" not in verdict or "truth_gate" not in verdict:
+            raise ValueError("verdict predates AH-TRUTH")
+        held = {str(h.get("id")) for h in verdict.get("held") or [] if h.get("id")}
+        try:  # an ad whose ad set is held is held too (review 14 Dec)
+            with open(os.path.join(verdict_dir, today, "inputs.json")) as f:
+                held |= {str(a.get("id")) for a in json.load(f).get("ads") or [] if str(a.get("set_id")) in held}
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass
+    except (OSError, ValueError, AttributeError, TypeError):
+        return (f"H1c: no Ads verdict for {today} at {path}. Run data_head.py fetch ads + inputs + ads_head.py check "
+                "first; moves on ids it holds wait for the Data head.")
+    if meta and (verdict.get("truth_gate") or {}).get("blocked"):
+        return ("H1c (AH-TRUTH): today's Ads verdict has the truth gate blocked ("
+                + "; ".join((verdict["truth_gate"].get("reasons") or [])[:3]) + "). No Meta change on any id today.")
+    hit = sorted(ids & held)
+    if not hit:
+        return None
+    if meta:
+        return (f"H1c (AH-TRUTH): {hit} are held by today's Ads verdict (tracker and Callix disagree). No Meta change "
+                "on them; the conflict goes on Andy's card and the Data head reconciles first.")
+    if "Callix" not in blob:
+        return (f"H1c (AH-TRUTH): the card names held ids {hit}. Show each as 'tracker X vs Callix Y bookings, not "
+                "judged until reconciled', not as a move.")
+    return None
+
+
 # H2: swarm head duties
 HEAD_DIRS = {"ads-head": VERDICT_DIR, "show-head": "/mnt/project-files/swarm/show-head/runs",
              "close-head": "/mnt/project-files/swarm/close-head/runs", "data-head": "/mnt/project-files/swarm/data-head/runs"}
@@ -581,8 +644,8 @@ SEND_TOOLS = re.compile(r"^mcp__(Project_Blue__(send_message|send_group_message|
                         r"|Gmail__(send_message|reply|forward)|Slack__slack_(send_message|schedule_message)"
                         r"|Whop__(create_message|send_notification)|Tony_Kajabi__send_dm)$")
 REA_CMD = re.compile(r"setup_rea\.sh|\brea-video\b|\bvideomd\b|\bcapsule-cinema\b|\brea-agents\b")
-MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\bno move\b",
-                       re.I | re.S)  # = swarm.MOVE_LINE
+MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\b(data fix|fix data):\s*\S.{8,}"
+                       r"|\bhold\s+\S+.{0,40}\(truth gate\)", re.I | re.S)  # = swarm.MOVE_LINE (SW-ACT-NONE: "no move" is never a result)
 NOT_CLAIMED = re.compile(r'"claimed"\s*:\s*false')
 RESEARCH_TOOLS = re.compile(r"^(WebSearch|WebFetch|mcp__(Virlo_AI__(raw_transcript|analyze_video|raw_creator_videos"
                             r"|find_videos|raw_search)|n8n__research|n8n__scout_hooks))$")
@@ -608,6 +671,12 @@ def load_verdict(head, today, dirs=None):
         return (v if isinstance(v, dict) else None), path  # a list-shaped verdict is no verdict (never fail open)
     except (OSError, ValueError):
         return None, path
+
+
+def _swarm():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
+    import swarm
+    return swarm
 
 
 def h2(tool, inp, uses, dirs=None, today=None, text=""):
@@ -636,9 +705,26 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
         return None
     blobs = [(n, json.dumps(i)) for n, i in uses]
     missing = []
-    if not any(n in ("mcp__Asana__create_tasks", "mcp__Asana__create_project") and v.get("run_card", "\0") in b
-               for n, b in blobs):
+    run_cards = [i for n, i in uses if n in ("mcp__Asana__create_tasks", "mcp__Asana__create_project")
+                 and v.get("run_card", "\0") in json.dumps(i)]
+    if not run_cards:
         missing.append(f"post the run card {v.get('run_card')!r} in Swarm HQ")
+    else:  # SW-ACT-MIN / SW-ACT-NONE (massive action, Andy 14 Dec)
+        body = "\n".join(re.sub(r"<[^>]+>", "\n", re.sub(r"<li>", "\n- ", str(t.get("notes", "")) + "\n"
+                                                         + str(t.get("html_notes", ""))))
+                          for i in run_cards for t in (i.get("tasks") or [i]) if isinstance(t, dict)
+                          and v.get("run_card", "\0") in json.dumps(t))
+        problem = _swarm().moves_problem(head, body, v)
+        if problem:
+            missing.append("on the run card, " + problem)
+    drafts = [i for n, i in uses if n == "mcp__Asana__create_tasks" and "DRAFT" in json.dumps(i)]
+    if drafts and not any(n.endswith("__execute_workflow") and i.get("workflowId") == STATUS_WF
+                          and ((i.get("inputs") or {}).get("webhookData") or {}).get("body", {}).get("kind") == "draft"
+                          and _swarm().draft_post_ok(((i.get("inputs") or {}).get("webhookData") or {})
+                                                     .get("body", {}).get("text", ""))
+                          for n, i in uses):
+        missing.append("post each DRAFT card to #marketing-team: status route kind 'draft' with the doc link (Google Doc or "
+                       "Claude artifact) and the HQ card link, no pings or lead details (SW-ACT-DRAFT)")
     commented = {i.get("task_id") for n, i in uses if n == "mcp__Asana__add_comment"}
     unanswered = [g for g in v.get("must_answer", []) if g not in commented]
     if unanswered:
@@ -658,7 +744,7 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
         missing.append(f"append this run's line to Slite {pages[0]}")
     elif pages and not any(MOVE_LINE.search(t) for t in lines):
         missing.append("give every move a projection with reasoning in the Slite line (SW-PROJECT: 'projection: <metric> short "
-                       "<7-day number> long <30-day number> because <why>', or 'no move')")
+                       "<7-day number> long <30-day number> because <why>', or 'data fix: <what>'; never 'no move')")
     if v.get("onboarding_required"):
         problem = doc_problems("onboarding", v.get("onboarding_path", ""))
         if problem:
@@ -672,7 +758,32 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
 # H4: stamped inputs (truth layer)
 STAMP_HEADS = {"ads-head": ("ads", "ads_head"), "show-head": ("show", "show_head"), "data-head": ("data", "data_head"),
                "close-head": ("close", "close_head")}
-VOLATILE_KEYS = ("onboarding_required", "onboarding_path")  # depend on files the run writes after deciding
+VOLATILE_KEYS = ("onboarding_required", "onboarding_path")
+HANDOFF = re.compile(r"\[(\w+)\u2192(\w+)\] ([^:\"\]\[]+):")  # "[Ads→Data] key: ask" in a create_tasks call
+HANDOFF_TAG = re.compile(r"\[\s*\w+\s*(?:\u2192|->)\s*\w+\s*\]")  # any "[X→Y]" / "[X->Y]", spaced or not (review 14 Dec)
+HQ_TOOLS = ("mcp__Asana__create_tasks", "mcp__Asana__update_tasks", "mcp__Asana__create_task_from_template")
+
+
+def tagged_names(inp):
+    """(names, loose): every "name" string carrying a hand-off tag, and whether a tag appears outside any name."""
+    names, loose = [], False
+
+    def walk(x, k=None):
+        nonlocal loose
+        if isinstance(x, dict):
+            for kk, vv in x.items():
+                walk(vv, kk)
+        elif isinstance(x, list):
+            for vv in x:
+                walk(vv, k)
+        elif isinstance(x, str) and HANDOFF_TAG.search(x):
+            if k == "name":
+                names.append(x.strip())
+            else:
+                loose = True
+    walk(inp)
+    return names, loose
+TRUTH_HEADS = ("ads", "show", "close")  # truth_gate.HEAD_CHECKS (Data head is the one fixing, so never blocked)  # depend on files the run writes after deciding
 
 
 def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
@@ -684,9 +795,10 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
     if tool.endswith(("__execute_workflow", "__test_workflow")) and inp.get("workflowId") == STATUS_WF:
         return None
     meta = key == "ads-head" and (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
-                                  or (tool == "Bash" and "graph.facebook.com" in blob))
+                                  or (tool == "Bash" and "graph.facebook.com" in blob) or EXEC_HOOK in blob)
     resolve = tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True
-    if not (meta or resolve or tool in CARD_TOOLS):
+    hq = tool in HQ_TOOLS and bool(HANDOFF_TAG.search(json.dumps(inp, ensure_ascii=False)))
+    if not (meta or resolve or hq or tool in CARD_TOOLS):
         return None
     if today is None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", run_key):
         today = run_key
@@ -743,6 +855,22 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
         return "H4: inputs don't match the builder's stamp: " + "; ".join(probs) + "."
     if tool in CARD_TOOLS and v.get("card_allowed") is False:
         return f"H4: {key}'s verdict says card_allowed false; no card this run."
+    if hq:  # TG-HANDOFF: a head's [X→Y] HQ card must be one its verdict asked for (no hand-off on unverified numbers)
+        want = {str(c.get("name")).strip() for c in v.get("hq_cards") or [] if isinstance(c, dict)}
+        names, loose = tagged_names(inp)
+        if loose and not names:
+            return ("H4 (TG-HANDOFF): a [X→Y] hand-off tag outside a card name; post the verdict's hq_cards by their "
+                    "exact name.")
+        extra = sorted(set(names) - want)
+        if extra:
+            return (f"H4 (TG-HANDOFF): HQ hand-off card(s) {[n[:80] for n in extra]} are not, word for word, in "
+                    f"{key}'s verdict hq_cards; post only the verdict's cards by their exact name.")
+    if (meta or tool in CARD_TOOLS) and head in TRUTH_HEADS:  # AH-TRUTH, checked from inputs.json, not the verdict
+        import truth_gate
+        tg = truth_gate.gate(inputs, truth_gate.HEAD_CHECKS[head])
+        if tg["blocked"]:
+            return ("H4 (AH-TRUTH): sources disagree, so no card or Meta write: " + "; ".join(tg["reasons"])
+                    + ". Hand the gap to the Data head (the verdict's [→Data] card) and fix the data first.")
     live, reachable = data_head.live_problems(v, head, fetcher)
     if live and not (resolve and not reachable):
         return "H4: " + "; ".join(live) + ". Fetch a fresh record and re-run the check." + (
@@ -793,6 +921,62 @@ def h3(tool, inp, uses, letter_dir=LETTER_DIR, month=None, text=""):
     if problem:
         return f"H3: the {month} CEO letter isn't done: {problem}."
     return None
+
+
+# H7: Mon/Wed/Fri head performance review (head_review.py HR-CARD) + HR-LOG refusal log
+HR_KEY = "head-review"
+HR_DIR = "/mnt/project-files/swarm/hr/reviews"
+REFUSALS = "/mnt/project-files/swarm/hook-refusals.jsonl"
+
+
+def h7(tool, inp, uses, review_dir=HR_DIR, today=None, text=""):
+    """H7: the head review run can't finish until its scores file exists and its scorecard passes head_review lint."""
+    key, run_key = claim_of(uses, {HR_KEY})
+    if not key or NOT_CLAIMED.search(text or ""):
+        return None
+    if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
+        return None
+    if run_key.endswith("-dry"):  # dry runs write to swarm/hr/dry/ (no post, card or change)
+        review_dir = os.path.join(os.path.dirname(review_dir), "dry")
+        run_key = run_key[:-4]
+    if today is None:
+        today = run_key if re.fullmatch(r"\d{4}-\d{2}-\d{2}", run_key) else _et_today()
+    scores_path = os.path.join(review_dir, today + ".scores.json")
+    try:
+        with open(scores_path) as f:
+            scores = json.load(f)
+    except (OSError, ValueError):
+        return f"H7: run head_review.py grade first; {scores_path} is missing."
+    try:
+        with open(os.path.join(review_dir, today + ".md")) as f:
+            card = f.read()
+    except OSError:
+        return f"H7: write the scorecard {os.path.join(review_dir, today + '.md')} first."
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
+    import head_review
+    probs = head_review.lint(card, scores)
+    return ("H7: the head review scorecard isn't done: " + "; ".join(probs) + ".") if probs else None
+
+
+def _et_today():
+    from zoneinfo import ZoneInfo
+    return datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+
+
+def log_refusal(uses, tool, reason, path=REFUSALS):
+    """HR-LOG: one jsonl row per hook refusal inside a head run (head_review.py grades reliability on it)."""
+    head, _ = claim_of(uses, set(HEAD_DIRS) | set(EVENT_HEADS) | {"creative-queue"})
+    if not head:
+        return False
+    head = EVENT_HEADS.get(head, head)
+    head = "creative" if head == "creative-queue" else head
+    rule = (re.match(r"^\s*([A-Z][A-Z0-9a-z-]{0,10})", reason or "") or [None, "?"])[1]
+    try:
+        with open(path, "a") as f:
+            f.write(json.dumps({"date": _et_today(), "head": head, "rule": rule, "tool": tool}) + "\n")
+        return True
+    except OSError:
+        return False
 
 
 # H5 / H6: swarm sentinel dispatcher and head event runs (house-rules/scripts/sentinel.py SW-DISPATCH, SW-EVENTRUN)
@@ -856,7 +1040,7 @@ def h6(tool, inp, uses, text=""):
     lines = [i.get("sliteml") or "" for n, i in uses if n == "mcp__Slite__append-blocks" and i.get("noteId") == own]
     if not any(MOVE_LINE.search(t) for t in lines):
         return (f"H6: append this event run's line to Slite {own} with 'projection: <metric> short <7-day number> long "
-                "<30-day number> because <why>' or 'no move because <why>' (SW-PROJECT).")
+                "<30-day number> because <why>' or 'data fix: <what>' (SW-PROJECT; never 'no move', SW-ACT-NONE).")
     return None
 
 
@@ -865,7 +1049,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text)
-              or h3(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h5(tool, inp, uses)
+              or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or w1(tool, inp, uses, text)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
@@ -967,6 +1151,10 @@ def main():
     except Exception:  # fail open on our own bugs
         return 0
     if reason:
+        try:
+            log_refusal(uses, tool, reason)
+        except Exception:
+            pass
         print(reason, file=sys.stderr)
         return 2
     return 0

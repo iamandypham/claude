@@ -45,7 +45,8 @@ HEAD_FALLBACK = {"cash-head": "close-head"}
 COORDINATOR_TRIGGERS = {"trig_01QpmmZp14q8e8k5UNfN16QM"}
 EVENT_KEYS = {"ads-head-event": "ads-head", "show-head-event": "show-head", "close-head-event": "close-head",
               "data-head-event": "data-head"}
-HQ_LABEL_OWNER = {"Ads": "ads-head", "Show": "show-head", "Close": "close-head", "Cash": "cash-head"}
+HQ_LABEL_OWNER = {"Ads": "ads-head", "Show": "show-head", "Close": "close-head", "Cash": "cash-head",
+                  "Data": "data-head"}  # Data added 14 Dec: [Ads→Data] card 1221451356746961 made no event
 SIGNAL_OWNER = {"kill_line": "ads-head", "leads_pace": "ads-head", "test_booking": "ads-head", "cpbc_band": "ads-head",
                 "roas_band": "ads-head", "payment": "cash-head", "hq_card": None,  # hq_card: owner = card's target head
                 "cpbc_baseline": "none", "roas_baseline": "none"}
@@ -138,15 +139,22 @@ def _rank(e):
 
 def auto_recheck(before, reads):
     """Executor's own AH-AUTO-700 re-check: '' when OK, else the refusal. reads = {"sync_h", "windows": [{"spend",
-    "bookings"}, ...]} from its own Meta insights + tracker read (14d and since 15 Oct)."""
+    "bookings", "callix_bookings"}, ...], "unknown_matches"} from its own Meta insights + tracker + Callix read (14d and
+    since 15 Oct). AH-TRUTH (14 Dec): the tracker alone never proves 0 bookings; a window breaches only when Callix
+    also reads 0 for that id (a missing Callix count refuses), and no unknown-source booking traces to it."""
     sync = reads.get("sync_h")
     if sync is None or sync >= SYNC_MAX_H:
         return "auto-pause re-check: tracker sync unknown or 26h+ old"
     if "ACTIVE" not in (before.get("status"), before.get("effective_status")):
         return "auto-pause re-check: object is not ACTIVE"
-    if any(w.get("spend", 0) >= KILL and w.get("bookings", 1) == 0 for w in reads.get("windows", [])):
-        return ""
-    return "auto-pause re-check: no $700 / 0-booking breach in the executor's own read"
+    if reads.get("unknown_matches", 1) != 0:
+        return "auto-pause re-check: unknown-source bookings not traced away from this id"
+    zero = [w for w in reads.get("windows", []) if w.get("spend", 0) >= KILL and w.get("bookings", 1) == 0]
+    if not zero:
+        return "auto-pause re-check: no $700 / 0-booking breach in the executor's own read"
+    if not any(w.get("callix_bookings", 1) == 0 for w in zero):
+        return "auto-pause re-check: Callix has a booking (or no count) for this id; tracker 0 is not proof (AH-TRUTH)"
+    return ""
 
 
 def exec_check(req, before, today=None, ctl_rows=None, reads=None):
