@@ -69,7 +69,7 @@
                  count as moves: when the data is bad, fixing it is the work, not padding with ad changes (audit 14 Dec).
     SW-ACT-SCALE a proven set (5+ bookings 14d, 14d CPBC <= $250, a $5K+ show) gets a +30% step proposed every run while
                  its 3-day CPBC also holds <= $250 (scale_step; cap ads_math.RAISE_CAP); at most one step per 24h from
-                 the last applied raise (row last_raise_date); never 23 Dec-1 Jan (Andy's Christmas ~50% cut). Still a
+                 the last applied raise (row last_raise_date, builder DH-RAISE; last_raise_read false = hold); never 23 Dec-1 Jan (Andy's Christmas ~50% cut). Still a
                  tap-gated budget move, held by the truth gate (AH-TRUTH) like any cut. Needs a $5K+ show source: with
                  none (tracker col Q blank, DH-5K) the Ads verdict flags AH-SCALE-BLOCKED-5K so nobody thinks it runs.
     SW-ACT-KILL  a tripped kill rule is proposed the same run (no "watch one more day").
@@ -317,6 +317,8 @@ def scale_step(row, today, budget=None):
     """SW-ACT-SCALE: the +30% step for a proven set, or None. row: bookings_14d, spend_14d, five_k_shows_14d,
     optional cpbc_3d (None = not read yet, the 14d read decides)."""
     if in_no_raise(today):
+        return None
+    if row.get("last_raise_read") is False:  # builder could not read Meta budget changes: the 24h guard can't be checked
         return None
     last = row.get("last_raise_date")  # audit 14 Dec: one +30% step per 24h from the last APPLIED raise (no +69% stacks)
     day = today if isinstance(today, dt.date) else dt.date.fromisoformat(str(today)[:10])

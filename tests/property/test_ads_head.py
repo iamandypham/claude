@@ -173,6 +173,17 @@ class Offense(unittest.TestCase):
         v = run(d, sets=[r])
         self.assertFalse([b for b in v["handoff"] if b["rule"] == "AH-SCALE-UP"])
 
+    def test_raise_read_failure_holds_and_flags(self):
+        """AH-SCALE-BLOCKED-READ (review 14 Dec): when the builder could not read Meta budget changes, a proven set gets no
+        step and the verdict says why; with the read OK it steps."""
+        r = {"id": "7", "spend_14d": 2000, "bookings_14d": 10, "five_k_shows_14d": 1, "role": "scale", "last_raise_read": False}
+        v = run(dt.date(2026, 12, 15), sets=[r])
+        self.assertFalse([b for b in v["handoff"] if b["rule"] == "AH-SCALE-UP"])
+        self.assertTrue(any(f.startswith("AH-SCALE-BLOCKED-READ") for f in v["flags"]))
+        v = run(dt.date(2026, 12, 15), sets=[dict(r, last_raise_read=True)])
+        self.assertTrue([b for b in v["handoff"] if b["rule"] == "AH-SCALE-UP"])
+        self.assertFalse(any(f.startswith("AH-SCALE-BLOCKED-READ") for f in v["flags"]))
+
     def test_ranking_by_cash_roas(self):
         sets = [{"id": "1", "spend_14d": 1000, "bookings_14d": 2, "cash_14d": 500},
                 {"id": "2", "spend_14d": 1000, "bookings_14d": 2, "cash_14d": 4000, "five_k_shows_14d": 2}]

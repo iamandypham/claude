@@ -25,6 +25,7 @@ it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy
                  3-day CPBC (cpbc_3d, when given) also holds at or under $250; one step per 24h from the last applied
                  raise (last_raise_date); none 23 Dec-1 Jan (swarm.scale_step). A tap-gated budget hand-off, held by
                  AH-TRUTH like any cut. No $5K+ show source (DH-5K) = AH-SCALE-BLOCKED-5K flag, no step.
+                 Builder could not read Meta budget changes (last_raise_read false) = AH-SCALE-BLOCKED-READ flag, no step.
   AH-RANK        every row with 14d cash gets cash ROAS and cost per $5K+ show; the verdict ranks rows by cash ROAS
                  (Andy's rule: judge on cash and $5K+ shows, not CPBC alone).
   AH-TEST-VELOCITY under 5 new creatives launched in the last 7 days = hand the change day a test pack (inside R10 the
@@ -255,6 +256,7 @@ def decide(inp):
                                   callix_bookings_14d=row.get("callix_bookings_14d")))
         (breaches if action == "pause" else handoff).append(item)  # truth_filter / AH-DATA-BOOKID below move held ones
 
+    blocked_raise_read = []  # AH-SCALE-BLOCKED-READ: builder could not read Meta budget changes (DH-RAISE)
     blocked_5k = []  # SW-ACT-SCALE: proven-CPBC sets with no $5K+ show recorded (DH-5K: tracker col Q blank)
     rows = [dict(r, kind="set") for r in inp.get("sets", [])] + [dict(r, kind="ad") for r in inp.get("ads", [])]
     for row in rows:
@@ -294,6 +296,8 @@ def decide(inp):
                     and cpbc(row.get("spend_14d", 0.0), row.get("bookings_14d", 0)) <= TARGET):
                 if not (row.get("five_k_shows_14d", row.get("five_k_shows", 0)) or 0):
                     blocked_5k.append(str(row["id"]))
+                if row.get("last_raise_read") is False:
+                    blocked_raise_read.append(str(row["id"]))
                 continue  # proven but held (no $5K+ show, 3-day CPBC over $250, raised <24h ago, Christmas): no step
         if row.get("role") == "scale" and row["kind"] == "set":
             c = cpbc(row.get("spend_14d", 0.0), row.get("bookings_14d", 0))
@@ -366,6 +370,9 @@ def decide(inp):
                 breaches.remove(b)
             else:
                 b["auto_blocked"] = why
+    if blocked_raise_read:
+        flags.append(f"AH-SCALE-BLOCKED-READ: scale-up held for {len(blocked_raise_read)} proven set(s): the builder could "
+                     "not read Meta budget changes, so the 24h raise guard can't be checked (DH-RAISE); say so on the run card")
     if blocked_5k:
         flags.append(f"AH-SCALE-BLOCKED-5K: scale-up blocked: no $5K+ show source for {len(blocked_5k)} set(s) at <= $250 "
                      "CPBC (tracker col Q blank, DH-5K); say so on the run card")
