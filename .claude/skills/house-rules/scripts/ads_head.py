@@ -44,6 +44,11 @@ it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy
                  n8n builder's stamped record (data_head.py inputs: "_stamp" = sha256 of its numbers_json) with
                  freshness spend, bookings and Meta status "verified"; otherwise AH-DATA-UNVERIFIED is flagged and no
                  auto-pause runs (breaches go on the normal card). The verdict carries inputs_stamp for hook H4.
+  AH-TRUTH       (truth_gate.py, Andy 14 Dec 03:43Z: "if the tracker is missing half the bookings, they should never be
+                 making decisions on that") no card, pause, auto-pause or data-based change-day hand-off while the
+                 sources disagree (TG-HEALTH, TG-FRESH, TG-COVER, TG-ACCOUNT, TG-UNKNOWN); when they agree, a row
+                 still moves only if its own tracker and Callix booking counts agree (TG-ROW). Blocked moves go to
+                 "held" with reasons and one [Ads→Data] reconcile card per week; nothing goes to Andy.
   AH-ONECARD     at most one card a day, only for a pause breach, never while a card is pending; the card text
                  and its pause targets come from here, and a pause runs only for those ids after Andy's tap.
 
@@ -59,6 +64,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import swarm  # noqa: E402
+import truth_gate  # noqa: E402
 
 KILL_ZERO = 700.0
 APPROACH_FROM = 450.0
@@ -155,6 +161,41 @@ def auto_700_ok(row, date, attribution_ok, inp=None):
     if not attribution_ok:
         return False, "attribution flags open (spend, unknown source, missing Callix or health)"
     return True, f"Meta ACTIVE today, ${z[1]:,.0f} spend, 0 bookings in tracker and Callix ({window}), attribution OK"
+
+
+# AH-TRUTH: the booking window each data-based rule reads (TG-ROW checks tracker vs Callix on it).
+DATA_RULES = {"AH-R5-700": None, "AH-R5-QUALITY": "14d", "AH-R7-TEST": "life", "AH-R7-5K": "life",
+              "AH-R5-SCALE": "14d", "AH-SCALE-UP": "14d", "AH-FATIGUE": "30d"}
+
+
+def truth_filter(inp, rows, breaches, auto, handoff):
+    """AH-TRUTH: move blocked items out of breaches / auto / handoff into held. Returns (gate, held)."""
+    tg = truth_gate.gate(inp)
+    by_id = {str(r["id"]): r for r in rows}
+    held = []
+
+    def why_held(item):
+        if item.get("rule") not in DATA_RULES:
+            return None
+        if tg["blocked"]:
+            return tg["reasons"]
+        row = by_id.get(item["id"], {})
+        window = DATA_RULES[item["rule"]]
+        if window is None:
+            z = zero_booking_breach(row)
+            window = z[0] if z else "14d"
+        if window == "30d" and row.get("callix_bookings_30d") is None:
+            window = "14d"
+        ok, why = truth_gate.row_ok(row, window, strict=item["rule"] == "AH-R5-700")
+        return None if ok else [why]
+
+    for bucket in (breaches, auto, handoff):
+        for item in list(bucket):
+            why = why_held(item)
+            if why:
+                bucket.remove(item)
+                held.append(dict(item, held_because=why))
+    return tg, held
 
 
 def judge_test(row):
@@ -286,6 +327,11 @@ def decide(inp):
                 breaches.remove(b)
             else:
                 b["auto_blocked"] = why
+    tg, held = truth_filter(inp, rows, breaches, auto, handoff)
+    hq_cards = truth_gate.data_card("ads-head", inp["date"], tg["reasons"], held, inp.get("open_cards", []),
+                                    swarm.week_key, swarm.card_name)
+    if held:
+        flags.append(f"AH-TRUTH: {len(held)} move(s) held until tracker and Callix agree; handed to the Data head")
     pending = bool(inp.get("pending_card"))
     card_allowed = bool(breaches) and not change_day and not pending
     card = None
@@ -299,8 +345,10 @@ def decide(inp):
     if "spend_mtd" in t:  # SW-CASH: reconcile tracker cash with Callix (and Whop/Stripe) before pace uses it
         cash = swarm.cash_mtd(t.get("cash_mtd", 0.0), inp.get("callix", {}).get("cash_mtd"), inp.get("other_cash_mtd"))
         roas = {**swarm.roas_status(cash["cash"], t["spend_mtd"]), "cash": cash}
-        if cash["reconcile"]:
+        if cash["reconcile"] and cash["source"] != "tracker":
             flags.append(f"AH-CASH-RECONCILE: {cash['source']} shows ${cash['gap']:,.0f} more cash than the tracker MTD")
+        elif cash["reconcile"]:
+            flags.append("AH-CASH-RECONCILE: another source shows 10%+ less cash than the tracker MTD")
     research = swarm.stuck("ads-head", inp.get("kpi_history", []), inp.get("changes", []), inp["date"])
     actions = ["read", "handoff", "scoreboard"] + (["card", "pause_on_tap"] if card_allowed else [])
     return {
@@ -310,6 +358,8 @@ def decide(inp):
         "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "research_required": research, "roas": roas, "memory_pages": [swarm.MEMORY["ads-head"], swarm.MEMORY["shared"]],
         **swarm.onboarding("ads-head"),
+        "truth_gate": tg, "held": held, "hq_cards": hq_cards,
+        "data_first": truth_gate.data_first("ads-head", tg["reasons"], held),
         "breaches": breaches, "auto_pause": auto, "handoff": handoff, "ranking": ranking, "approaching": approaching, "flags": flags,
         "account": {"cpbc_7d": None if math.isinf(account) else round(account, 2), "band": band(account),
                     "headline_source": "tracker",
@@ -323,6 +373,8 @@ def gate(verdict, action, targets):
         return "AH-ONECARD: the Ads head never changes budgets; budget moves are change-day hand-offs"
     if action not in ("card", "pause"):
         return f"unknown action {action}"
+    if (verdict.get("truth_gate") or {}).get("blocked"):
+        return "AH-TRUTH: tracker and Callix disagree (" + "; ".join(verdict["truth_gate"]["reasons"]) + "); no move"
     if verdict.get("change_day"):
         return "AH-MONTHU: change day; write the hand-off instead"
     if not verdict.get("card_allowed"):

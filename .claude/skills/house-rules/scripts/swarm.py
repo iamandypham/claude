@@ -172,9 +172,12 @@ def cash_mtd(tracker, callix=None, other=None, tol=0.10):
         srcs["whop_stripe"] = other
     best = max(srcs, key=lambda k: srcs[k])
     base = srcs["tracker"]
-    reconcile = best != "tracker" and srcs[best] > base * (1 + tol) + 1e-9
-    use = best if reconcile else "tracker"
-    return {"cash": round(srcs[use], 2), "source": use, "gap": round(srcs[best] - base, 2), "reconcile": reconcile}
+    higher = best != "tracker" and srcs[best] > base * (1 + tol) + 1e-9
+    # AH-TRUTH (14 Dec): a source LOWER than the tracker by 10%+ is a gap too (flagged, tracker kept as the number).
+    lower = any(k != "tracker" and v < base * (1 - tol) - 1e-9 for k, v in srcs.items())
+    use = best if higher else "tracker"
+    return {"cash": round(srcs[use], 2), "source": use, "gap": round(srcs[best] - base, 2),
+            "reconcile": higher or lower}
 
 
 def stuck(head, history, changes=(), today=None, has_move=True):
