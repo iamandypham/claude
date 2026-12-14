@@ -151,6 +151,15 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       as one message with a Google Doc link."). An n8n workflow build/update or a Bash call that posts to Discord
       (/channels/<id>/messages) can't chunk text into several messages (chunk/slice/splitInBatches, more than one
       /messages call) or carry a content string over 1,900 chars. Long posts = one short note + a Google Doc link.
+  TC1 Taste critic before any design goes out (Andy 14 Dec, after a lead-magnet page skipped it: "why did you not use
+      taste critic" / "make it in code that we have to use that and its required for design stuff"). Attaching a
+      design file (image, svg, html, or a video named as a graphic/motion/ad) to a post, publishing an artifact
+      (publish_files / publish_version / edit_version, or a frame attachment), deploying a site or page (Higgsfield,
+      Netlify, Typeform publish, Kajabi landing/theme, GHL funnel/page writes, Bash deploys) or loading ad media via
+      Higgsfield meta_ads_write needs a passing record from taste-critic/scripts/taste_critic.py in
+      /mnt/project-files/design/critic: winner scored first, ours >= winner total and 4+ on real and legible, no hard
+      fails, side-by-side sheet built, and the exact bytes (sha256) or the published id/url covered. Charts and
+      evidence screenshots pass with an explicit `exempt` record.
   R1  Meta writes go through n8n before Grokbot (dreaming 215; lesson 11 Dec, the Dmytrii swap sat
       85 min on an unanswered Grokbot job). A Grokbot operate/ask job that changes Meta ads, ad sets,
       creatives or budgets is blocked until this session tried the n8n route (a temp workflow with the
@@ -1214,6 +1223,96 @@ def k5(tool, inp):
             "gwzuXC0mBhvPGA first), or \"Slite read: none, <why>\".")
 
 
+# TC1: taste critic before any design is shown or published (Andy 14 Dec)
+DESIGN_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".html", ".htm")
+VIDEO_EXT = (".mp4", ".mov", ".webm")
+VIDEO_GRAPHIC = re.compile(r"graphic|motion|animat|overlay|lower.?third|title.?card|logo|intro|outro|kinetic|static"
+                           r"|(^|[^a-z])ads?([^a-z]|$)", re.I)
+ART_TOOLS = ("mcp__claude-artifacts__publish_version", "mcp__claude-artifacts__publish_files",
+             "mcp__claude-artifacts__edit_version")
+SITE_PUBLISH = re.compile(r"^mcp__(Higgsfield__(deploy_website|publish_website)|Netlify__netlify-deploy-services-updater"
+                          r"|Typeform__(forms-public_publish_form|pages-public_publish_variant)"
+                          r"|Tony_Kajabi__(create_landing_page|update_landing_page|publish_theme_changes))$")
+GHL_PAGE = re.compile(r"(funnel|page|website)s?\b.{0,40}\b(create|update|publish|put)"
+                      r"|\b(create|update|publish)\w*[-_. ]{0,3}\w*(funnel|page|website)", re.I)
+AD_MEDIA = re.compile(r"image_(url|hash|file)|video_(url|file)|thumbnail_url|upload", re.I)  # new media, not a proven ad
+SLUG = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+
+
+def _critic():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "taste-critic", "scripts"))
+    import taste_critic
+    return taste_critic
+
+
+def _design_file(path):
+    low = (path or "").lower()
+    if low.endswith(DESIGN_EXT):
+        return True
+    return low.endswith(VIDEO_EXT) and bool(VIDEO_GRAPHIC.search(os.path.basename(low)))
+
+
+def tc1(tool, inp, critic_dir=None):
+    """TC1: a design file, page or creative is shown or published only with a passing taste-critic record."""
+    files, inline, named, edits = [], [], [], None
+    if tool in ("mcp__hearthbot__post_message", "mcp__hearthbot__edit_message"):
+        for o in inp.get("attached_outputs") or []:
+            if o.get("kind") == "file" and _design_file(o.get("ref")):
+                files.append(o["ref"])
+            elif o.get("kind") == "frame":
+                named.append(o.get("ref") or "")
+    elif tool == "mcp__claude-artifacts__publish_files":
+        files = [f.get("path") for f in inp.get("files") or [] if _design_file(f.get("path") or f.get("as"))]
+    elif tool == "mcp__claude-artifacts__publish_version":
+        inline.append(inp.get("content") or "")
+    elif tool == "mcp__claude-artifacts__edit_version":
+        edits = [e.get("new_text") or "" for e in inp.get("edits") or []]
+    elif SITE_PUBLISH.match(tool) or (tool == "mcp__Higgsfield__meta_ads_write" and AD_MEDIA.search(json.dumps(inp))):
+        named.append(json.dumps(inp))
+    elif tool == "mcp__GoHighLevel__execute_operation" and GHL_PAGE.search(
+            str(inp.get("operation") or inp.get("operationId") or inp.get("name") or json.dumps(inp)[:200])):
+        named.append(json.dumps(inp))
+    elif tool == "Bash" and is_build(tool, inp):
+        named.append(inp.get("command") or "")
+    files = [f for f in files if f and os.path.exists(f)]
+    if not (files or inline or named or edits is not None):
+        return None
+    tc = _critic()
+    good = tc.passing(critic_dir)
+    shas = {s for _, r in good for s in tc.covered(r).values()}
+    missing = [f for f in files if tc.sha256(f) not in shas]
+    missing += ["the inline page content" for c in inline if tc.text_sha(c) not in shas]
+    targets = [t for _, r in good for t in r.get("target") or [] if isinstance(t, str) and len(t) >= 6]
+    for blob in named:
+        slug = (SLUG.search(blob) or [None])[0]
+        if not any(t in blob or (slug and slug in t) for t in targets):
+            missing.append("this publish (no passing record names its id or url in target)")
+    if edits is not None:
+        slug = inp.get("slug") or ""
+        ok = False
+        for _, r in good:
+            if any(slug and slug in t for t in r.get("target") or []):
+                for path in tc.covered(r):
+                    try:
+                        body = open(path, encoding="utf-8", errors="replace").read()
+                    except OSError:
+                        continue
+                    if all(e in body for e in edits):
+                        ok = True
+        if not ok:
+            missing.append("artifact " + slug + " (no passing record targets it and covers a file holding these edits)")
+    if not missing:
+        return None
+    return ("TC1: design output goes out only after the taste critic (Andy 14 Dec: \"make it in code that we have to "
+            "use that and its required for design stuff\"). No passing critic record covers: " + "; ".join(missing[:4])
+            + ". Score a real winning reference first, then ours, on kit/design/taste-critic.md: python3 "
+            ".claude/skills/taste-critic/scripts/taste_critic.py init OURS --kind ad-static|page|graphic|video-graphic "
+            "--reference WINNER --source WHERE [--mobile 360PX_SHOT] [--covers FILES] [--target ID], fill scores, "
+            "then check and sheet. Ours must total >= the winner and score 4+ on real and legible. Edited after "
+            "scoring = stale, re-score. A chart, data table or evidence screenshot is not design: taste_critic.py "
+            "exempt FILE --why \"...\".")
+
+
 def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False):
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
@@ -1221,7 +1320,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text) or k4(tool, inp, uses, text=text) or k5(tool, inp)
               or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
-              or ak1(tool, inp, said) or sc1(tool, inp, uses) or dc1(tool, inp)
+              or ak1(tool, inp, said) or sc1(tool, inp, uses) or dc1(tool, inp) or tc1(tool, inp)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason

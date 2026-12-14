@@ -127,8 +127,9 @@ class P(unittest.TestCase):
         ]
         for tool, inp in builds:
             self.assertIn("T1", self.blocked(tool, inp), tool)
-            self.assertIsNone(self.blocked(tool, inp, uses=[cx]), tool)
-            self.assertIsNone(self.blocked(tool, inp, uses=[dk]), tool)
+            for u in (cx, dk):  # T1 satisfied; TC1 (taste critic) may still ask for a critic record
+                r = self.blocked(tool, inp, uses=[u])
+                self.assertTrue(r is None or r.startswith("TC1"), (tool, r))
         # a non-tracking Callix call doesn't count
         self.assertIn("T1", self.blocked(*builds[0], uses=[("mcp__Callix__analyze_call", {})]))
         for tool, inp in [("mcp__n8n-aed53206__get_workflow_details", {}),
@@ -992,9 +993,6 @@ class LogFallback(unittest.TestCase):
               "tool_name": "mcp__claude-code-remote__send_later", "tool_input": {"initiation": "own_followup"}, "cwd": d}
         self.assertIn("P2", self.run_hook("project_rules.py", ev, env).stderr)
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class K4K5(unittest.TestCase):
     """Slite usage audit 14 Dec (Andy picked all fixes F1-F8): must-reads (K4) and the Slite read line (K5)."""
@@ -1024,3 +1022,145 @@ class K4K5(unittest.TestCase):
         self.assertIsNone(check(mc, {"text": "Mid-thread note, no report."}, [], ""))
         self.assertIn("K5", check(mc, {"text": "Archive. Slite read: Lessons: none. Board: none."}, [], ""))
         self.assertIn("K5", check(mc, {"text": "Archive. Slite read:\nLessons: none. Board: none."}, [], ""))
+
+
+class TC1(unittest.TestCase):
+    """TC1 (Andy 14 Dec: "make it in code that we have to use that and its required for design stuff")."""
+    def setUp(self):
+        from PIL import Image
+        import project_rules
+        self.pr = project_rules
+        self.tc = project_rules._critic()
+        self.d = tempfile.mkdtemp()
+        self.cdir = os.path.join(self.d, "critic")
+        self.old = self.tc.CRITIC_DIR
+        self.tc.CRITIC_DIR = self.cdir  # check() uses the module default
+        self.win, self.ours, self.mob = (os.path.join(self.d, n) for n in ("winner.png", "ours.png", "ours-360.png"))
+        for path, colour in ((self.win, "navy"), (self.ours, "gold"), (self.mob, "gold")):
+            Image.new("RGB", (400, 500) if path != self.mob else (360, 800), colour).save(path)
+        self.html = os.path.join(self.d, "index.html")
+        open(self.html, "w").write("<h1>Free Vulcan playbook</h1>")
+
+    def tearDown(self):
+        self.tc.CRITIC_DIR = self.old
+
+    def record(self, kind="ad-static", winner=(4, 4, 4, 4, 4), ours=(5, 4, 4, 4, 4), sheet=True, **kw):
+        a = type("A", (), dict(ours=self.ours, kind=kind, reference=self.win, source="Meta ad library 1234",
+                               mobile=kw.get("mobile"), covers=kw.get("covers"), target=kw.get("target"), attempt=1))
+        path = self.tc.init(a, self.cdir)
+        rec = json.load(open(path))
+        rec["scores"] = {"winner": dict(zip(self.tc.RUBRIC, winner)), "ours": dict(zip(self.tc.RUBRIC, ours))}
+        rec["hard_fails"] = kw.get("hard_fails", [])
+        rec["gaps"] = "winner's proof object is bigger"
+        json.dump(rec, open(path, "w"))
+        if sheet:
+            self.tc.sheet(path)
+        return path
+
+    def post(self, *paths, frame=None):
+        outs = [{"kind": "file", "ref": p} for p in paths] + ([{"kind": "frame", "ref": frame}] if frame else [])
+        return check("mcp__hearthbot__post_message", {"text": "Here it is", "attached_outputs": outs}, [], "")
+
+    def test_design_attachment_blocked_without_critic(self):
+        self.assertIn("TC1", self.post(self.ours))
+        self.assertIsNone(self.post(os.path.join(self.d, "notes.md")))
+
+    def test_passing_record_lets_ours_and_sheet_through(self):
+        path = self.record()
+        self.assertEqual(self.tc.problems(json.load(open(path))), [])
+        sheet = json.load(open(path))["sheet"]["path"]
+        self.assertTrue(os.path.exists(sheet))
+        self.assertIsNone(self.post(self.ours, sheet))
+
+    def test_bar_under_winner_or_low_real_or_legible(self):
+        p = self.record(ours=(4, 4, 4, 4, 3))
+        self.assertTrue(any("TC-BAR" in x for x in self.tc.problems(json.load(open(p)))))
+        self.assertIn("TC1", self.post(self.ours))
+        p = self.record(winner=(3, 3, 3, 3, 3), ours=(3, 5, 5, 5, 5))  # beats the total, real 3
+        self.assertIn("real", " ".join(self.tc.problems(json.load(open(p)))))
+        self.assertIn("TC1", self.post(self.ours))
+
+    def test_missing_scores_hard_fail_and_sheet(self):
+        p = self.record(sheet=False)
+        self.assertTrue(any("TC-SHEET" in x for x in self.tc.problems(json.load(open(p)))))
+        self.assertIn("TC1", self.post(self.ours))
+        p = self.record(hard_fails=["guarantee 40px"])
+        self.assertIn("TC1", self.post(self.ours))
+        rec = json.load(open(p)); rec["scores"]["winner"]["real"] = None
+        self.assertTrue(any("TC-SCORE" in x for x in self.tc.problems(rec)))
+
+    def test_edit_after_scoring_is_stale(self):
+        self.record()
+        from PIL import Image
+        Image.new("RGB", (400, 500), "red").save(self.ours)
+        self.assertIn("TC1", self.post(self.ours))
+
+    def test_page_needs_mobile_shot(self):
+        p = self.record(kind="page", covers=[self.html])
+        self.assertTrue(any("TC-MOBILE" in x for x in self.tc.problems(json.load(open(p)))))
+        self.record(kind="page", covers=[self.html], mobile=self.mob)
+        self.assertIsNone(self.post(self.html, self.mob))
+
+    def test_artifact_publish(self):
+        pf, pv, ev = self.pr.ART_TOOLS[1], self.pr.ART_TOOLS[0], self.pr.ART_TOOLS[2]
+        page = "<!DOCTYPE html><h1>Free Vulcan playbook</h1>"
+        self.assertIn("TC1", check(pf, {"files": [{"as": "index.html", "path": self.html}]}, [], ""))
+        self.assertIn("TC1", check(pv, {"content": page}, [], ""))
+        slug = "0b7c1f7e-1111-4a2b-9c3d-123456789abc"
+        self.assertIn("TC1", check(ev, {"slug": slug, "edits": [{"old_text": "a", "new_text": "playbook"}]}, [], ""))
+        inline = os.path.join(self.d, "page.html"); open(inline, "w").write(page)
+        self.record(kind="page", covers=[self.html, inline], mobile=self.mob, target=[slug])
+        self.assertIsNone(check(pf, {"files": [{"as": "index.html", "path": self.html}]}, [], ""))
+        self.assertIsNone(check(pv, {"content": page}, [], ""))
+        self.assertIsNone(check(ev, {"slug": slug, "edits": [{"old_text": "a", "new_text": "Vulcan playbook"}]}, [], ""))
+        self.assertIn("TC1", check(ev, {"slug": slug, "edits": [{"old_text": "a", "new_text": "never scored"}]}, [], ""))
+        self.assertIsNone(self.post(frame="https://claude.ai/artifacts/" + slug))
+        self.assertIn("TC1", self.post(frame="https://claude.ai/artifacts/0b7c1f7e-2222-4a2b-9c3d-123456789abc"))
+
+    def test_site_publish_and_ad_media_need_target(self):
+        tf = "mcp__Typeform__forms-public_publish_form"
+        uses = [("mcp__Callix__get_tracking_setup", {})]  # T1 first
+        self.assertIn("TC1", check(tf, {"form_id": "vo5b0ncpX"}, uses, ""))
+        self.assertIn("TC1", check("mcp__Higgsfield__meta_ads_write", {"action": "create_ad", "image_url": "https://x/y.png"},
+                                   uses + [("mcp__Whop_MCP__validate_pixel", {})], ""))
+        self.record(target=["vo5b0ncpX", "https://x/y.png"])
+        self.assertIsNone(check(tf, {"form_id": "vo5b0ncpX"}, uses, ""))
+
+    def test_videos_only_when_named_as_graphics(self):
+        for name, blocked in (("vsl-final.mp4", False), ("hook-motion-ad.mp4", True), ("lower-third.mov", True)):
+            p = os.path.join(self.d, name)
+            with open(p, "wb") as f:
+                f.write(b"\0" * 10)
+            self.assertEqual("TC1" in (self.post(p) or ""), blocked, name)
+
+    def test_exempt_needs_real_reason(self):
+        chart = os.path.join(self.d, "cpbc-chart.png")
+        from PIL import Image
+        Image.new("RGB", (300, 200), "white").save(chart)
+        out, probs = self.tc.exempt(chart, "nice", self.cdir)
+        self.assertTrue(probs)
+        self.assertIn("TC1", self.post(chart))
+        out, probs = self.tc.exempt(chart, "CPBC by week line chart for the Monday list", self.cdir)
+        self.assertEqual(probs, [])
+        self.assertIsNone(self.post(chart))
+
+    def test_hook_blocks_end_to_end(self):
+        env = {**os.environ, "TASTE_CRITIC_DIR": self.cdir, "BG_SESSION_LOG_DIR": self.d}
+        ev = {"hook_event_name": "PreToolUse", "session_id": "S3", "transcript_path": os.path.join(self.d, "none.jsonl"),
+              "tool_name": "mcp__hearthbot__post_message", "cwd": self.d,
+              "tool_input": {"text": "New page", "attached_outputs": [{"kind": "file", "ref": self.ours}]}}
+        hook = os.path.join(os.path.dirname(os.path.abspath(__file__)), "project_rules.py")
+        r = subprocess.run([sys.executable, hook], input=json.dumps(ev), capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 2); self.assertIn("TC1", r.stderr)
+        self.record()
+        r = subprocess.run([sys.executable, hook], input=json.dumps(ev), capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_cli_prints_usage(self):
+        cli = os.path.join(os.path.dirname(self.tc.__file__), "taste_critic.py")
+        r = subprocess.run([sys.executable, cli], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2); self.assertIn("usage", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
