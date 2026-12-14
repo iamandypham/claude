@@ -138,7 +138,7 @@ def summary(sync="12/14/2026, 11:30:00 AM · 0 changes", cash7="$0", cash_mtd="$
     return rows
 
 
-def nodes(pay_names=("ZZTEST Payer",), cash7="$0", sync=None, meta_ok=True, rows=None, pays=None):
+def nodes(pay_names=("ZZTEST Payer",), cash7="$0", sync=None, meta_ok=True, rows=None, pays=None, cx14=0):
     pays = pays if pays is not None else [{"_id": f"p{i}", "amount": 6000, "prospectId": None, "occurredAt": NOW - 86400000, "status": "succeeded",
              "customerName": n, "productName": "DFY"} for i, n in enumerate(pay_names)]
     meta = {"data": [{"id": "1", "name": "SCALE | a", "adset_id": "9", "effective_status": "ACTIVE",
@@ -152,7 +152,7 @@ def nodes(pay_names=("ZZTEST Payer",), cash7="$0", sync=None, meta_ok=True, rows
         "Meta insights 7d": [ins], "Meta insights 14d": [ins], "Meta insights 30d": [ins], "Meta insights life": [ins],
         "Callix 7d metrics": [{"data": [{"key": "event:x", "value": 46, "uniqueProspects": 43}]}],
         "Callix 7d spend": [{"data": [{"metrics": {"ad_spend": 12341.88}}]}],
-        "Callix ads 14d": [{"data": [{"adId": "1", "metrics": {"booked_calls": 0}}]}],
+        "Callix ads 14d": [{"data": [{"adId": "1", "metrics": {"booked_calls": cx14}}]}],
         "Callix ads life": [{"data": [{"adId": "1", "metrics": {"booked_calls": 0}}]}],
         "Callix payments": [{"data": pays}], "Callix health": [{"error": "not found"}],
         "Swarm HQ cards": [{"data": [{"name": "[Ads run 2026-12-14]", "completed": False}]}],
@@ -180,6 +180,15 @@ class Builder(unittest.TestCase):
         out = self.heads(rows=[row("pending")] * 4 + [row("not_qualified"), row("qualified")])
         ad = next(a for a in out["ads"]["ads"] if str(a["id"]) == "1")
         self.assertEqual((ad["held_calls"], ad["qualified"]), (2, 1))
+
+    def test_book_id_conflict_flagged(self):
+        """DH-BOOK-ID (audit 14 Dec: SCALE tracker 8 vs Callix 33 drove wrong pause cards)."""
+        out = self.heads(cx14=5)
+        s = out["ads"]["sets"][0]
+        self.assertEqual((s["bookings_14d"], s["callix_bookings_14d"], s["bookings_check"]), (1, 5, "conflict"))
+        self.assertEqual(out["ads"]["freshness"]["bookings"], "conflict")
+        self.assertTrue(any(i["rule"] == "DH-BOOK-ID" for i in out["data"]["issues"]))
+        self.assertEqual(self.heads(cx14=1)["ads"]["sets"][0]["bookings_check"], "ok")
 
     def test_payments_net_of_refunds_and_5k_source_flag(self):
         pays = [{"_id": "a", "amount": 6000, "refundedAmount": 1000, "prospectId": "x", "occurredAt": NOW - 86400000,

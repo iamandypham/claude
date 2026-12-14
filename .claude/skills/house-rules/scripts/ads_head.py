@@ -44,6 +44,11 @@ it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy
                  n8n builder's stamped record (data_head.py inputs: "_stamp" = sha256 of its numbers_json) with
                  freshness spend, bookings and Meta status "verified"; otherwise AH-DATA-UNVERIFIED is flagged and no
                  auto-pause runs (breaches go on the normal card). The verdict carries inputs_stamp for hook H4.
+  AH-DATA-BOOKID (audit 14 Dec: SCALE tracker 8 vs Callix 33 bookings 14d drove pause cards on sets Callix put at
+                 $174-$244 CPBC) a set/ad whose tracker 14d bookings are under 70% of Callix's (Callix 3+), or 3+ under
+                 at $500+ 14d spend, is "conflicted": no pause, step-down, raise, extension, graduation or fatigue swap
+                 on it; it is listed in book_conflicts with both numbers (on the card if there is one) and the Data head
+                 finds which count is right (DH-BOOK-ID).
   AH-ONECARD     at most one card a day, only for a pause breach, never while a card is pending; the card text
                  and its pause targets come from here, and a pause runs only for those ids after Andy's tap.
 
@@ -103,6 +108,19 @@ def gap(a, b):
     return abs(b - a) / abs(a)
 
 
+BOOK_ID_SHARE = 0.70
+BOOK_ID_GAP = 2
+BOOK_ID_SPEND = 500.0
+
+
+def book_conflict(row):
+    """AH-DATA-BOOKID: tracker and Callix disagree on this id's 14d bookings."""
+    cx, bk = row.get("callix_bookings_14d"), row.get("bookings_14d", 0) or 0
+    if cx is None:
+        return False
+    return (cx >= 3 and bk < BOOK_ID_SHARE * cx) or (cx - bk > BOOK_ID_GAP and (row.get("spend_14d") or 0) >= BOOK_ID_SPEND)
+
+
 def zero_booking_breach(row):
     for window in ("14d", "life"):
         spend, bk = row.get("spend_" + window), row.get("bookings_" + window)
@@ -111,7 +129,7 @@ def zero_booking_breach(row):
     return None
 
 
-ATTRIBUTION_FLAGS = {"AH-VERIFY-SPEND10", "AH-VERIFY-UNKNOWN20", "AH-VERIFY-MISSING", "AH-VERIFY-HEALTH"}
+ATTRIBUTION_FLAGS = {"AH-DATA-BOOKID", "AH-VERIFY-SPEND10", "AH-VERIFY-UNKNOWN20", "AH-VERIFY-MISSING", "AH-VERIFY-HEALTH"}
 
 
 SYNC_MAX_H = 26
@@ -177,10 +195,18 @@ def decide(inp):
     day = dt.date.fromisoformat(inp["date"])
     change_day = day.weekday() in CHANGE_DAYS
     r10 = R10_FROM <= day <= R10_TO
-    breaches, handoff, approaching, flags = [], [], [], []
+    breaches, handoff, approaching, flags, conflicts = [], [], [], [], []
 
     def add(rule, row, action, why):
         item = {"rule": rule, "id": str(row["id"]), "name": row.get("name", ""), "action": action, "why": why}
+        if rule != "AH-R10" and book_conflict(row):  # AH-DATA-BOOKID: no id-level move on a conflicted count
+            conflicts.append(dict(item, rule="AH-DATA-BOOKID", blocked_rule=rule, blocked_action=action,
+                                  tracker_bookings_14d=row.get("bookings_14d", 0),
+                                  callix_bookings_14d=row.get("callix_bookings_14d")))
+            handoff.append({"rule": "AH-DATA-BOOKID", "id": item["id"], "name": item["name"], "action": "card_data",
+                            "why": f"{rule} {action} held: tracker {row.get('bookings_14d', 0)} vs Callix "
+                                   f"{row.get('callix_bookings_14d')} bookings 14d; [Ads→Data] card"})
+            return
         (breaches if action == "pause" else handoff).append(item)
 
     rows = [dict(r, kind="set") for r in inp.get("sets", [])] + [dict(r, kind="ad") for r in inp.get("ads", [])]
@@ -271,6 +297,8 @@ def decide(inp):
     leads = list(inp.get("leads_daily", []))[-3:]
     if sum(1 for n in leads if n < LEADS_MIN) >= 2:
         flags.append("AH-ALARM-LEADS: 2 of the last 3 days under 5 Meta leads")
+    if conflicts:
+        flags.append(f"AH-DATA-BOOKID: {len(conflicts)} decision(s) held, tracker vs Callix bookings disagree per id")
     if not data_verified(inp):
         flags.append("AH-DATA-UNVERIFIED: inputs not the builder's stamped record, or spend/bookings/Meta not fresh")
 
@@ -290,7 +318,10 @@ def decide(inp):
     card_allowed = bool(breaches) and not change_day and not pending
     card = None
     if card_allowed:
-        lines = [f"{b['name'] or b['id']} ({b['id']}): {b['why']} [{b['rule']}]" for b in breaches]
+        lines = [f"{b['name'] or b['id']} ({b['id']}): {b['why']} [{b['rule']}]" for b in breaches] + [
+            f"Not pausing {c['name'] or c['id']} ({c['id']}): tracker {c['tracker_bookings_14d']} vs Callix "
+            f"{c['callix_bookings_14d']} bookings 14d; the Data head checks which is right [AH-DATA-BOOKID]"
+            for c in conflicts]
         card = {"question": f"[Ads head] Pause {len(breaches)} per Ad Rules v1?",
                 "targets": [b["id"] for b in breaches], "lines": lines}
     if change_day:
@@ -310,7 +341,7 @@ def decide(inp):
         "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "research_required": research, "roas": roas, "memory_pages": [swarm.MEMORY["ads-head"], swarm.MEMORY["shared"]],
         **swarm.onboarding("ads-head"),
-        "breaches": breaches, "auto_pause": auto, "handoff": handoff, "ranking": ranking, "approaching": approaching, "flags": flags,
+        "breaches": breaches, "book_conflicts": conflicts, "auto_pause": auto, "handoff": handoff, "ranking": ranking, "approaching": approaching, "flags": flags,
         "account": {"cpbc_7d": None if math.isinf(account) else round(account, 2), "band": band(account),
                     "headline_source": "tracker",
                     "callix_cpbc_7d": None if c_cpbc is None or math.isinf(c_cpbc) else round(c_cpbc, 2)},
