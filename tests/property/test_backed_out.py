@@ -81,15 +81,52 @@ class Classify(unittest.TestCase):
         self.assertEqual((by_ev(s)["b1"]["bucket"], by_ev(s)["b1"]["tag"]), ("moved", "rebooked"))
 
     def test_calendar_move_is_moved(self):
-        """BO-MOVED: Calendly's 'rescheduled from connected calendar event' = the team moved it (live run 14 Dec: 22 of these)."""
+        """BO-MOVED: Calendly's 'rescheduled from connected calendar event' = the team moved it (the team moved it in Google Calendar; no new event, so it stays in bookings)."""
         s, _ = run([ev("h1", B - 2 * 24 * H, B + 2 * 24 * H, canceled=B, reason="Rescheduled from connected calendar event")],
                    [inv("h1", "zzlead20@example.org", "+15550000020")])
         self.assertEqual((by_ev(s)["h1"]["bucket"], by_ev(s)["h1"]["tag"]), ("moved", "calendar_move"))
 
+    def test_review_edge_cases(self):
+        """Review 14 Dec: cleanup beats loose text words; an earlier new booking = moved; a lead's own Calendly cancel = out;
+        a calendar move stays in bookings."""
+        evs = [ev("k1", B - 3 * 24 * H, B - 24 * H, canceled=B - 20 * H),                       # after start, money talk
+               ev("k2", B - 3 * 24 * H, B + 24 * H, canceled=B), ev("k3", B - 3 * H, B + 3 * 24 * H),  # new slot booked 3h before cancel
+               ev("k4", B - 2 * 24 * H, B + 24 * H, canceled=B, by="invitee"),                  # lead cancelled in Calendly
+               ev("k5", B - 2 * 24 * H, B + 24 * H, canceled=B, reason="Rescheduled from connected calendar event")]
+        invs = [inv("k1", "zzlead30@example.org", "+15550000030"), inv("k2", "zzlead31@example.org", "+15550000031"),
+                inv("k3", "zzlead31@example.org", "+15550000031", status="active"), inv("k4", "zzlead32@example.org", "+15550000032"),
+                inv("k5", "zzlead33@example.org", "+15550000033")]
+        s, _ = run(evs, invs, texts=[("+15550000030", B - 30 * H, "i want to make more money"),
+                                     ("+15550000031", B - 4 * H, "can we do another day")])
+        c = by_ev(s)
+        self.assertEqual((c["k1"]["bucket"], c["k1"]["tag"]), ("team_cleanup", "after_start"))
+        self.assertEqual((c["k2"]["bucket"], c["k2"]["tag"]), ("moved", "rebooked"))
+        self.assertEqual((c["k4"]["bucket"], c["k4"]["tag"]), ("out", "unstated"))
+        self.assertEqual((c["k5"]["bucket"], c["k5"]["tag"]), ("moved", "calendar_move"))
+        w = [x for x in s["weeks"] if x["booked"]]
+        self.assertEqual(sum(x["bookings"] for x in w), 5 - 1)   # only k2's move leaves; k5 has no new event
+
+    def test_partial_calendly_read_not_ok_and_keeps_cache(self):
+        nodes = {"Calendly events": [{"collection": [ev("m1", B - 24 * H, B + 24 * H)], "pagination": {"next_page_token": "abc"}}],
+                 "Calendly invitees": [], "PB inbound": [{"status": "OK", "data": []}]}
+        res = n8n_node.run(n8n_node.code(WF, "Classify cancels"), nodes, now_ms=NOW, static={"inv": {"gone": {"email": "x"}}}, full=True)
+        s = json.loads(res["out"][0]["summary_json"])
+        self.assertFalse(s["sources"]["calendly"]["ok"])
+        self.assertIn("gone", res["staticData"]["inv"])
+
+    def test_ghl_contact_without_conversation_is_cached(self):
+        nodes = {"Calendly events": [{"collection": [ev("n1", B - 2 * 24 * H, B + 2 * 24 * H, canceled=B)]}],
+                 "Calendly invitees": [inv("n1", "zzlead40@example.org", "+15550000040")], "PB inbound": [{"status": "OK", "data": []}],
+                 "GHL todo": [{"uuid": "n1", "email": "x"}], "GHL contact": [{"contact": {"id": "c"}}],
+                 "GHL conversation": [{"conversations": []}], "GHL messages": [{"statusCode": 404}]}
+        res = n8n_node.run(n8n_node.code(WF, "Classify cancels"), nodes, now_ms=NOW, static={}, full=True)
+        self.assertEqual(res["staticData"]["ghl"].get("n1"), [])
+        self.assertEqual(json.loads(res["out"][0]["summary_json"])["sources"]["ghl"]["pending"], 0)
+
     def test_out_text_with_reason(self):
-        """BO-OUT: '5 figures up-front' = out, price (sibling trace 14 Dec)."""
+        """BO-OUT: a stated price reason = out, price (sibling trace 14 Dec)."""
         s, _ = run([ev("c1", B - 2 * 24 * H, B + 2 * 24 * H, canceled=B)], [inv("c1", "zzlead3@example.org", "+15550000003")],
-                   texts=[("+15550000003", B - 3 * H, "Well the 5 figures up-front aren't promising. I can scale myself.")])
+                   texts=[("+15550000003", B - 3 * H, "Honestly the up-front price is too much for me right now.")])
         c = by_ev(s)["c1"]
         self.assertEqual((c["bucket"], c["tag"]), ("out", "price"))
         self.assertNotIn("555", c["quote"])
@@ -214,20 +251,21 @@ class ShowHead(unittest.TestCase):
                 "released_no_reply": 0, "moved": 2, "reasons": reasons or {"price": out}}
 
     def test_pooled_last_four_complete_weeks(self):
-        """SH-BACKOUT: the current (incomplete) week is left out; 4 complete weeks pooled."""
+        """SH-BACKOUT: weeks not settled yet (this week and last week) are left out; 4 settled weeks pooled."""
         weeks = [self.wk("2026-11-09", 40, 10), self.wk("2026-11-16", 40, 1), self.wk("2026-11-23", 40, 1),
                  self.wk("2026-11-30", 40, 2, clash=1), self.wk("2026-12-07", 40, 1), self.wk("2026-12-14", 2, 2)]
-        bk = show_head.backout(show_inp({"ok": True, "weeks": weeks}))
+        bk = show_head.backout(show_inp({"ok": True, "weeks": weeks + [self.wk("2026-12-14", 40, 9)]}, date="2026-12-21"))
         self.assertEqual(bk["weeks"], ["2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07"])
         self.assertEqual((bk["bookings"], bk["backed_out"], bk["rate"]), (160, 6, 0.0375))
         self.assertEqual(bk["reasons"]["time_clash"], 1)
 
     def test_flag_over_target_and_missing_data(self):
         weeks = [self.wk(w, 30, 3) for w in ("2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07")]
-        v = show_head.decide(show_inp({"ok": True, "weeks": weeks}))
+        v = show_head.decide(show_inp({"ok": True, "weeks": weeks, "ghl_pending": 3}, date="2026-12-21"))
         self.assertEqual(v["backed_out_rate_4w"], 0.1)
+        self.assertTrue(any("estimate" in f and "3 cancels' GHL texts" in f for f in v["flags"]))
         self.assertTrue(any(f.startswith("SH-BACKOUT: 12 of 120") for f in v["flags"]))
-        v = show_head.decide(show_inp({"ok": False, "weeks": weeks}))
+        v = show_head.decide(show_inp({"ok": False, "weeks": weeks}, date="2026-12-21"))
         self.assertIsNone(v["backed_out_rate_4w"])
         self.assertTrue(any("no fresh backed-out data" in f for f in v["flags"]))
         v = show_head.decide(show_inp(None))

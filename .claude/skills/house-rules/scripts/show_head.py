@@ -12,8 +12,8 @@ cancels count as no-shows, "we paid for the bookings but didnt take it").
   SH-BACKOUT  (Andy 14 Dec 15:40Z: "the people that texted that they were out, we cancel those guys. We have to track
               that too and try and minimize that"; a move "is just a reschedule ... counted differently") backed-out
               rate = lead-decided cancels that were not moved (out + time clash, BO-* in n8n irU4rRi1CSwNNRJq) / DFY
-              bookings, by ET booking week, from the builder's show record "backed_out". KPI = the last 4 complete weeks
-              pooled; over BACKOUT_MAX = flag with the top reasons. Missing or stale data = flag for the Data head
+              bookings, by ET booking week, from the builder's show record "backed_out". KPI = the last 4 settled weeks
+              pooled (a booking week settles 7 days after it ends, once most of its calls are past); over BACKOUT_MAX = flag with the top reasons. Missing or stale data = flag for the Data head
               (DH-BACKOUT), never a guess. Fixes are drafts for Andy (lead messages, page and calendar changes).
   SH-SET      an ad set with 5+ decided calls in the last 14 days and show rate under 50% = a [Show→Ads] card: judge
               that set on cost per showed call, not CPBC alone.
@@ -44,7 +44,8 @@ ANDY_MIN_DECIDED = 10
 UNKNOWN_MAX = 0.20   # estimate (14 Dec)
 CANCEL_MAX = 0.15    # estimate (14 Dec): no agreed target yet; Andy to set
 SET_ATTR_MIN = 0.80  # estimate (14 Dec): same bar as TG-COVER
-BACKOUT_MAX = 0.05   # estimate (14 Dec): baseline 26 Nov-13 Dec ~5% (9 out of ~180 bookings); Andy to set
+BACKOUT_MAX = 0.05   # ESTIMATE (14 Dec), Andy to set. First live read 16 Nov-7 Dec: 12 of 175 (6.9%)
+BACKOUT_LAG_DAYS = 7  # a booking week counts once it ended a week ago (later cancels of its calls are in)
 BACKOUT_WEEKS = 4
 BACKOUT_MIN_BOOKINGS = 20
 
@@ -59,11 +60,11 @@ def decided(calls):
 
 
 def backout(inp):
-    """SH-BACKOUT: pooled rate over the last BACKOUT_WEEKS complete ET booking weeks before the run date."""
+    """SH-BACKOUT: pooled rate over the last BACKOUT_WEEKS settled ET booking weeks (ended BACKOUT_LAG_DAYS ago)."""
     bo = inp.get("backed_out") or {}
     day = dt.date.fromisoformat(inp["date"])
-    this_week = (day - dt.timedelta(days=day.weekday())).isoformat()
-    done = sorted((w for w in bo.get("weeks", []) if w.get("week", "") < this_week), key=lambda w: w["week"])
+    cutoff = (day - dt.timedelta(days=day.weekday() + BACKOUT_LAG_DAYS)).isoformat()
+    done = sorted((w for w in bo.get("weeks", []) if w.get("week", "") < cutoff), key=lambda w: w["week"])
     last = done[-BACKOUT_WEEKS:]
     n = sum(int(w.get("bookings") or 0) for w in last)
     b = sum(int(w.get("backed_out") or 0) for w in last)
@@ -75,7 +76,7 @@ def backout(inp):
     clash = sum(int(w.get("clash") or 0) for w in last)
     if clash:
         reasons["time_clash"] = clash
-    return {"ok": bool(bo.get("ok")), "weeks": [w["week"] for w in last], "bookings": n, "backed_out": b,
+    return {"ok": bool(bo.get("ok")), "ghl_pending": bo.get("ghl_pending"), "weeks": [w["week"] for w in last], "bookings": n, "backed_out": b,
             "rate": round(b / n, 4) if n else None, "rate_upper": round(hi / n, 4) if n else None,
             "moved": sum(int(w.get("moved") or 0) for w in last),
             "last_week": ({"week": last[-1]["week"], "rate": last[-1].get("rate"), "backed_out": last[-1].get("backed_out"),
@@ -137,7 +138,8 @@ def decide(inp):
     elif bk["rate"] is not None and bk["bookings"] >= BACKOUT_MIN_BOOKINGS and bk["rate"] > BACKOUT_MAX:
         top = ", ".join(f"{k} {v}" for k, v in list(bk["reasons"].items())[:3] if v)
         flags.append(f"SH-BACKOUT: {bk['backed_out']} of {bk['bookings']} bookings backed out ({bk['rate']:.0%}, "
-                     f"{len(bk['weeks'])}wk) over {BACKOUT_MAX:.0%}; top reasons: {top or 'none tagged'}")
+                     f"{len(bk['weeks'])}wk) over {BACKOUT_MAX:.0%} (target is an estimate, Andy to set); top reasons: {top or 'none tagged'}"
+                     + (f"; reasons partial, {bk['ghl_pending']} cancels' GHL texts not read yet" if bk.get("ghl_pending") else ""))
 
     cpbc = inp.get("ads_cpbc_7d")
     joint = swarm.joint_card(inp["date"], cpbc, rate)
