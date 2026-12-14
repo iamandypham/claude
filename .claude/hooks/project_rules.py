@@ -81,6 +81,13 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       today's ET verdict from house-rules/scripts/ads_head.py at ads/ads-head/runs/<date>/verdict.json;
       the card must be allowed (not Mon/Thu, a pause breach, none pending) and carry the verdict's
       question; a write may name only the verdict's pause targets, after the card was posted.
+  H2  Swarm head runs finish their duties (Andy 14 Dec: heads assign each other tasks, research when stuck,
+      "everything will be stored in Slite, so we never have to remake mistakes"). In a session that claimed
+      routine_key ads-head or show-head, set_thread_resolved needs that day's verdict and: its run card
+      posted to Swarm HQ (create_tasks naming verdict.run_card); a comment on every verdict.must_answer card;
+      when verdict.research_required is non-empty, a Jeremy AI message plus a transcript/research pull
+      (Hormozi, Ravi Abuvala); every verdict.memory_pages page read and a line appended to the head's own.
+      A Show head card must be allowed by its verdict and carry verdict.card_question.
   R1  Meta writes go through n8n before Grokbot (dreaming 215; lesson 11 Dec, the Dmytrii swap sat
       85 min on an unanswered Grokbot job). A Grokbot operate/ask job that changes Meta ads, ad sets,
       creatives or budgets is blocked until this session tried the n8n route (a temp workflow with the
@@ -529,11 +536,76 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
     return None
 
 
+# H2: swarm head duties
+HEAD_DIRS = {"ads-head": VERDICT_DIR, "show-head": "/mnt/project-files/swarm/show-head/runs"}
+RESEARCH_TOOLS = re.compile(r"^mcp__(Virlo_AI__(raw_transcript|analyze_video|raw_creator_videos|find_videos)"
+                            r"|n8n__research|n8n__scout_hooks)$")
+
+
+def head_of(uses):
+    for n, i in uses:
+        if n == "mcp__n8n__claim_routine_run" and i.get("routine_key") in HEAD_DIRS:
+            return i["routine_key"]
+    return None
+
+
+def load_verdict(head, today, dirs=None):
+    path = os.path.join((dirs or HEAD_DIRS)[head], today, "verdict.json")
+    try:
+        with open(path) as f:
+            return json.load(f), path
+    except (OSError, ValueError):
+        return None, path
+
+
+def h2(tool, inp, uses, dirs=None, today=None):
+    """H2: a swarm head run can't finish without its duties; Show head cards follow its verdict."""
+    head = head_of(uses)
+    if not head:
+        return None
+    is_card = tool in CARD_TOOLS and head == "show-head"
+    if not is_card and not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
+        return None
+    if today is None:
+        from zoneinfo import ZoneInfo
+        today = datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    v, path = load_verdict(head, today, dirs)
+    if v is None:
+        return f"H2: no verdict for {today} at {path}. Run the head's script (check) first and act on its output."
+    if is_card:
+        if not v.get("card_allowed") or (v.get("card_question") or "\0") not in json.dumps(inp):
+            return f"H2: today's Show head verdict allows no card, or the card must use {v.get('card_question')!r}."
+        return None
+    blobs = [(n, json.dumps(i)) for n, i in uses]
+    missing = []
+    if not any(n in ("mcp__Asana__create_tasks", "mcp__Asana__create_project") and v.get("run_card", "\0") in b
+               for n, b in blobs):
+        missing.append(f"post the run card {v.get('run_card')!r} in Swarm HQ")
+    commented = {i.get("task_id") for n, i in uses if n == "mcp__Asana__add_comment"}
+    unanswered = [g for g in v.get("must_answer", []) if g not in commented]
+    if unanswered:
+        missing.append(f"comment an answer on HQ cards {unanswered}")
+    if v.get("research_required"):
+        if not any(n.startswith("mcp__Jeremy_AI__send_message") for n, _ in uses) or \
+                not any(RESEARCH_TOOLS.match(n) or (n == "Bash" and "rea" in b) for n, b in blobs):
+            missing.append("research (stuck: " + "; ".join(v["research_required"]) + "): ask Jeremy AI and pull "
+                           "Hormozi / Ravi Abuvala transcripts")
+    read = {i.get("noteId") for n, i in uses if n == "mcp__Slite__get-note"}
+    pages = v.get("memory_pages", [])
+    if any(p not in read for p in pages):
+        missing.append(f"read the Slite memory pages {pages}")
+    if pages and not any(n == "mcp__Slite__append-blocks" and i.get("noteId") == pages[0] for n, i in uses):
+        missing.append(f"append this run's line to Slite {pages[0]}")
+    if missing:
+        return "H2: before this head run finishes: " + "; ".join(missing) + "."
+    return None
+
+
 def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None):
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
-              or r1(tool, inp, uses) or h1(tool, inp, uses) or w1(tool, inp, uses, text)
+              or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses) or w1(tool, inp, uses, text)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason

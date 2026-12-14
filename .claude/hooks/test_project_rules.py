@@ -2,7 +2,7 @@
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript, card_ids, own_usage, h1
+from project_rules import check, transcript, card_ids, own_usage, h1, h2
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -333,6 +333,60 @@ class H1(unittest.TestCase):
 
     def test_reads_pass(self):
         self.assertIsNone(self.h("mcp__Callix__get_metrics", {"metric": "x"}, [self.CLAIM], "/nonexistent"))
+
+
+class H2(unittest.TestCase):
+    CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "show-head"})
+    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
+
+    def dirs(self, **kw):
+        d = tempfile.mkdtemp()
+        v = {"run_card": "[Show run 2026-12-15]", "must_answer": ["111"], "research_required": [],
+             "memory_pages": ["2jcdqkQ8I8U4qm", "hcWGSitznQNPoD"], "card_allowed": False, "card_question": None}
+        v.update(kw)
+        os.makedirs(os.path.join(d, "2026-12-15"))
+        with open(os.path.join(d, "2026-12-15", "verdict.json"), "w") as f:
+            json.dump(v, f)
+        return {"show-head": d, "ads-head": d}
+
+    def duties(self):
+        return [self.CLAIM,
+                ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]"}]}),
+                ("mcp__Asana__add_comment", {"task_id": "111", "text": "[Claude] answer"}),
+                ("mcp__Slite__get-note", {"noteId": "2jcdqkQ8I8U4qm"}),
+                ("mcp__Slite__get-note", {"noteId": "hcWGSitznQNPoD"}),
+                ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · ..."})]
+
+    def h(self, uses, d, tool=None, inp=None):
+        return h2(tool or self.RES[0], inp or self.RES[1], list(uses), dirs=d, today="2026-12-15")
+
+    def test_only_head_runs(self):
+        self.assertIsNone(h2(*self.RES, [], today="2026-12-15"))
+
+    def test_all_duties_pass(self):
+        self.assertIsNone(self.h(self.duties(), self.dirs()))
+
+    def test_each_duty_required(self):
+        d = self.dirs()
+        for drop in range(1, 6):
+            uses = [u for k, u in enumerate(self.duties()) if k != drop]
+            self.assertIn("H2", self.h(uses, d), drop)
+
+    def test_research_when_stuck(self):
+        d = self.dirs(research_required=["show_rate missed 0.6 on the last 3 runs"])
+        self.assertIn("research", self.h(self.duties(), d))
+        uses = self.duties() + [("mcp__Jeremy_AI__send_message", {"message": "constraint"}),
+                                ("mcp__Virlo_AI__raw_transcript", {"url": "x"})]
+        self.assertIsNone(self.h(uses, d))
+
+    def test_show_card_gate(self):
+        q = "[Show head] Approve this show-rate fix?"
+        card = ("mcp__hearthbot__request_decision", {"question": q})
+        self.assertIn("H2", self.h([self.CLAIM], self.dirs(), *card))
+        self.assertIsNone(self.h([self.CLAIM], self.dirs(card_allowed=True, card_question=q), *card))
+
+    def test_no_verdict(self):
+        self.assertIn("no verdict", self.h([self.CLAIM], {"show-head": "/nonexistent"}))
 
 
 if __name__ == "__main__":
