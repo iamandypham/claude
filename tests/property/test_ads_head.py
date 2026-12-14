@@ -126,7 +126,7 @@ class Verify(unittest.TestCase):
                                                "cash_7d": 0},
                 callix={"spend_7d": 12260.63, "unique_bookers_7d": 42, "cash_7d": 11500, "unlinked_payments": 1})
         names = {f.split(":")[0] for f in v["flags"]}
-        self.assertEqual(names, {"AH-VERIFY-SPEND10", "AH-VERIFY-CASH", "AH-VERIFY-UNKNOWN20"})
+        self.assertEqual(names - {"AH-DATA-UNVERIFIED"}, {"AH-VERIFY-SPEND10", "AH-VERIFY-CASH", "AH-VERIFY-UNKNOWN20"})
         self.assertEqual(v["account"]["cpbc_7d"], 291.47)
 
 
@@ -193,6 +193,9 @@ class AutoPause(unittest.TestCase):
     def go(self, date, ads, **kw):
         kw.setdefault("tracker", {"spend_7d": 1000, "bookings_7d": 4, "synced_hours_ago": 2})
         kw.setdefault("unknown_traced", True)
+        kw.setdefault("_stamp", "a" * 64)
+        kw.setdefault("freshness", {"spend": "verified", "bookings": "verified", "cash": "conflict",
+                                    "meta_status": "verified"})
         return run(date, ads=ads, **kw)
 
     def test_all_checks_pass_auto(self):
@@ -218,6 +221,21 @@ class AutoPause(unittest.TestCase):
                                                          "synced_hours_ago": 30})["auto_pause"])
         self.assertFalse(self.go(d, [self.row()], unknown_traced=False)["auto_pause"])
         self.assertFalse(self.go(d, [self.row()], exceptions=["5"])["auto_pause"])
+
+    @given(st.sampled_from(["spend", "bookings", "meta_status"]), st.sampled_from(["stale", "missing", "conflict"]))
+    def test_unstamped_or_stale_inputs_never_auto_pause(self, key, state):
+        """AH-DATA: no auto-pause unless the inputs are the builder's stamped record and fresh."""
+        d = dt.date(2026, 12, 15)
+        v = self.go(d, [self.row()], _stamp=None)
+        self.assertFalse(v["auto_pause"])
+        self.assertTrue(any(f.startswith("AH-DATA-UNVERIFIED") for f in v["flags"]))
+        fresh = {"spend": "verified", "bookings": "verified", "meta_status": "verified", key: state}
+        v = self.go(d, [self.row()], freshness=fresh)
+        self.assertFalse(v["auto_pause"])
+        self.assertEqual([b["id"] for b in v["breaches"]], ["5"])
+
+    def test_verdict_carries_stamp(self):
+        self.assertEqual(self.go(dt.date(2026, 12, 15), [self.row()])["inputs_stamp"], "a" * 64)
 
     def test_change_days_included(self):
         self.assertTrue(self.go(dt.date(2026, 12, 14), [self.row(meta_read="2026-12-14")])["auto_pause"])

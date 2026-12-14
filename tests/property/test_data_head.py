@@ -1,0 +1,210 @@
+"""Property tests for the Data head + truth layer (Andy 14 Dec 2026: "n8n builds the numbers, the bot only judges"; "make
+sure all decisions are being made on correct inputs").
+
+  house-rules/scripts/data_head.py   DH-STAMP, DH-INPUTS, DH-LIVE, DH-ROUTE, DH-SCORE
+  SZo0v2n9LVC5BxlH (n8n builder)     DH-FRESH, DH-CASH, DH-UNLINK (no names out), record store (last 3), served record
+"""
+import hashlib
+import json
+import os
+import sys
+import unittest
+
+from hypothesis import given, settings, strategies as st
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import data_head as dh  # noqa: E402
+import n8n_node  # noqa: E402
+
+WF = "SZo0v2n9LVC5BxlH"
+needs_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
+num = st.one_of(st.integers(-10**6, 10**6), st.floats(min_value=-1e6, max_value=1e6, allow_nan=False))
+numbers = st.dictionaries(st.text("abcdefghij_", min_size=1, max_size=8).filter(lambda k: not k.startswith("_")),
+                          num, min_size=1, max_size=8)
+
+
+def record(head, nums):
+    nj = json.dumps(nums)
+    return {"head": head, "stamp": hashlib.sha256(nj.encode()).hexdigest(), "built_at": "2026-12-14T12:11:00Z",
+            "numbers_json": nj}
+
+
+class Stamp(unittest.TestCase):
+    @given(numbers)
+    def test_good_record_passes_and_inputs_roundtrip(self, nums):
+        rec = record("ads", nums)
+        self.assertEqual(dh.verify_record(rec, "ads"), [])
+        inputs = dh.make_inputs(rec, {"pending_card": True})
+        self.assertEqual(dh.check_inputs(inputs, rec), [])
+        self.assertEqual(inputs["_stamp"], rec["stamp"])
+
+    @given(numbers, st.data())
+    def test_any_changed_number_is_refused(self, nums, data):
+        """DH-INPUTS: the bot can't change a builder number and still pass."""
+        rec = record("ads", nums)
+        inputs = dh.make_inputs(rec)
+        k = data.draw(st.sampled_from(sorted(nums)))
+        inputs[k] = (nums[k] if isinstance(nums[k], (int, float)) else 0) + 1
+        self.assertTrue(dh.check_inputs(inputs, rec))
+
+    @given(numbers)
+    def test_tampered_numbers_json_fails_stamp(self, nums):
+        rec = record("show", nums)
+        rec["numbers_json"] = rec["numbers_json"].replace("}", ', "x": 1}')
+        self.assertTrue(any(p.startswith("DH-STAMP") for p in dh.verify_record(rec)))
+        with self.assertRaises(ValueError):
+            dh.make_inputs(rec)
+
+    def test_context_keys_limited_per_head(self):
+        rec = record("ads", {"tracker": {"spend_7d": 10}})
+        with self.assertRaises(ValueError):
+            dh.make_inputs(rec, {"tracker": {"spend_7d": 1}})  # overwrite
+        with self.assertRaises(ValueError):
+            dh.make_inputs(rec, {"unknown_traced": True})  # not a context key: only the builder sets it
+        inputs = dh.make_inputs(rec, {"exceptions": ["1"]})
+        inputs["extra"] = 1
+        self.assertTrue(dh.check_inputs(inputs, rec))
+
+    def test_live_stamp_must_be_recent(self):
+        v = {"inputs_stamp": "a" * 64}
+        self.assertEqual(dh.live_problems(v, "ads", lambda h: {"stamp": "b" * 64, "recent": ["b" * 64, "a" * 64]}),
+                         ([], True))
+        probs, reach = dh.live_problems(v, "ads", lambda h: {"stamp": "b" * 64, "recent": ["b" * 64]})
+        self.assertTrue(probs and reach)
+        probs, reach = dh.live_problems(v, "ads", lambda h: (_ for _ in ()).throw(OSError("down")))
+        self.assertTrue(probs and not reach)
+        self.assertTrue(dh.live_problems({}, "ads", lambda h: {})[0])
+
+
+class Route(unittest.TestCase):
+    def go(self, issues, **kw):
+        return dh.decide(dict({"date": "2026-12-14", "issues": issues, "_stamp": "c" * 64,
+                               "freshness": {"spend": "verified", "bookings": "verified", "cash": "verified",
+                                             "meta_status": "verified"}}, **kw))
+
+    def test_first_queue_routes(self):
+        v = self.go([{"rule": "DH-CASH", "severity": "high", "text": "Callix 7d cash $11500 vs tracker $0."},
+                     {"rule": "DH-UNLINK", "severity": "high", "text": "1 Callix payment(s) with no prospect."},
+                     {"rule": "DH-PENDING", "severity": "medium", "text": "2 past call(s) with no outcome."}],
+                    callix_health=["Notetaker turned away from Jay's last 83 meetings",
+                                   "Calendly event type 1on1 unmapped", "GHL Showed, not closed. stopped 23 days ago"])
+        owners = {(t["rule"], t["owner"]) for t in v["tasks"]}
+        self.assertIn(("DH-HEALTH", "jay"), owners)
+        self.assertIn(("DH-HEALTH", "andy"), owners)
+        self.assertIn(("DH-PENDING", "jay"), owners)
+        fixes = {f["rule"] for f in v["fixes"]}
+        self.assertTrue({"DH-CASH", "DH-UNLINK", "DH-HEALTH"} <= fixes)  # GHL stopped webhook = data-head fix
+        self.assertFalse(v["verified"])
+        self.assertEqual(v["health"], 100 - 15 - 15 - 5 - 3 * 5)
+        self.assertEqual(v["run_card"], "[Data run 2026-12-14]")
+        self.assertEqual(v["inputs_stamp"], "c" * 64)
+
+    @given(st.lists(st.tuples(st.sampled_from(["DH-CASH", "DH-PENDING", "DH-HEALTH", "DH-UNKNOWN"]),
+                              st.sampled_from(["high", "medium", "low"]), st.text(min_size=1, max_size=30)),
+                    max_size=12))
+    def test_every_issue_routed_once_and_score_bounded(self, raw):
+        issues = [{"rule": r, "severity": s, "text": t} for r, s, t in raw]
+        v = self.go(issues)
+        self.assertEqual(len(v["fixes"]) + len(v["tasks"]), len(issues))
+        self.assertTrue(0 <= v["health"] <= 100)
+        self.assertEqual(v["health"], max(0, 100 - sum(dh.PENALTY[s] for _, s, _ in raw)))
+
+    def test_open_tasks_not_recreated(self):
+        issue = [{"rule": "DH-PENDING", "severity": "medium", "text": "2 past call(s) with no outcome."}]
+        first = self.go(issue)
+        self.assertEqual(len(first["hq_cards"]), 1)
+        again = self.go(issue, open_cards=[first["hq_cards"][0]["name"]])
+        self.assertEqual(again["hq_cards"], [])
+
+    def test_verified_needs_all_fresh(self):
+        self.assertTrue(self.go([])["verified"])
+        self.assertFalse(self.go([], freshness={"spend": "verified", "bookings": "stale", "cash": "verified",
+                                                "meta_status": "verified"})["verified"])
+
+
+# ---------- n8n builder (fixture copy of the live Code nodes) ----------
+NOW = 1797268260000  # 2026-12-14 12:11 ET (17:11Z)
+
+
+def summary(sync="12/14/2026, 11:30:00 AM · 0 changes", cash7="$0", cash_mtd="$18,000", unknown=10, bookings=38):
+    rows = [["x"] * 8 for _ in range(24)]
+    rows[1] = ["", "", "", "", "", "", sync, ""]
+    rows[2] = ["Window", "2026-12-06", "", "", "2026-12-13", "", "", ""]
+    rows[3] = ["Total Spend", "$11,075.88", "$19,921.72", "", "", "All Bookings", str(bookings), "60"]
+    rows[4] = ["Unknown Source Bookings", str(unknown), "", "", "", "Cash Collected", cash7, cash_mtd]
+    rows[5] = ["Past Calls Still Pending", "2", "", "", "", "Deals Closed", "0", "1"]
+    return rows
+
+
+def nodes(pay_names=("ZZTEST Payer",), cash7="$0", sync=None, meta_ok=True):
+    pays = [{"_id": f"p{i}", "amount": 6000, "prospectId": None, "occurredAt": NOW - 86400000, "status": "succeeded",
+             "customerName": n, "productName": "DFY"} for i, n in enumerate(pay_names)]
+    meta = {"data": [{"id": "1", "name": "SCALE | a", "adset_id": "9", "effective_status": "ACTIVE",
+                      "created_time": "2026-12-01", "creative": {"url_tags": "utm_source=fb&utm_content={{ad.id}}"}}]}
+    ins = {"data": [{"ad_id": "1", "spend": "800", "frequency": "1.5"}]}
+    return {
+        "Config": [{"bookedEvent": "event:x"}],
+        "Tracker summary": [{"values": summary(cash7=cash7, **({"sync": sync} if sync else {}))}],
+        "Tracker rows": [{"values": [["Lead A", "2026-12-12", "Meta", "", "1", "", "2026-12-12", "2026-12-13", "", "showed"]]}],
+        "Meta ads": [meta if meta_ok else {"error": {"message": "token"}}], "Meta ad sets": [{"data": [{"id": "9", "name": "SCALE | s", "effective_status": "ACTIVE", "daily_budget": "57600"}]}],
+        "Meta insights 7d": [ins], "Meta insights 14d": [ins], "Meta insights 30d": [ins], "Meta insights life": [ins],
+        "Callix 7d metrics": [{"data": [{"key": "event:x", "value": 46, "uniqueProspects": 43}]}],
+        "Callix 7d spend": [{"data": [{"metrics": {"ad_spend": 12341.88}}]}],
+        "Callix ads 14d": [{"data": [{"adId": "1", "metrics": {"booked_calls": 0}}]}],
+        "Callix ads life": [{"data": [{"adId": "1", "metrics": {"booked_calls": 0}}]}],
+        "Callix payments": [{"data": pays}], "Callix health": [{"error": "not found"}],
+        "Swarm HQ cards": [{"data": [{"name": "[Ads run 2026-12-14]", "completed": False}]}],
+    }
+
+
+@needs_node
+class Builder(unittest.TestCase):
+    def run_build(self, static=None, **kw):
+        return n8n_node.run(n8n_node.code(WF, "Build inputs"), nodes(**kw), now_ms=NOW, static=static or {}, full=True)
+
+    def test_three_records_and_first_queue(self):
+        r = self.run_build()
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in r["out"]}
+        self.assertEqual(set(out), {"ads", "show", "data"})
+        rules = {i["rule"] for i in out["data"]["issues"]}
+        self.assertTrue({"DH-CASH", "DH-UNLINK", "DH-UNKNOWN", "DH-PENDING"} <= rules)
+        self.assertEqual(out["ads"]["freshness"]["cash"], "conflict")
+        self.assertEqual(out["ads"]["freshness"]["bookings"], "verified")
+        self.assertIn("2026-12-14", r["staticData"]["daily"])
+
+    @settings(max_examples=25, deadline=None)
+    @given(st.lists(st.from_regex(r"[A-Z][a-z]{2,9} [A-Z][a-z]{2,9}", fullmatch=True), min_size=1, max_size=3))
+    def test_no_payer_name_leaves_the_builder(self, names):
+        """Records are served by a webhook: no person names in any output."""
+        r = self.run_build(pay_names=names)
+        blob = json.dumps(r["out"])
+        for n in names:
+            self.assertNotIn(n.split()[0], blob)
+        self.assertNotIn("Lead A", blob)
+
+    def test_stale_sync_and_failed_meta(self):
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in
+               self.run_build(sync="12/14/2026, 3:00:00 AM · 0 changes", meta_ok=False)["out"]}
+        self.assertEqual(out["ads"]["freshness"]["bookings"], "stale")
+        self.assertEqual(out["ads"]["freshness"]["meta_status"], "missing")
+        self.assertTrue(any(i["rule"] == "DH-FRESH" for i in out["data"]["issues"]))
+
+    def test_keep_latest_holds_three_newest_first(self):
+        static = {}
+        for k in range(5):
+            items = [{"head": "ads", "stamp": f"s{k}", "built_at": str(k), "et_date": "2026-12-14", "numbers_json": "{}"}]
+            r = n8n_node.run(n8n_node.code(WF, "Keep latest"), input_items=items, now_ms=NOW, static=static, full=True,
+                             execution={"id": "t", "mode": "trigger"})
+            static = r["staticData"]
+        self.assertEqual([x["stamp"] for x in static["latest"]["ads"]], ["s4", "s3", "s2"])
+        self.assertFalse(r["out"][0]["archive"])  # 12:11 ET trigger run: not archived
+        served = n8n_node.run(n8n_node.code(WF, "Serve record"), input_items=[{"query": {"head": "ads"}}],
+                              static=static)
+        self.assertEqual(served[0]["stamp"], "s4")
+        self.assertEqual(served[0]["recent"], ["s4", "s3", "s2"])
+
+
+if __name__ == "__main__":
+    unittest.main()

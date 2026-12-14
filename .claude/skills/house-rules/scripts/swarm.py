@@ -63,7 +63,8 @@ SHOW_GOAL = 0.60
 ROAS_GOAL = 3.0
 STUCK_RUNS = 3
 CHANGE_DAYS = 7
-MEMORY = {"shared": "hcWGSitznQNPoD", "ads-head": "2v3nJ6s1wr1y_U", "show-head": "2jcdqkQ8I8U4qm", "close-head": "ccZE_1IDPt1Z5B"}
+MEMORY = {"shared": "hcWGSitznQNPoD", "ads-head": "2v3nJ6s1wr1y_U", "show-head": "2jcdqkQ8I8U4qm", "close-head": "ccZE_1IDPt1Z5B",
+          "data-head": "aHOxPXiQVd4-xw"}
 # kpi: (target, higher_is_better); main KPI first. Goals Board values unless noted.
 KPIS = {
     "ads-head": {"cpbc": (250.0, False), "booked_per_day": (12, True), "cost_per_lead": (100.0, False),
@@ -71,6 +72,7 @@ KPIS = {
     "show-head": {"show_rate": (SHOW_GOAL, True), "past_calls_pending": (0, False)},
     "close-head": {"close_rate_held": (0.20, True), "cash_per_deal": (9000.0, True), "qualified_share": (0.70, True)},
     "cash-head": {"cash_month": (250000.0, True), "cash_roas_mtd": (ROAS_GOAL, True)},
+    "data-head": {"data_health": (90, True), "unlinked_payments": (0, False)},
     "hr": {"run_card_days": (7, True), "unanswered_cards": (0, False)},
 }
 
