@@ -32,6 +32,13 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Spoken scripts: sentence max 25 words, no client ranking on camera (185, F-049) | copy_rules.script_problems, check_copy.py script | ScriptCopy |
 | Team/candidate notes: no "homework", "the catch", "come ready to", "before your next call", "start to finish" (192, F-052) | copy_rules.message_problems, check_copy.py message | MessageVoice |
 | Client ad scripts name the winner source ad on line 1 (191, G20a, F-051) | copy_rules.client_script_problems, check_copy.py client-script | ClientScriptSource |
+| Lead/client email drafts carry a Sources: line; trading analogies need an "Analogy check:" line (227, F-janready-e3) | copy_rules.email_problems / sourcing_problems, check_copy.py email | test_email_needs_sources_line, test_trading_analogy_needs_check |
+| Email sequences: one What-we-teach section per email, no repeats (227) | copy_rules.sequence_problems, check_copy.py sequence | test_sequence_one_section_per_email |
+| Contract money terms need a Term source: line (230) | copy_rules.contract_problems, check_copy.py contract | test_contract_money_term_needs_source |
+| Wrap-up after a go; no staying open to watch (W1b/W1c, 226, F-061) | hooks/project_rules.py | test_project_rules Dreaming226to231 |
+| Confirm before a live write on a statement (AK1, 231) | hooks/project_rules.py | test_project_rules Dreaming226to231 |
+| SCALE takes only test-passed ads (SC1, 228) | hooks/project_rules.py | test_project_rules Dreaming226to231 |
+| One Discord message per post; long text = note + Doc link (DC1, 229) | hooks/project_rules.py | test_project_rules DC1 |
 | Thread can't schedule its own later check (P2, 184, F-048) | hooks/project_rules.py | test_project_rules (hooks dir) |
 | Scheduled task = fresh session + backup-guard STEP 0 (P3) | hooks/project_rules.py | test_project_rules |
 | Resolve only after archive report with Lessons:/Board: lines (P5) | hooks/project_rules.py | test_project_rules |
