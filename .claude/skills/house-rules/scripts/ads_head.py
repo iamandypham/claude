@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Ads head rule engine: the daily CPBC agent acts only on what this file decides (Andy 14 Dec 2026: "Write all of
+it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy 22 Nov) plus his later rulings.
+
+  AH-R5-700      (R5) any ad or set at $700+ spend with 0 bookings (14-day or lifetime window) = pause.
+  AH-R5-QUALITY  (R5) 4+ held calls with 0 qualified = pause.
+  AH-R7-TEST     (R5/R7) a test is judged at $1,500 spend or 5 bookings: CPBC over $576 = pause;
+                 5+ bookings by $1,500 plus one $5K+ show = graduate (hand-off); 3-4 bookings at $1,500 = one
+                 extension to $2,100 (hand-off), over $2,100 without graduating = pause.
+  AH-R5-SCALE    (R5) a scale set over $576 CPBC on the trailing 14 days = step down 20% (budget move, so a
+                 change-day hand-off); the 3rd straight read over = pause.
+  AH-R10         (R10) 14 Dec-1 Jan tests are paused: a live test is a hand-off question, never a card
+                 (open conflict: tests ran 10 Dec; Andy has not ruled).
+  AH-APPROACH    $450-699 spend with 0 bookings = watch (no action).
+  AH-ACCOUNT     account CPBC = tracker spend / tracker bookings, one number (CPBC-ALL); the tracker decides,
+                 Callix only cross-checks (R1). Over $576 = alarm.
+  AH-VERIFY-*    Callix vs tracker: SPEND10 / CPBC10 (gap over 10%), CASH (unlinked payment or Callix cash
+                 above tracker cash), UNKNOWN20 (unknown-source bookings over 20%), HEALTH (new warning).
+                 A flag never changes the headline: it stays the tracker number.
+  AH-ALARM-LEADS 2 of the last 3 days under 5 Meta leads.
+  AH-MONTHU      (R6) Mon/Thu are change days: the head only reads, writes hand-offs and its scoreboard row;
+                 no card, no pause (the 8:47 AM ET change-day task owns the day).
+  AH-ONECARD     at most one card a day, only for a pause breach, never while a card is pending; the card text
+                 and its pause targets come from here, and a pause runs only for those ids after Andy's tap.
+
+Usage:
+  ads_head.py check <inputs.json> [verdict.json]   print (and write) the verdict
+  ads_head.py gate <verdict.json> card|pause|budget [target_id ...]   exit 0 only if allowed
+"""
+import datetime as dt
+import json
+import math
+import sys
+
+KILL_ZERO = 700.0
+APPROACH_FROM = 450.0
+TEST_JUDGE_SPEND = 1500.0
+TEST_JUDGE_BOOKINGS = 5
+TEST_EXTENSION = 2100.0
+CAP = 576.0
+BREAK_EVEN = 454.0
+Q4_LINE = 400.0
+TARGET = 250.0
+QUALITY_HELD = 4
+SCALE_OFF_READS = 3
+GAP = 0.10
+UNKNOWN_SHARE = 0.20
+LEADS_MIN = 5
+R10_FROM, R10_TO = dt.date(2026, 12, 14), dt.date(2027, 1, 1)
+CHANGE_DAYS = (0, 3)  # Monday, Thursday
+
+
+def cpbc(spend, bookings):
+    return math.inf if bookings <= 0 else spend / bookings
+
+
+def band(value):
+    if value <= TARGET:
+        return "target"
+    if value < Q4_LINE:
+        return "under-q4-line"
+    if value <= BREAK_EVEN:
+        return "under-break-even"
+    return "under-cap" if value <= CAP else "over-cap"
+
+
+def gap(a, b):
+    if a == b:
+        return 0.0
+    if not a:
+        return math.inf
+    return abs(b - a) / abs(a)
+
+
+def zero_booking_breach(row):
+    for window in ("14d", "life"):
+        spend, bk = row.get("spend_" + window), row.get("bookings_" + window)
+        if spend is not None and bk is not None and bk == 0 and spend >= KILL_ZERO:
+            return window, spend
+    return None
+
+
+def judge_test(row):
+    """Return (rule, action, why) for a test row, or None."""
+    spend, bk = row.get("spend_life", 0.0), row.get("bookings_life", 0)
+    if spend < TEST_JUDGE_SPEND and bk < TEST_JUDGE_BOOKINGS:
+        return None
+    if bk >= TEST_JUDGE_BOOKINGS and row.get("five_k_shows", 0) >= 1 and cpbc(spend, bk) <= CAP:
+        return ("AH-R7-TEST", "graduate", f"{bk} bookings at ${spend:,.0f} with a $5K+ show")
+    if 3 <= bk <= 4 and spend <= TEST_EXTENSION:
+        return ("AH-R7-TEST", "extend", f"{bk} bookings at ${spend:,.0f}: one extension to $2,100")
+    if cpbc(spend, bk) > CAP:
+        return ("AH-R7-TEST", "pause", f"CPBC ${cpbc(spend, bk):,.0f} over $576 at ${spend:,.0f}")
+    return None
+
+
+def decide(inp):
+    day = dt.date.fromisoformat(inp["date"])
+    change_day = day.weekday() in CHANGE_DAYS
+    r10 = R10_FROM <= day <= R10_TO
+    breaches, handoff, approaching, flags = [], [], [], []
+
+    def add(rule, row, action, why):
+        item = {"rule": rule, "id": str(row["id"]), "name": row.get("name", ""), "action": action, "why": why}
+        (breaches if action == "pause" else handoff).append(item)
+
+    rows = [dict(r, kind="set") for r in inp.get("sets", [])] + [dict(r, kind="ad") for r in inp.get("ads", [])]
+    for row in rows:
+        if row.get("status", "ACTIVE") != "ACTIVE":
+            continue
+        z = zero_booking_breach(row)
+        if z:
+            add("AH-R5-700", row, "pause", f"${z[1]:,.0f} spend, no booking ({z[0]})")
+            continue
+        if row.get("held_calls", 0) >= QUALITY_HELD and row.get("qualified", 0) == 0:
+            add("AH-R5-QUALITY", row, "pause", f"{row['held_calls']} held calls, 0 qualified")
+            continue
+        if row.get("role") == "test":
+            if r10 and row["kind"] == "set":
+                add("AH-R10", row, "ask", "test live inside the 14 Dec-1 Jan test pause; Andy to rule")
+            j = judge_test(row)
+            if j:
+                add(j[0], row, j[1], j[2])
+                continue
+        if row.get("role") == "scale" and row["kind"] == "set":
+            c = cpbc(row.get("spend_14d", 0.0), row.get("bookings_14d", 0))
+            if c > CAP:
+                reads = row.get("reads_over", 0) + 1
+                if reads >= SCALE_OFF_READS:
+                    add("AH-R5-SCALE", row, "pause", f"14d CPBC ${c:,.0f} over $576, read {reads} in a row")
+                else:
+                    add("AH-R5-SCALE", row, "step_down_20", f"14d CPBC ${c:,.0f} over $576, read {reads}")
+                continue
+        for window in ("14d", "life"):
+            spend, bk = row.get("spend_" + window), row.get("bookings_" + window)
+            if spend is not None and bk == 0 and APPROACH_FROM <= spend < KILL_ZERO:
+                approaching.append({"rule": "AH-APPROACH", "id": str(row["id"]), "name": row.get("name", ""),
+                                    "spend": spend, "window": window})
+                break
+
+    t, c = inp.get("tracker", {}), inp.get("callix", {})
+    account = cpbc(t.get("spend_7d", 0.0), t.get("bookings_7d", 0))
+    if account > CAP:
+        flags.append("AH-ACCOUNT: 7d CPBC over $576")
+    if c:
+        c_cpbc = cpbc(c.get("spend_7d", 0.0), c.get("unique_bookers_7d", 0))
+        if gap(t.get("spend_7d", 0.0), c.get("spend_7d", 0.0)) > GAP:
+            flags.append("AH-VERIFY-SPEND10: Callix spend differs from tracker by over 10%")
+        if gap(account, c_cpbc) > GAP:
+            flags.append("AH-VERIFY-CPBC10: Callix CPBC differs from tracker by over 10%")
+        if c.get("unlinked_payments", 0) > 0 or c.get("cash_7d", 0.0) > t.get("cash_7d", 0.0):
+            flags.append("AH-VERIFY-CASH: Callix has cash the tracker lacks or an unlinked payment")
+        if c.get("new_health_warnings", 0) > 0:
+            flags.append("AH-VERIFY-HEALTH: new Callix health warning")
+    else:
+        c_cpbc = None
+        flags.append("AH-VERIFY-MISSING: no Callix read; numbers unverified")
+    if t.get("bookings_7d") and t.get("unknown_bookings_7d", 0) / t["bookings_7d"] > UNKNOWN_SHARE:
+        flags.append("AH-VERIFY-UNKNOWN20: over 20% of bookings have no source")
+    leads = list(inp.get("leads_daily", []))[-3:]
+    if sum(1 for n in leads if n < LEADS_MIN) >= 2:
+        flags.append("AH-ALARM-LEADS: 2 of the last 3 days under 5 Meta leads")
+
+    pending = bool(inp.get("pending_card"))
+    card_allowed = bool(breaches) and not change_day and not pending
+    card = None
+    if card_allowed:
+        lines = [f"{b['name'] or b['id']} ({b['id']}): {b['why']} [{b['rule']}]" for b in breaches]
+        card = {"question": f"[Ads head] Pause {len(breaches)} per Ad Rules v1?",
+                "targets": [b["id"] for b in breaches], "lines": lines}
+    if change_day:
+        handoff += [dict(b, action="pause (change day)") for b in breaches]
+    actions = ["read", "handoff", "scoreboard"] + (["card", "pause_on_tap"] if card_allowed else [])
+    return {
+        "date": inp["date"], "weekday": day.strftime("%a"), "change_day": change_day, "r10_window": r10,
+        "allowed_actions": actions, "card_allowed": card_allowed, "card": card, "pending_card": pending,
+        "breaches": breaches, "handoff": handoff, "approaching": approaching, "flags": flags,
+        "account": {"cpbc_7d": None if math.isinf(account) else round(account, 2), "band": band(account),
+                    "headline_source": "tracker",
+                    "callix_cpbc_7d": None if c_cpbc is None or math.isinf(c_cpbc) else round(c_cpbc, 2)},
+    }
+
+
+def gate(verdict, action, targets):
+    """Return None if allowed, else the reason."""
+    if action == "budget":
+        return "AH-ONECARD: the Ads head never changes budgets; budget moves are change-day hand-offs"
+    if action not in ("card", "pause"):
+        return f"unknown action {action}"
+    if verdict.get("change_day"):
+        return "AH-MONTHU: change day; write the hand-off instead"
+    if not verdict.get("card_allowed"):
+        return "AH-ONECARD: today's verdict allows no card (no pause breach, or a card is pending)"
+    allowed = set((verdict.get("card") or {}).get("targets", []))
+    extra = [t for t in targets if str(t) not in allowed]
+    if action == "pause" and (not targets or extra):
+        return f"AH-ONECARD: pause only the verdict's targets {sorted(allowed)}; not allowed: {extra or 'none given'}"
+    return None
+
+
+def main(argv):
+    if len(argv) < 3 or argv[1] not in ("check", "gate"):
+        print(__doc__.split("Usage:")[1].strip())
+        return 2
+    with open(argv[2]) as f:
+        data = json.load(f)
+    if argv[1] == "check":
+        out = json.dumps(decide(data), indent=1)
+        if len(argv) > 3:
+            with open(argv[3], "w") as f:
+                f.write(out + "\n")
+        print(out)
+        return 0
+    if len(argv) < 4:
+        print("gate needs an action: card, pause or budget")
+        return 2
+    reason = gate(data, argv[3], argv[4:])
+    print(reason or "allowed")
+    return 1 if reason else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

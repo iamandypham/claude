@@ -75,6 +75,12 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       allowed, but we don't push it."). Memory, Slite and rule-file writes may not mark wording
       "do not say / never say / banned" unless a message from Andy or Louis in this session uses ban
       words; otherwise write "not in our standard line".
+  H1  Ads head acts only on its code verdict (Andy 14 Dec: "Write all of it into code so that it actually
+      has to follow it."). In a session that claimed routine_key "ads-head", a card (request_decision /
+      post_widget) or a Meta write (n8n run, Grokbot job, Higgsfield meta_ads_write, Bash Graph API) needs
+      today's ET verdict from house-rules/scripts/ads_head.py at ads/ads-head/runs/<date>/verdict.json;
+      the card must be allowed (not Mon/Thu, a pause breach, none pending) and carry the verdict's
+      question; a write may name only the verdict's pause targets, after the card was posted.
   R1  Meta writes go through n8n before Grokbot (dreaming 215; lesson 11 Dec, the Dmytrii swap sat
       85 min on an unanswered Grokbot job). A Grokbot operate/ask job that changes Meta ads, ad sets,
       creatives or budgets is blocked until this session tried the n8n route (a temp workflow with the
@@ -83,6 +89,7 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
 Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
 always explains itself. Tests: .claude/hooks/test_project_rules.py.
 """
+import datetime
 import json
 import os
 import re
@@ -474,11 +481,59 @@ def w3(tool, inp, text):
             "Andy says it is banned.")
 
 
+# H1: Ads head follows ads_head.py
+VERDICT_DIR = "/mnt/project-files/ads/ads-head/runs"
+AD_ID = re.compile(r"\b\d{15,}\b")
+CARD_TOOLS = {"mcp__hearthbot__request_decision", "mcp__hearthbot__post_widget"}
+
+
+def ads_head_session(uses):
+    return any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") == "ads-head" for n, i in uses)
+
+
+def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
+    """H1: in an Ads head run, cards and Meta writes must match today's ads_head.py verdict."""
+    if not ads_head_session(uses):
+        return None
+    blob = json.dumps(inp)
+    meta = (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
+            or (tool == "Bash" and "graph.facebook.com" in blob))
+    if tool not in CARD_TOOLS and not (meta and (AD_ID.search(blob) or AD_PAUSE_ONLY.search(blob))):
+        return None
+    if today is None:
+        from zoneinfo import ZoneInfo
+        today = datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    path = os.path.join(verdict_dir, today, "verdict.json")
+    try:
+        with open(path) as f:
+            verdict = json.load(f)
+    except (OSError, ValueError):
+        return (f"H1: no verdict for {today}. Run ads_head.py check <inputs.json> {path} first and act only on "
+                "its output.")
+    card = verdict.get("card") or {}
+    if verdict.get("change_day"):
+        return "H1 (AH-MONTHU): change day. Write the hand-off to watchlist.md instead of a card or a change."
+    if not verdict.get("card_allowed"):
+        return "H1 (AH-ONECARD): today's verdict allows no card or pause (no pause breach, or a card is pending)."
+    if tool in CARD_TOOLS:
+        if card.get("question", "\0") not in blob:
+            return f"H1: the card must use the verdict's question exactly: {card.get('question')!r}."
+        return None
+    if not any(n in CARD_TOOLS for n, _ in uses):
+        return "H1 (R0): no card posted this run. A Meta change waits for Andy's tap on the verdict's card."
+    extra = sorted(set(AD_ID.findall(blob)) - set(map(str, card.get("targets", []))))
+    if extra:
+        return f"H1: pause only the verdict's targets {card.get('targets')}; not in the verdict: {extra}."
+    if AD_EDGE.search(blob) and not AD_PAUSE_ONLY.search(blob):
+        return "H1: the Ads head only pauses; budget, launch and creative changes are change-day hand-offs."
+    return None
+
+
 def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None):
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
-              or r1(tool, inp, uses) or w1(tool, inp, uses, text)
+              or r1(tool, inp, uses) or h1(tool, inp, uses) or w1(tool, inp, uses, text)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason
