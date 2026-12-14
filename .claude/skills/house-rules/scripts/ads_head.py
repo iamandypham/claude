@@ -20,8 +20,10 @@ it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy
   AH-FATIGUE     an ad in a scale set with 7d frequency 3+ or 7d CPBC at 1.5x+ its 30d CPBC (3+ bookings in 30d) =
                  fatigue swap hand-off (a fresh concept replaces it in the same set). A swap is not a test, so R10
                  allows it (Jeremy 14 Dec: keep R10, keep refreshing creative).
-  AH-SCALE-UP    (offense, review 14 Dec) a set with 5+ bookings in 14 days, 14d CPBC at or under $250 and a $5K+ show
-                 = propose +20% (house cap 30%/day, ads_math.raise_ok) as a change-day hand-off.
+  AH-SCALE-UP    (offense, review 14 Dec; massive action 14 Dec SW-ACT-SCALE) a set with 5+ bookings in 14 days, 14d CPBC
+                 at or under $250 and a $5K+ show = propose +30% (house cap 30%/day, ads_math.raise_ok) every run while its
+                 3-day CPBC (cpbc_3d, when given) also holds at or under $250; none 23 Dec-1 Jan (swarm.scale_step).
+                 A tap-gated budget hand-off.
   AH-RANK        every row with 14d cash gets cash ROAS and cost per $5K+ show; the verdict ranks rows by cash ROAS
                  (Andy's rule: judge on cash and $5K+ shows, not CPBC alone).
   AH-TEST-VELOCITY under 5 new creatives launched in the last 7 days = hand the change day a test pack (inside R10 the
@@ -251,13 +253,16 @@ def decide(inp):
                 add(j[0], row, j[1], j[2])
                 continue
         if row["kind"] == "set" and row.get("role") != "test":
-            c14 = cpbc(row.get("spend_14d", 0.0), row.get("bookings_14d", 0))
-            if (row.get("bookings_14d", 0) >= SCALE_UP_BOOKINGS and c14 <= TARGET
-                    and row.get("five_k_shows_14d", row.get("five_k_shows", 0)) >= 1):
-                add("AH-SCALE-UP", row, "raise_20", f"14d CPBC ${c14:,.0f} on {row['bookings_14d']} bookings with a "
-                    "$5K+ show: +20% (cap 30%/day)")
-                handoff[-1]["projection"] = swarm.projection("raise_20", row)
+            step = swarm.scale_step(row, day, row.get("daily_budget"))  # SW-ACT-SCALE: +30% every run while it holds
+            if step:
+                add("AH-SCALE-UP", row, "raise_30", step["because"] + ": +30% (house cap 30%/day)")
+                handoff[-1]["projection"] = swarm.projection("raise_30", row)
+                if step.get("new_budget"):
+                    handoff[-1]["new_budget"] = step["new_budget"]
                 continue
+            if (row.get("bookings_14d", 0) >= SCALE_UP_BOOKINGS
+                    and cpbc(row.get("spend_14d", 0.0), row.get("bookings_14d", 0)) <= TARGET):
+                continue  # proven but held (3-day CPBC over $250 or the Christmas cut window): no step, no pause
         if row.get("role") == "scale" and row["kind"] == "set":
             c = cpbc(row.get("spend_14d", 0.0), row.get("bookings_14d", 0))
             if c > CAP:

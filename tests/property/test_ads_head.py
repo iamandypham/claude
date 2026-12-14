@@ -12,6 +12,7 @@ from hypothesis import given, settings, strategies as st
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import ads_head as ah  # noqa: E402
+import swarm  # noqa: E402
 
 money = st.floats(min_value=0, max_value=20000, allow_nan=False)
 count = st.integers(min_value=0, max_value=40)
@@ -159,7 +160,11 @@ class Offense(unittest.TestCase):
              "five_k_shows_14d": shows, "role": "scale"}
         v = run(d, sets=[r])
         acts = [(b["rule"], b["action"]) for b in v["breaches"] + v["handoff"] if b["id"] == "7"]
-        self.assertIn(("AH-SCALE-UP", "raise_20"), acts)
+        if swarm.in_no_raise(d):  # SW-ACT-SCALE: no raise steps in the Christmas ~50% cut window
+            self.assertNotIn(("AH-SCALE-UP", "raise_30"), acts)
+            self.assertFalse([a for a in acts if a[1] == "pause"])
+        else:  # SW-ACT-SCALE: +30% step every run while it holds (massive action, Andy 14 Dec)
+            self.assertIn(("AH-SCALE-UP", "raise_30"), acts)
         self.assertNotIn("7", v.get("card", None) and v["card"]["targets"] or [])
 
     @given(days, st.floats(min_value=250.01, max_value=2000), st.integers(0, 40))

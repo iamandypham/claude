@@ -43,6 +43,21 @@
   SW-MEMORY   every head reads its Slite memory page and the shared tried-fixes page before deciding and appends
               one line after (MEMORY below; hook H2). A fix logged as failed is not proposed again without saying
               what is different.
+  SW-ACT      MASSIVE ACTION doctrine (Andy 14 Dec 03:47Z: "make the behavior of the bots aggressive ... massive action
+              grant cardone hormozi style ... find what works and then double down and again and again and again"; doctrine
+              /mnt/project-files/swarm/doctrine/massive-action.md, Hormozi notes videos-2026-12-14.md):
+    SW-ACT-MIN   every run leaves at least MIN_MOVES[head] concrete next moves, numbered under "Next moves" on its HQ run card
+                 (hook H2). Short lists are padded from LEVERS (non-ad levers while R10 holds). When the verdict carries
+                 data_first (truth gate), its do_now steps are the moves: fixing bad data comes first (Andy: "disgusted").
+    SW-ACT-NONE  "nothing to do", "no move", "no action" are never a run result; the Slite line needs a projection or a
+                 "data fix: <what>" (MOVE_LINE).
+    SW-ACT-SCALE a proven set (5+ bookings 14d, 14d CPBC <= $250, a $5K+ show) gets a +30% step proposed every run while
+                 its 3-day CPBC also holds <= $250 (scale_step; cap ads_math.RAISE_CAP); never 23 Dec-1 Jan (Andy's
+                 Christmas ~50% cut). Still a tap-gated budget move.
+    SW-ACT-KILL  a tripped kill rule is proposed the same run (no "watch one more day").
+    SW-ACT-DRAFT anything for Andy/Louis to approve goes in a Google Doc or Claude artifact, an HQ card links it and a
+                 status-route post of kind "draft" links both (Andy 14 Dec 03:49-03:51Z); draft_post_ok(). Posting a draft
+                 is not sending it.
 
 Usage: swarm.py joint <cpbc> <show_rate|none> <YYYY-MM-DD>
        swarm.py mood <cash_roas> <kpis_hit> <kpis_total>
@@ -142,13 +157,14 @@ def projection(kind, row=None, **kw):
         return {"metric": "wasted spend", "short": f"-${daily:,.0f}/day from tomorrow",
                 "long": f"-${daily * 30:,.0f} over 30 days, moved to sets that book", "horizon_days": 1,
                 "confidence": "high", "because": "0 bookings on $700+ in tracker and Callix"}
-    if kind == "raise_20":
+    if kind in ("raise_20", "raise_30"):
+        pct = 0.3 if kind == "raise_30" else 0.2
         c = (row.get("spend_14d") or 0.0) / max(row.get("bookings_14d") or 1, 1) * CALIBRATION
-        extra = 0.2 * daily * 7 / c if c else 0.0
+        extra = pct * daily * 7 / c if c else 0.0
         return {"metric": "bookings/week", "short": f"+{extra:.1f}/week at ~${c:,.0f} CPBC (learning may lift CPBC first)",
                 "long": f"+{extra * 4:.0f} bookings over 30 days if CPBC settles under $250", "horizon_days": 14,
                 "confidence": "medium",
-                "because": f"+20% budget on a set booking at ${c / CALIBRATION:,.0f}; raises have run ~25% worse than plan"}
+                "because": f"+{pct:.0%} budget on a set booking at ${c / CALIBRATION:,.0f}; raises have run ~25% worse than plan"}
     if kind in ("test_pack", "fatigue_swap"):
         return {"metric": "CPBC", "short": "may rise 10-30% while new ads learn (7 days)",
                 "long": "lower over 30 days as fresh concepts replace tired ones", "horizon_days": 21,
@@ -198,14 +214,117 @@ def stuck(head, history, changes=(), today=None, has_move=True):
     return reasons
 
 
+# SW-ACT: massive action
+MIN_MOVES = {"ads-head": 3, "show-head": 3, "close-head": 3, "cash-head": 3, "data-head": 2, "creative": 5, "ceo-letter": 3}
+SCALE_STEP = 0.30  # = ads_math.RAISE_CAP (Andy 6 Dec: 30% per set per day)
+NO_RAISE = ("12-23", "01-01")  # Christmas ~50% cut window (Andy's Christmas card), inclusive, wraps the new year
+NONE_RESULT = re.compile(r"\b(nothing to do|no moves?|no action|nothing to propose|nothing needed)\b", re.I)
+DOC_LINK = re.compile(r"https://(docs\.google\.com/\S+|claude\.ai/(artifact|public)/\S+)")
+ASANA_LINK = re.compile(r"https://app\.asana\.com/\S+")
+PING = re.compile(r"@(everyone|here)|<@[!&]?\d+>|<#\d+>")
+PII = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}")
+NEXT_MOVES = re.compile(r"next moves", re.I)
+MOVE_ITEM = re.compile(r"^\s*(?:\d+[.)]|[-*\u2022])\s+\S.{10,}$", re.M)
+# Default levers (Hormozi V1/V2 mapped onto BG); used to pad a short list, never to replace the verdict's own moves.
+LEVERS = {
+    "ads-head": ["Fill the 2 Jan test queue: 2 new concepts from the top cash-ROAS ad's angle (draft, R10 holds launches)",
+                 "Quantify the ideal buyer (loved / paid most / most profit / easiest) from closed deals and write the targeting + copy change",
+                 "Ask 'what would it take to book 10x?' on today's constraint and hand the best answer to the change day",
+                 "Fatigue check on every SCALE ad (7d frequency, 7d vs 30d CPBC); swap list for the change day"],
+    "show-head": ["Put the pre-call video in every reminder that lacks it (draft for approval)",
+                  "Closer opener 'did you watch the video?' + 10-minute watch rule: draft for Louis",
+                  "Same-day no-show / cancel recovery texts: draft for approval",
+                  "Add one more reminder touch for calls booked 48h+ out: draft the step"],
+    "close-head": ["Re-close drafts for every near-miss from the last 14 days (doc + card, Louis/Andy send)",
+                   "Sales motion before price (close under 40%): one script fix drafted from the top near-miss pattern",
+                   "Militant qualification: BANT + $5K+/mo binary check list for setters, drafted",
+                   "Fast cash: reactivation draft for every lead that didn't close in 60 days"],
+    "cash-head": ["Prepay offer draft for current clients (future months at a discount)",
+                  "Win-back draft for past clients (5 scarce slots)",
+                  "Collect open balances: list + drafted reminders",
+                  "Reconcile tracker vs Callix cash: list every unlinked payment"],
+    "data-head": ["Link every unlinked payment to its booking", "Trace unknown-source bookings to an ad or source",
+                  "Close the biggest tracker vs Callix gap"],
+    "creative": ["New concept from the top cash-ROAS ad's angle", "Variant of the top ad with a new hook",
+                 "Proof-led static from the newest client result", "Insider-language static", "Before->after static"],
+    "ceo-letter": ["Name next month's constraint and its 10x question", "Winners to keep doubling and by how much",
+                   "Losers to kill on day one"],
+}
+
+
+def in_no_raise(today):
+    md = (today if isinstance(today, str) else today.isoformat())[5:10]
+    lo, hi = NO_RAISE
+    return md >= lo or md <= hi if lo > hi else lo <= md <= hi
+
+
+def scale_step(row, today, budget=None):
+    """SW-ACT-SCALE: the +30% step for a proven set, or None. row: bookings_14d, spend_14d, five_k_shows_14d,
+    optional cpbc_3d (None = not read yet, the 14d read decides)."""
+    if in_no_raise(today):
+        return None
+    b14 = row.get("bookings_14d") or 0
+    c14 = (row.get("spend_14d") or 0.0) / b14 if b14 else math.inf
+    five_k = row.get("five_k_shows_14d", row.get("five_k_shows", 0)) or 0
+    c3 = row.get("cpbc_3d")
+    if b14 < 5 or c14 > CPBC_GOAL or five_k < 1 or (c3 is not None and c3 > CPBC_GOAL):
+        return None
+    out = {"step": SCALE_STEP, "because": f"14d CPBC ${c14:,.0f} on {b14} bookings with a $5K+ show"
+           + (f", 3-day CPBC ${c3:,.0f} still holds" if c3 is not None else "") + "; repeat daily while it holds"}
+    if budget:
+        out["new_budget"] = round(budget * (1 + SCALE_STEP), 2)
+    return out
+
+
+def next_moves(head, verdict=None):
+    """SW-ACT-MIN: the run's moves, data fixes first, padded from LEVERS to MIN_MOVES[head]."""
+    v = verdict or {}
+    df = v.get("data_first") or {}
+    moves = [str(m) for m in (df.get("do_now") or []) if str(m).strip()]
+    for key in ("next_moves", "hq_cards", "handoff", "proposals"):
+        for m in v.get(key) or []:
+            text = m if isinstance(m, str) else (m.get("move") or m.get("ask") or m.get("name") or m.get("note") or "")
+            if text and text not in moves:
+                moves.append(str(text))
+    for lever in LEVERS.get(head, []):
+        if len(moves) >= MIN_MOVES.get(head, 1):
+            break
+        if lever not in moves:
+            moves.append(lever)
+    return moves
+
+
+def moves_problem(head, text, verdict=None):
+    """SW-ACT-MIN/NONE on a run card body: None when it lists enough moves."""
+    text = text or ""
+    df = (verdict or {}).get("data_first") or {}
+    need = MIN_MOVES.get(head, 1)
+    if df.get("do_now"):
+        need = min(need, max(1, len(df["do_now"])))  # truth gate first: its fix steps are the moves
+    m = NEXT_MOVES.search(text)
+    items = MOVE_ITEM.findall(text[m.end():]) if m else []
+    if len(items) < need:
+        return f"list at least {need} concrete moves under 'Next moves' (SW-ACT-MIN; found {len(items)})"
+    if NONE_RESULT.search(text[m.end():]) and len(items) < need + 1:
+        return "'nothing to do' is never a run result (SW-ACT-NONE)"
+    return None
+
+
+def draft_post_ok(text):
+    """SW-ACT-DRAFT: a #marketing-team draft post links the draft (Google Doc / Claude artifact) and its HQ card,
+    with no pings, emails or phone numbers."""
+    text = text or ""
+    return bool(DOC_LINK.search(text) and ASANA_LINK.search(text)) and not PING.search(text) and not PII.search(text)
+
+
 ONBOARD_PATH = "/mnt/project-files/swarm/{head}/onboarding-audit.md"
 ONBOARD_SECTIONS = ["Results so far", "What led to them", "Verified against", "Constraint now", "Fixes ranked",
                     "30-day plan"]
 LETTER_PATH = "/mnt/project-files/swarm/letters/{month}.md"
 LETTER_SECTIONS = ["How I feel", "The numbers vs goals", "What happened and why", "What we got wrong", "What worked",
-                   "Projections vs actuals", "Verified against", "Plan for next month", "What I need from Andy"]
+                   "Projections vs actuals", "Shots on goal", "Verified against", "Plan for next month", "What I need from Andy"]
 CALIBRATION = 1.25  # raise/add plans ran ~25% worse CPBC than projected (10 Dec read)
-MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\bno move\b", re.I | re.S)
+MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\bdata fix:\s*\S.{8,}", re.I | re.S)
 SOURCES = re.compile(r"\b(tracker|callix|meta|ghl|gohighlevel|whop|stripe|calendly|closers\.io|fathom)\b", re.I)
 MOODS = ("distressed", "concerned", "proud")
 
