@@ -12,6 +12,7 @@ from hypothesis import given, settings, strategies as st
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import ads_head as ah  # noqa: E402
+import swarm  # noqa: E402
 
 money = st.floats(min_value=0, max_value=20000, allow_nan=False)
 count = st.integers(min_value=0, max_value=40)
@@ -159,7 +160,11 @@ class Offense(unittest.TestCase):
              "five_k_shows_14d": shows, "role": "scale"}
         v = run(d, sets=[r])
         acts = [(b["rule"], b["action"]) for b in v["breaches"] + v["handoff"] if b["id"] == "7"]
-        self.assertIn(("AH-SCALE-UP", "raise_20"), acts)
+        if swarm.in_no_raise(d):  # SW-ACT-SCALE: no raise steps in the Christmas ~50% cut window
+            self.assertNotIn(("AH-SCALE-UP", "raise_30"), acts)
+            self.assertFalse([a for a in acts if a[1] == "pause"])
+        else:  # SW-ACT-SCALE: +30% step every run while it holds (massive action, Andy 14 Dec)
+            self.assertIn(("AH-SCALE-UP", "raise_30"), acts)
         self.assertNotIn("7", v.get("card", None) and v["card"]["targets"] or [])
 
     @given(days, st.floats(min_value=250.01, max_value=2000), st.integers(0, 40))
@@ -269,3 +274,21 @@ class AutoPause(unittest.TestCase):
         self.assertEqual([(b["rule"], b["action"]) for b in v["handoff"] if b["id"] == "6"], [("AH-FATIGUE", "fatigue_swap")])
         ad2 = {"id": "7", "role": "scale", "cpbc_7d": 450, "cpbc_30d": 250, "bookings_30d": 6}
         self.assertTrue([b for b in run(dt.date(2026, 12, 16), ads=[ad2])["handoff"] if b["rule"] == "AH-FATIGUE"])
+
+
+class MassiveActionScale(unittest.TestCase):
+    """SW-ACT-SCALE on real data (audit 14 Dec): the 13 Dec replay record has tracker vs Callix bookings 3-4x apart and no
+    $5K+ show source, so no +30% raise may come out of it; the blocked offense is said out loud."""
+
+    def test_13_dec_replay_no_raise(self):
+        import json
+        fx = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixtures", "swarm",
+                          "ads-2026-12-13-carded.json")
+        v = ah.decide(json.load(open(fx)))
+        self.assertFalse([h for h in v["handoff"] if h.get("action") == "raise_30"])
+
+    def test_blocked_without_5k_source(self):
+        r = {"id": "9", "spend_14d": 1600.0, "bookings_14d": 8, "spend_life": 1600.0, "bookings_life": 8, "role": "scale"}
+        v = run(dt.date(2026, 12, 15), sets=[r])
+        self.assertTrue(any(f.startswith("AH-SCALE-BLOCKED-5K") for f in v["flags"]))
+        self.assertFalse([h for h in v["handoff"] if h.get("action") == "raise_30"])

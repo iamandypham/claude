@@ -389,6 +389,9 @@ class H5H6(unittest.TestCase):
         self.assertIn("projection", h6(*RES, [ev] + read))
         line = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
                 "2026-12-15 12:30 · Show · event hq:1 · no move because the card asks for data we get Monday"})
+        self.assertIn("never 'no move'", h6(*RES, [ev] + read + [line]))  # SW-ACT-NONE
+        line = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
+                "2026-12-15 12:30 · Show · event hq:1 · data fix: link the 2 unlinked shows before Monday's read"})
         self.assertIsNone(h6(*RES, [ev] + read + [line]))
         self.assertIn("NOT", "NOT" if h6(*RES, [ev], text='{"claimed": false}') is None else "")
         self.assertIn("only the Ads head", h6("Bash", {"command": "curl .../webhook/swarm-meta-exec"}, [ev]))
@@ -402,6 +405,8 @@ class H5H6(unittest.TestCase):
 class H2(unittest.TestCase):
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "show-head"})
     RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
+    MOVES = ("Show rate 54% vs 60%.\nNext moves:\n1. Pre-call video into the 24h reminder (draft card)\n"
+             "2. Closer opener 'did you watch the video?' draft for Louis\n3. Same-day no-show recovery text draft")
 
     def dirs(self, **kw):
         d = tempfile.mkdtemp()
@@ -415,7 +420,7 @@ class H2(unittest.TestCase):
 
     def duties(self):
         return [self.CLAIM,
-                ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]"}]}),
+                ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]", "notes": self.MOVES}]}),
                 ("mcp__Asana__add_comment", {"task_id": "111", "text": "[Claude] answer"}),
                 ("mcp__Slite__get-note", {"noteId": "2jcdqkQ8I8U4qm"}),
                 ("mcp__Slite__get-note", {"noteId": "hcWGSitznQNPoD"}),
@@ -448,7 +453,31 @@ class H2(unittest.TestCase):
         uses[-1] = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · did stuff"})
         self.assertIn("projection", self.h(uses, self.dirs()))
         uses[-1] = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · no move"})
+        self.assertIn("never 'no move'", self.h(uses, self.dirs()))  # SW-ACT-NONE
+        uses[-1] = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm",
+                                                   "sliteml": "2026-12-15 · Show · data fix: re-pull the 3 shows marked pending"})
         self.assertIsNone(self.h(uses, self.dirs()))
+
+    def test_massive_action_moves_and_drafts(self):
+        """SW-ACT-MIN/NONE/DRAFT (Andy 14 Dec: "massive action ... double down and again and again and again"; drafts go to
+        #marketing-team and Asana as a doc link)."""
+        uses = self.duties()
+        card = [i for i, (n, _) in enumerate(uses) if n == "mcp__Asana__create_tasks"][0]
+        uses[card] = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]", "notes": "Nothing to do today."}]})
+        self.assertIn("SW-ACT-MIN", self.h(uses, self.dirs()))
+        uses[card] = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]",
+                                                              "html_notes": "<body><h2>Next moves</h2><ol><li>Fix the 2 pending shows in the tracker</li></ol></body>"}]})
+        self.assertIn("SW-ACT-MIN", self.h(uses, self.dirs()))
+        d = self.dirs(data_first={"do_now": ["re-pull Callix shows"]})  # truth gate first: its fix step is enough
+        self.assertIsNone(self.h(uses, d))
+        uses = self.duties() + [("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show→Andy] DRAFT reminder texts"}]})]
+        self.assertIn("SW-ACT-DRAFT", self.h(uses, self.dirs()))
+        post = {"workflowId": "DbWsLlIWeT1sdSzj", "inputs": {"webhookData": {"body": {"head": "show-head", "kind": "draft",
+                "text": "Reminder drafts to approve, nothing sent: https://docs.google.com/document/d/x card https://app.asana.com/0/1/2"}}}}
+        self.assertIsNone(self.h(uses + [("mcp__n8n-aed53206__execute_workflow", post)], self.dirs()))
+        bad = json.loads(json.dumps(post))
+        bad["inputs"]["webhookData"]["body"]["text"] = "Drafts for Jane at jane@example.com https://docs.google.com/d/x https://app.asana.com/0/1/2"
+        self.assertIn("SW-ACT-DRAFT", self.h(uses + [("mcp__n8n-aed53206__execute_workflow", bad)], self.dirs()))
 
     def test_research_bash_must_be_rea(self):
         d = self.dirs(research_required=["stuck"])
@@ -745,7 +774,7 @@ class H3(unittest.TestCase):
     RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
     BODY = "".join("## " + n + "\ntracker CPBC 291 vs Callix 292 over 7 days, checked line by line today\n" for n in (
         "How I feel", "The numbers vs goals", "What happened and why", "What we got wrong", "What worked",
-        "Projections vs actuals", "Verified against", "Plan for next month", "What I need from Andy"))
+        "Projections vs actuals", "Shots on goal", "Verified against", "Plan for next month", "What I need from Andy"))
 
     def run_h3(self, facts=None, letter=None):
         d = tempfile.mkdtemp()
