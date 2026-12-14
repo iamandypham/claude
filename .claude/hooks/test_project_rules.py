@@ -617,6 +617,40 @@ class H4Truth(unittest.TestCase):
         self.assertIn("TG-HANDOFF", self.h("mcp__Asana__create_tasks", {"tasks": [{"name": bad}]}))
 
 
+class H1c(unittest.TestCase):
+    """H1c: the change-day task can't move ids the Ads verdict holds (audit 14 Dec: SCALE step-down, CA10/US09R/R1)."""
+    CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ad-change-day", "run_key": "2026-12-14"})
+
+    def dirs(self, held=("120252453499850295",)):
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "2026-12-14"))
+        json.dump({"held": [{"id": i} for i in held]}, open(os.path.join(d, "2026-12-14", "verdict.json"), "w"))
+        return d
+
+    def go(self, tool, inp, d):
+        from project_rules import h1c
+        return h1c(tool, inp, [self.CLAIM], verdict_dir=d, today="2026-12-14")
+
+    def test_held_id_meta_write_blocked(self):
+        d = self.dirs()
+        bash = {"command": "curl -X POST https://graph.facebook.com/v21.0/120252453499850295 -d daily_budget=46080"}
+        self.assertIn("AH-TRUTH", self.go("Bash", bash, d))
+        ok = {"command": "curl -X POST https://graph.facebook.com/v21.0/120252231201140295 -d status=PAUSED"}
+        self.assertIsNone(self.go("Bash", ok, d))
+
+    def test_card_must_show_conflict(self):
+        d = self.dirs()
+        card = "mcp__hearthbot__request_decision"
+        self.assertIn("H1c", self.go(card, {"question": "Step down SCALE 120252453499850295 20%?"}, d))
+        self.assertIsNone(self.go(card, {"question": "SCALE 120252453499850295: tracker 8 vs Callix 33 bookings, not judged"}, d))
+
+    def test_no_verdict_blocks_and_other_sessions_ignored(self):
+        d = tempfile.mkdtemp()
+        self.assertIn("no Ads verdict", self.go("mcp__hearthbot__request_decision", {"question": "pause 120252453499850295"}, d))
+        from project_rules import h1c
+        self.assertIsNone(h1c("mcp__hearthbot__request_decision", {"question": "pause 120252453499850295"}, [], verdict_dir=d))
+
+
 class H4Close(unittest.TestCase):
     """H4 on the Close head (truth layer phase 2): stamped close record; a grade changing cash is refused."""
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "close-head", "run_key": "2026-12-15"})

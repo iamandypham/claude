@@ -108,6 +108,9 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       run on inputs.json itself, says the sources disagree (data health under 70, unverified freshness, tracker vs
       Callix bookings/spend/cash gap, unknown-source share, per-set coverage under 80%). TG-HANDOFF: a head's
       create_tasks "[X→Y] key: ..." card must have its key in the verdict's hq_cards.
+  H1c Change-day task (routine_key ad-change-day) follows today's Ads verdict truth gate (audit 14 Dec): no Meta
+      write on an id in verdict.held; a card naming a held id must show the tracker vs Callix conflict (contain
+      "Callix"); no Ads verdict for today = no card or Meta write naming an ad id.
   H5  Sentinel dispatch (SW-DISPATCH, Andy 14 Dec 01:50Z: "It never wakes the 332k coordinator session"). In a session
       that claimed routine_key sentinel-dispatch, fire_trigger may target only a head event task, after
       `sentinel.py dispatch` ran and its records were written to swarm_dispatch, with no text; never the coordinator. Head event runs wake nobody.
@@ -577,6 +580,45 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
     return None
 
 
+# H1c: change-day task follows the Ads verdict's truth gate (audit 14 Dec)
+def change_day_session(uses):
+    return any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") == "ad-change-day" for n, i in uses)
+
+
+def h1c(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
+    """H1c (AH-TRUTH on change days): no Meta write on an id today's Ads verdict holds, and a card that names a held id
+    must show the tracker vs Callix conflict, not a move."""
+    if not change_day_session(uses):
+        return None
+    blob = json.dumps(inp, ensure_ascii=False)
+    meta = (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
+            or (tool == "Bash" and "graph.facebook.com" in blob) or EXEC_HOOK in blob)
+    ids = set(AD_ID.findall(blob))
+    if not ids or not (meta or tool in CARD_TOOLS):
+        return None
+    if today is None:
+        from zoneinfo import ZoneInfo
+        today = datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    path = os.path.join(verdict_dir, today, "verdict.json")
+    try:
+        with open(path) as f:
+            verdict = json.load(f)
+        held = {str(h.get("id")) for h in verdict.get("held") or [] if h.get("id")}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return (f"H1c: no Ads verdict for {today} at {path}. Run data_head.py fetch ads + inputs + ads_head.py check "
+                "first; moves on ids it holds wait for the Data head.")
+    hit = sorted(ids & held)
+    if not hit:
+        return None
+    if meta:
+        return (f"H1c (AH-TRUTH): {hit} are held by today's Ads verdict (tracker and Callix disagree). No Meta change "
+                "on them; the conflict goes on Andy's card and the Data head reconciles first.")
+    if "Callix" not in blob:
+        return (f"H1c (AH-TRUTH): the card names held ids {hit}. Show each as 'tracker X vs Callix Y bookings, not "
+                "judged until reconciled', not as a move.")
+    return None
+
+
 # H2: swarm head duties
 HEAD_DIRS = {"ads-head": VERDICT_DIR, "show-head": "/mnt/project-files/swarm/show-head/runs",
              "close-head": "/mnt/project-files/swarm/close-head/runs", "data-head": "/mnt/project-files/swarm/data-head/runs"}
@@ -884,7 +926,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text)
-              or h3(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h5(tool, inp, uses)
+              or h3(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or w1(tool, inp, uses, text)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
