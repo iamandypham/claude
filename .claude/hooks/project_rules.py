@@ -95,7 +95,7 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       set_thread_resolved needs swarm/letters/<last month>.facts.json and <last month>.md passing
       swarm.py lint letter with the mood the numbers give (swarm.mood: distressed / concerned / proud).
   H4  Stamped inputs (Andy 14 Dec: "The hook blocks any verdict whose inputs don't match the builder's stamp, so the bot
-      can't change the numbers"). In a session that claimed ads-head, show-head or data-head, a card, a Meta write or
+      can't change the numbers"). In a session that claimed ads-head, show-head, data-head or close-head, a card, a Meta write or
       set_thread_resolved needs, next to that day's verdict.json: record.json (the n8n builder's record, sha256 of its
       numbers_json = its stamp), inputs.json equal to the record's numbers plus only that head's context keys
       (data_head.py check_inputs), verdict.inputs_stamp = the record's stamp, the verdict's decisions equal to the
@@ -604,7 +604,8 @@ def load_verdict(head, today, dirs=None):
     path = os.path.join((dirs or HEAD_DIRS)[head], today, "verdict.json")
     try:
         with open(path) as f:
-            return json.load(f), path
+            v = json.load(f)
+        return (v if isinstance(v, dict) else None), path  # a list-shaped verdict is no verdict (never fail open)
     except (OSError, ValueError):
         return None, path
 
@@ -669,7 +670,8 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
 
 
 # H4: stamped inputs (truth layer)
-STAMP_HEADS = {"ads-head": ("ads", "ads_head"), "show-head": ("show", "show_head"), "data-head": ("data", "data_head")}
+STAMP_HEADS = {"ads-head": ("ads", "ads_head"), "show-head": ("show", "show_head"), "data-head": ("data", "data_head"),
+               "close-head": ("close", "close_head")}
 VOLATILE_KEYS = ("onboarding_required", "onboarding_path")  # depend on files the run writes after deciding
 
 
@@ -693,6 +695,8 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
         today = datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
     v, path = load_verdict(key, today, dirs)
     if v is None:
+        if os.path.exists(path):
+            return f"H4: {path} is not a verdict object; re-run the head's check on inputs.json."
         return None  # H1/H2 already require the verdict
     run_dir = os.path.dirname(path)
     head, module = STAMP_HEADS[key]
@@ -711,6 +715,8 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
             rec = json.load(f)
         with open(os.path.join(run_dir, "inputs.json")) as f:
             inputs = json.load(f)
+        if not isinstance(rec, dict) or not isinstance(inputs, dict):
+            raise ValueError("record.json and inputs.json must be JSON objects")
     except (OSError, ValueError):
         if resolve and down_now():
             return None  # DH-DOWN: builder unreachable all run; the run card must say so; no card or Meta write

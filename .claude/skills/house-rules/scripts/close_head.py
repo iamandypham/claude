@@ -28,8 +28,13 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
   CH-FIT      qualified share (held calls with no red flag) under the 70% KPI on 10+ held calls = a [Close→Ads] card.
   CH-DECIDE   open decisions (e.g. $1K refundable deposit, open since 4 Dec) 7+ days old = MORNING ASK lines.
   CH-INPUT    every call must say showed (true/false) and every call with cash of $2K+ must carry a payment_id
-              (Callix / Whop / Stripe) until the Data head's stamped inputs exist; otherwise check() refuses the input
-              (audit 14 Dec: a missing field inflated held calls; a hand-typed cash number is not a payment).
+              (Callix / Whop / Stripe); otherwise check() refuses the input (audit 14 Dec: a missing field inflated
+              held calls; a hand-typed cash number is not a payment). Kept with the stamped inputs as a second check.
+  CH-TRUTH    calls come from the n8n builder's stamped "close" record (truth layer, hook H4: data_head.py fetch close,
+              data_head.py inputs with context, then check). The head adds judgment only: "grades" {call_id: ledger
+              keys} and "rubric_score" {call_id: 0-100} are merged into the calls here; a grade for a call_id not in
+              the record is skipped, and builder fields (BUILDER_CALL_KEYS) in a grade are ignored, so the builder
+              always wins (only a builder closer of "unknown" may be named by the head, from the calendar host).
   CH-SEND     sends_allowed is always false: the Close head never messages leads or clients and never sends coaching
               or commitments to closers itself (hook H2 blocks send tools in close-head runs).
   CH-ANDY     one card per run, only when there are near-misses with drafts and no Close head card is pending.
@@ -61,6 +66,32 @@ RECLOSE_RATE = 0.10  # estimate: share of near-misses a dated re-close turns int
 LEVERS = ("objection_isolated", "pitch_tied_to_discovery", "link_live", "decider_on_call")
 OPERATOR_LEVER = "shown_agreement"  # only on $20K+/mo operator calls
 CARD_QUESTION = "[Close head] Approve these re-close drafts? (Andy or Louis)"
+# Fields the n8n builder owns in each call of the stamped close record (CH-TRUTH): a grade can never change these.
+BUILDER_CALL_KEYS = frozenset({"call_id", "call_date", "showed", "closer", "recorded", "callix_call_id", "cash",
+                               "payment_id", "payment_ids", "followup_recorded", "prospect_matched", "rubric_score"})
+
+
+def merge_judgment(inp):
+    """CH-TRUTH: calls with the head's grades and rubric scores merged by call_id (a new list; the input is unchanged)."""
+    calls = inp.get("calls", [])
+    grades, rubric = inp.get("grades") or {}, inp.get("rubric_score") or {}
+    if not grades and not rubric:
+        return calls
+    # A ledger grade for a call no longer in the record (aged past 60 days, tracker edit) is skipped, not an error.
+    out = []
+    for c in calls:
+        m = dict(c)
+        g = grades.get(c.get("call_id")) or {}
+        # builder fields always win: a ledger file repeats call_id/call_date/closer/showed, those keys are ignored;
+        # the one exception is closer on a call the builder could not attribute (no matched recording -> "unknown"),
+        # which the head may fill from the calendar host (CH-COVER needs a name to count missed recordings).
+        m.update({k: v for k, v in g.items() if k not in BUILDER_CALL_KEYS})
+        if c.get("closer") in (None, "", "unknown") and isinstance(g.get("closer"), str) and g["closer"].strip():
+            m["closer"] = g["closer"].strip()
+        if c.get("call_id") in rubric:
+            m["rubric_score"] = rubric[c["call_id"]]
+        out.append(m)
+    return out
 
 
 def d(s):
@@ -135,7 +166,7 @@ def projection_coach(closer, lever, now, held_30d):
 
 def decide(inp):
     day = d(inp["date"])
-    calls = inp.get("calls", [])
+    calls = merge_judgment(inp)
     probs = validate(calls)
     if probs:
         raise ValueError("CH-INPUT: " + "; ".join(probs[:10]))
@@ -165,6 +196,11 @@ def decide(inp):
     for name, cs in by(held(cover), lambda c: c.get("closer") or "unknown").items():
         share = sum(bool(c.get("recorded")) for c in cs) / len(cs)
         coverage[name] = {"held": len(cs), "recorded_share": round(share, 4)}
+        if name == "unknown":  # no recording and no calendar host named: not a closer, so a flag, not a card
+            if cs:
+                flags.append(f"CH-COVER: {len(cs)} held calls (14d) have no recording and no closer; name the calendar "
+                             "host as a grade {call_id: {\"closer\": ...}} so missed recordings count against a closer")
+            continue
         if len(cs) >= 3 and share < COVER_MIN:
             key = f"cover-{name.lower()}-{week}"
             wanted.append({"key": key, "section": "joint", "from": "close-head", "to": "data-head",

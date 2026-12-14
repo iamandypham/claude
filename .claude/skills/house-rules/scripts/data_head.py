@@ -15,7 +15,8 @@ issued.
   DH-LIVE     the verdict's inputs_stamp must be one of the builder's recent stamps for that head (last 30 runs) and,
               in hook H4, the record's date must be the run's ET date (DH-DATE).
   DH-FRESH    spend and cash older than 26h, bookings older than 6h, or a failed source = not verified (builder).
-  DH-CASH / DH-SPEND / DH-BOOK / DH-UNLINK / DH-UNKNOWN / DH-HEALTH / DH-PENDING   builder issues (see the n8n node).
+  DH-CASH / DH-SPEND / DH-BOOK / DH-UNLINK / DH-UNKNOWN / DH-HEALTH / DH-PENDING / DH-CLOSE   builder issues (see the
+              n8n node). The close record (Close head, CR-* in the node) is the fourth head.
   DH-ROUTE    each issue is a FIX (the Data head fixes it under the standing approval: backup first, rollback named,
               test after) or a TASK to its owner in Swarm HQ (Jay, Nathan, Louis or Andy), never both; open tasks are
               not re-created.
@@ -24,7 +25,7 @@ issued.
               the Swarm (n8n) tracker tab, the scoreboard and the CEO letter.
 
 Usage:
-  data_head.py fetch <head> <run_dir>                    fetch the latest record (ads|show|data), verify, save record.json
+  data_head.py fetch <head> <run_dir>                    fetch the latest record (ads|show|data|close), verify, save record.json
   data_head.py inputs <run_dir> [context.json]          write inputs.json from record.json + allowed context
   data_head.py verify <run_dir>                          exit 0 only if record, inputs and stamp all agree
   data_head.py check <run_dir> [verdict.json]           Data head verdict from the data record (+ context in inputs)
@@ -43,12 +44,15 @@ import swarm  # noqa: E402
 
 ENDPOINT = "/mnt/project-files/swarm/data-head/endpoint.json"  # {"url": ...}: the builder's record endpoint, not in this public repo
 BUILDER_WF = "SZo0v2n9LVC5BxlH"
-HEADS = ("ads", "show", "data")
-HEAD_OF = {"ads-head": "ads", "show-head": "show", "data-head": "data"}
+HEADS = ("ads", "show", "data", "close")
+HEAD_OF = {"ads-head": "ads", "show-head": "show", "data-head": "data", "close-head": "close"}
 CONTEXT = {
     "ads": {"exceptions", "pending_card", "inbound", "changes", "other_cash_mtd", "open_cards"},
     "show": {"open_cards", "pending_card", "inbound", "changes"},
     "data": {"open_cards", "inbound", "changes", "callix_health", "traced", "fixed"},
+    # Close head judgment only (CH-TRUTH): ledger grades + rubric keyed by call_id; calls/cash/recorded come from n8n.
+    "close": {"grades", "rubric_score", "open_decisions", "inbound", "open_cards", "pending_card", "kpi_history",
+              "changes", "show_rate_30d", "cpbc_30d", "cash_per_deal_fallback"},
 }
 FRESH_KEYS = ("spend", "bookings", "cash", "meta_status")
 PENALTY = {"high": 15, "medium": 5, "low": 2}
@@ -74,6 +78,10 @@ ROUTES = [
     ("DH-UNKNOWN", "", "fix", "data-head", "Trace each unknown-source booking by landing URL / Callix journey and set "
                                            "its source; note the ones that can't be traced."),
     ("DH-FRESH", "", "fix", "data-head", "Re-run the stale source's sync and confirm the builder reads it fresh."),
+    ("DH-CLOSE", "tracker cash", "fix", "data-head", "Find the Callix payment for each $2K+ tracker cash row (link it to "
+                                                     "the prospect, UNLINK flow) or correct the tracker cash."),
+    ("DH-CLOSE", "", "fix", "data-head", "Fix the close record source: Callix calls/payments read, or prospects whose "
+                                         "email differs from the tracker (add the alias email in Callix)."),
 ]
 
 

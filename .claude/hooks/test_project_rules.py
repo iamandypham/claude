@@ -575,6 +575,53 @@ class H4(unittest.TestCase):
         self.assertIn("DH-INPUTS", self.h(dirs, rec))
         self.assertIsNone(h4(*self.RES, [], dirs=dirs))
 
+class H4Close(unittest.TestCase):
+    """H4 on the Close head (truth layer phase 2): stamped close record; a grade changing cash is refused."""
+    CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "close-head", "run_key": "2026-12-15"})
+    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
+
+    def setup(self, grades=None, tamper=None):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
+        import close_head, data_head, hashlib
+        call = {"call_id": "abc123abc123", "call_date": "2026-12-10", "showed": True, "closer": "Jay", "recorded": True,
+                "callix_call_id": "c1", "cash": 6000, "payment_id": "P1", "payment_ids": ["P1"], "followup_recorded": False,
+                "prospect_matched": True}
+        nj = json.dumps({"date": "2026-12-15", "calls": [call], "booked_30d": 4})
+        rec = {"head": "close", "stamp": hashlib.sha256(nj.encode()).hexdigest(), "numbers_json": nj}
+        inputs = data_head.make_inputs(rec, {"grades": grades or {}})
+        if tamper:
+            tamper(inputs)
+        try:
+            v = close_head.decide(inputs)
+        except ValueError:
+            v = {"inputs_stamp": rec["stamp"]}
+        d = tempfile.mkdtemp()
+        run = os.path.join(d, "2026-12-15")
+        os.makedirs(run)
+        for name, obj in (("record.json", rec), ("inputs.json", inputs), ("verdict.json", v)):
+            with open(os.path.join(run, name), "w") as f:
+                json.dump(obj, f)
+        return {"close-head": d}, rec
+
+    def h(self, dirs, rec):
+        return h4(*self.RES, [self.CLAIM], dirs=dirs, fetcher=lambda head: {"stamp": rec["stamp"], "recent": [rec["stamp"]]})
+
+    def test_stamped_close_inputs_pass(self):
+        self.assertIsNone(self.h(*self.setup(grades={"abc123abc123": {"fit": True}})))
+
+    def test_changed_cash_blocked(self):
+        dirs, rec = self.setup(tamper=lambda i: i["calls"][0].update(cash=0))
+        self.assertIn("H4", self.h(dirs, rec))
+
+    def test_list_shaped_verdict_or_record_blocks(self):
+        """Review 14 Dec: a JSON list in verdict.json or record.json must not skip the gate."""
+        for name in ("verdict.json", "record.json"):
+            dirs, rec = self.setup()
+            path = os.path.join(dirs["close-head"], "2026-12-15", name)
+            json.dump([1], open(path, "w"))
+            self.assertIsNotNone(self.h(dirs, rec), name)
+
+
 class H4More(H4):
     """Review 14 Dec: no fail-open, whole verdict compared, record dated today, builder-down resolve, card_allowed."""
 
