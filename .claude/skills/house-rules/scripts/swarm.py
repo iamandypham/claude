@@ -49,11 +49,14 @@
     SW-ACT-MIN   every run leaves at least MIN_MOVES[head] concrete next moves, numbered under "Next moves" on its HQ run card
                  (hook H2). Short lists are padded from LEVERS (non-ad levers while R10 holds). When the verdict carries
                  data_first (truth gate), its do_now steps are the moves: fixing bad data comes first (Andy: "disgusted").
-    SW-ACT-NONE  "nothing to do", "no move", "no action" are never a run result; the Slite line needs a projection or a
-                 "data fix: <what>" (MOVE_LINE).
+    SW-ACT-NONE  "nothing to do", "no move", "no action" are never a run result; the Slite line needs a projection, a
+                 "data fix: <what>" / "fix data: <issue>" or "HOLD <id> (truth gate)" (MOVE_LINE). Holds and data fixes
+                 count as moves: when the data is bad, fixing it is the work, not padding with ad changes (audit 14 Dec).
     SW-ACT-SCALE a proven set (5+ bookings 14d, 14d CPBC <= $250, a $5K+ show) gets a +30% step proposed every run while
-                 its 3-day CPBC also holds <= $250 (scale_step; cap ads_math.RAISE_CAP); never 23 Dec-1 Jan (Andy's
-                 Christmas ~50% cut). Still a tap-gated budget move.
+                 its 3-day CPBC also holds <= $250 (scale_step; cap ads_math.RAISE_CAP); at most one step per 24h from
+                 the last applied raise (row last_raise_date); never 23 Dec-1 Jan (Andy's Christmas ~50% cut). Still a
+                 tap-gated budget move, held by the truth gate (AH-TRUTH) like any cut. Needs a $5K+ show source: with
+                 none (tracker col Q blank, DH-5K) the Ads verdict flags AH-SCALE-BLOCKED-5K so nobody thinks it runs.
     SW-ACT-KILL  a tripped kill rule is proposed the same run (no "watch one more day").
     SW-ACT-DRAFT anything for Andy/Louis to approve goes in a Google Doc or Claude artifact, an HQ card links it and a
                  status-route post of kind "draft" links both (Andy 14 Dec 03:49-03:51Z); draft_post_ok(). Posting a draft
@@ -263,6 +266,10 @@ def scale_step(row, today, budget=None):
     optional cpbc_3d (None = not read yet, the 14d read decides)."""
     if in_no_raise(today):
         return None
+    last = row.get("last_raise_date")  # audit 14 Dec: one +30% step per 24h from the last APPLIED raise (no +69% stacks)
+    day = today if isinstance(today, dt.date) else dt.date.fromisoformat(str(today)[:10])
+    if last and (day - dt.date.fromisoformat(str(last)[:10])).days < 1:
+        return None
     b14 = row.get("bookings_14d") or 0
     c14 = (row.get("spend_14d") or 0.0) / b14 if b14 else math.inf
     five_k = row.get("five_k_shows_14d", row.get("five_k_shows", 0)) or 0
@@ -324,7 +331,7 @@ LETTER_PATH = "/mnt/project-files/swarm/letters/{month}.md"
 LETTER_SECTIONS = ["How I feel", "The numbers vs goals", "What happened and why", "What we got wrong", "What worked",
                    "Projections vs actuals", "Shots on goal", "Verified against", "Plan for next month", "What I need from Andy"]
 CALIBRATION = 1.25  # raise/add plans ran ~25% worse CPBC than projected (10 Dec read)
-MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\bdata fix:\s*\S.{8,}", re.I | re.S)
+MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\b(data fix|fix data):\s*\S.{8,}|\bhold\s+\S+.{0,40}\(truth gate\)", re.I | re.S)
 SOURCES = re.compile(r"\b(tracker|callix|meta|ghl|gohighlevel|whop|stripe|calendly|closers\.io|fathom)\b", re.I)
 MOODS = ("distressed", "concerned", "proud")
 

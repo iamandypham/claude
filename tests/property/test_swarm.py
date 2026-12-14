@@ -244,3 +244,14 @@ class MassiveAction(unittest.TestCase):
 
     def test_letter_grades_shots_on_goal(self):
         self.assertIn("Shots on goal", swarm.LETTER_SECTIONS)
+
+    def test_no_stacked_raises(self):
+        """Audit 14 Dec: one +30% step per 24h from the last applied raise (two hand-offs can't stack to +69%)."""
+        row = {"bookings_14d": 8, "spend_14d": 1600.0, "five_k_shows_14d": 1}
+        self.assertIsNotNone(swarm.scale_step(row, DAY))
+        self.assertIsNone(swarm.scale_step(dict(row, last_raise_date=DAY.isoformat()), DAY))
+        self.assertIsNotNone(swarm.scale_step(dict(row, last_raise_date=(DAY - dt.timedelta(days=1)).isoformat()), DAY))
+
+    def test_holds_and_data_fixes_are_moves(self):
+        self.assertTrue(swarm.move_line_ok("2026-12-15 · Ads · HOLD 120252453499850295 (truth gate)"))
+        self.assertTrue(swarm.move_line_ok("2026-12-15 · Ads · fix data: tracker vs Callix bookings 3x apart on SCALE"))

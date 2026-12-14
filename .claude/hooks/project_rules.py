@@ -629,8 +629,8 @@ SEND_TOOLS = re.compile(r"^mcp__(Project_Blue__(send_message|send_group_message|
                         r"|Gmail__(send_message|reply|forward)|Slack__slack_(send_message|schedule_message)"
                         r"|Whop__(create_message|send_notification)|Tony_Kajabi__send_dm)$")
 REA_CMD = re.compile(r"setup_rea\.sh|\brea-video\b|\bvideomd\b|\bcapsule-cinema\b|\brea-agents\b")
-MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\bdata fix:\s*\S.{8,}",
-                       re.I | re.S)  # = swarm.MOVE_LINE (SW-ACT-NONE: "no move" is never a result)
+MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\b(data fix|fix data):\s*\S.{8,}"
+                       r"|\bhold\s+\S+.{0,40}\(truth gate\)", re.I | re.S)  # = swarm.MOVE_LINE (SW-ACT-NONE: "no move" is never a result)
 NOT_CLAIMED = re.compile(r'"claimed"\s*:\s*false')
 RESEARCH_TOOLS = re.compile(r"^(WebSearch|WebFetch|mcp__(Virlo_AI__(raw_transcript|analyze_video|raw_creator_videos"
                             r"|find_videos|raw_search)|n8n__research|n8n__scout_hooks))$")
