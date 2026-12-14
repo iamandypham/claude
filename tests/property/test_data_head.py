@@ -138,7 +138,7 @@ def summary(sync="12/14/2026, 11:30:00 AM · 0 changes", cash7="$0", cash_mtd="$
     return rows
 
 
-def nodes(pay_names=("ZZTEST Payer",), cash7="$0", sync=None, meta_ok=True, rows=None, pays=None, cx14=0):
+def nodes(pay_names=("ZZTEST Payer",), cash7="$0", cash_mtd="$18,000", sync=None, meta_ok=True, rows=None, pays=None, cx14=0):
     pays = pays if pays is not None else [{"_id": f"p{i}", "amount": 6000, "prospectId": None, "occurredAt": NOW - 86400000, "status": "succeeded",
              "customerName": n, "productName": "DFY"} for i, n in enumerate(pay_names)]
     meta = {"data": [{"id": "1", "name": "SCALE | a", "adset_id": "9", "effective_status": "ACTIVE",
@@ -146,7 +146,7 @@ def nodes(pay_names=("ZZTEST Payer",), cash7="$0", sync=None, meta_ok=True, rows
     ins = {"data": [{"ad_id": "1", "spend": "800", "frequency": "1.5"}]}
     return {
         "Config": [{"bookedEvent": "event:x"}],
-        "Tracker summary": [{"values": summary(cash7=cash7, **({"sync": sync} if sync else {}))}],
+        "Tracker summary": [{"values": summary(cash7=cash7, cash_mtd=cash_mtd, **({"sync": sync} if sync else {}))}],
         "Tracker rows": [{"values": rows or [["Lead A", "2026-12-12", "Meta", "", "1", "", "2026-12-12", "2026-12-13", "", "showed"]]}],
         "Meta ads": [meta if meta_ok else {"error": {"message": "token"}}], "Meta ad sets": [{"data": [{"id": "9", "name": "SCALE | s", "effective_status": "ACTIVE", "daily_budget": "57600"}]}],
         "Meta insights 7d": [ins], "Meta insights 14d": [ins], "Meta insights 30d": [ins], "Meta insights life": [ins],
@@ -192,7 +192,8 @@ class Builder(unittest.TestCase):
 
     def test_month_cash_is_dfy_closed_this_month(self):
         """DH-MONTHCASH (Andy 14 Dec 03:57Z: "DFY deals closed that month only"; 03:52Z: "backend cash we shouldnt
-        count as that month ROAS", "the $4k and the $6k were from previous months"). December as of 14 Dec, anonymised."""
+        count as that month ROAS", "the $4k and the $6k were from previous months"; 04:18Z: "yes first purchases from ads count
+        towards ROAS"). December as of 14 Dec, anonymised."""
         d = 86400000
         pay = lambda i, amt, days, pid, prod, proc="whop": {"_id": i, "amount": amt, "prospectId": pid, "occurredAt": NOW - days * d,
                                                             "status": "succeeded", "productName": prod, "processor": proc}
@@ -201,14 +202,33 @@ class Builder(unittest.TestCase):
                 pay("n0", 6000, 40, "pN", "Done-For-You Setup"),      # Nov deal ...
                 pay("n1", 6000, 1, "pN", "Done-For-You Setup"),       # ... its Dec installment: backend
                 pay("o1", 4000, 7, "pO", "Paid Ads Onboarding"),      # not DFY: backend
-                pay("c1", 1500, 2, "pC", "Content Coaching"),         # not DFY: backend
+                {**pay("c1", 1500, 2, "pC", "Content Coaching"), "lastAdIdSource": "click"},  # first purchase, ad click: counts (04:18Z)
+                {**pay("c2", 1500, 1, "pC", "Content Coaching"), "lastAdIdSource": "click"},  # same buyer's 2nd payment: backend
+                {**pay("m1", 900, 4, "pM", "Coaching"), "lastAdIdSource": "manual"},          # first purchase, not from an ad: backend
                 pay("s1", 197, 9, "pS", "Software"),
                 pay("st", 700, 3, "pT", "Invoice", "stripe")]         # Stripe $500+: DFY, first in Dec: counts
-        out = self.heads(pays=pays, cash7="$700")
+        out = self.heads(pays=pays, cash7="$2200", cash_mtd="$20,200")  # tracker counts the same (sync GQvBx, 14 Dec)
         cx = out["ads"]["callix"]
-        self.assertEqual((cx["cash_mtd"], cx["backend_cash_mtd"]), (18700, 11697))
-        self.assertEqual((cx["cash_7d"], cx["backend_cash_7d"]), (700, 11500))
-        self.assertFalse(any(i["rule"] == "DH-CASH" for i in out["data"]["issues"]))
+        self.assertEqual((cx["cash_mtd"], cx["backend_cash_mtd"]), (20200, 12597))
+        self.assertEqual(cx["ad_first_cash_mtd"], 1500)
+        self.assertEqual((cx["cash_7d"], cx["backend_cash_7d"]), (2200, 12400))
+        self.assertFalse([i for i in out["data"]["issues"] if i["rule"] == "DH-CASH"])
+
+    def test_throttled_reads_are_missing_not_zero(self):
+        """DH-THROTTLE (14 Dec 04:02Z): Meta throttled the account; empty insights read as $0 spend and the Callix per-ad
+        read as 0 bookings, which would have cleared DH-BOOK-ID. Empty/throttled reads must be missing."""
+        nd = nodes(cx14=30)
+        for k in ("Meta insights 7d", "Meta insights 14d"):
+            nd[k] = [{"data": []}]
+        nd["Callix ads 14d"] = [{"data": [], "metaThrottledUntil": NOW + 60000, "note": "Meta is limiting reads"}]
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in
+               n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)["out"]}
+        self.assertEqual(out["ads"]["freshness"]["meta_status"], "missing")
+        self.assertIsNone(out["ads"]["sets"][0]["callix_bookings_14d"])
+        self.assertEqual(out["ads"]["sets"][0]["bookings_check"], "missing")
+        self.assertTrue(any(i["rule"] == "DH-THROTTLE" for i in out["data"]["issues"]))
+        self.assertFalse(any(i["rule"] == "DH-SPEND" for i in out["data"]["issues"]))
+        self.assertEqual(self.heads(cx14=30)["ads"]["freshness"]["meta_status"], "verified")
 
     def test_payments_net_of_refunds_and_5k_source_flag(self):
         pays = [{"_id": "a", "amount": 6000, "refundedAmount": 1000, "prospectId": "x", "occurredAt": NOW - 86400000,

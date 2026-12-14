@@ -389,7 +389,7 @@ def decide(inp):
     roas = None
     if "spend_mtd" in t:  # SW-CASH: reconcile tracker cash with Callix (and Whop/Stripe) before pace uses it
         cash = swarm.cash_mtd(t.get("cash_mtd", 0.0), inp.get("callix", {}).get("cash_mtd"), inp.get("other_cash_mtd"))
-        # DH-MONTHCASH: both cash_mtd values are DFY deals closed this month; backend cash is shown, never counted.
+        # DH-MONTHCASH: both cash_mtd values are DFY deals closed this month + first purchases from ads (Andy 14 Dec 04:18Z); backend cash is shown, never counted.
         roas = {**swarm.roas_status(cash["cash"], t["spend_mtd"]), "cash": cash,
                 "backend_cash_mtd": (inp.get("callix") or {}).get("backend_cash_mtd")}
         if cash["reconcile"] and cash["source"] != "tracker":
