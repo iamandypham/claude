@@ -774,7 +774,7 @@ class H3(unittest.TestCase):
     RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
     BODY = "".join("## " + n + "\ntracker CPBC 291 vs Callix 292 over 7 days, checked line by line today\n" for n in (
         "How I feel", "The numbers vs goals", "What happened and why", "What we got wrong", "What worked",
-        "Projections vs actuals", "Verified against", "Plan for next month", "What I need from Andy"))
+        "Projections vs actuals", "Shots on goal", "Verified against", "Plan for next month", "What I need from Andy"))
 
     def run_h3(self, facts=None, letter=None):
         d = tempfile.mkdtemp()
