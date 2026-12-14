@@ -252,8 +252,9 @@ class CloseRecord(unittest.TestCase):
         rec, _, _ = self.run_close(n)
         self.assertEqual((rec["calls"][0]["cash"], rec["counts"]["payments_other_product"]), (0, 1))
 
-    def test_prior_deal_payment_not_a_new_close_but_deposit_is(self):
-        """Case 4: payer paid 40+ days before the held call = an earlier deal; a deposit 3 days before still counts."""
+    def test_prior_deal_payment_not_a_new_close_but_recent_deposit_is_no_prior_deal(self):
+        """Case 4: payer paid 40+ days before the held call = an earlier deal. A deposit 3 days before the call does not
+        make the call a prior deal (the balance counts); the deposit itself predates the call and stays unattached."""
         old = close_nodes([trow("a@zz.test", "2026-12-05")], jay=[call("c1", "pA", "2026-12-05")], prospects=[("pA", "a@zz.test")],
                           pays=[pay("pA", 5000, "2026-10-20", _id="P0"), pay("pA", 3000, "2026-12-06", _id="P1")])
         rec, _, _ = self.run_close(old)
@@ -262,6 +263,53 @@ class CloseRecord(unittest.TestCase):
                           pays=[pay("pA", 1000, "2026-12-02", _id="P0"), pay("pA", 5000, "2026-12-06", _id="P1")])
         rec, _, _ = self.run_close(dep)
         self.assertEqual(rec["calls"][0]["cash"], 5000)  # the 2 Dec deposit was before the call: not this row's cash
+
+    def test_samedeal_second_installment_follows_first_row(self):
+        """Review 14 Dec (blocker): a payer's balance after a follow-up call must stay on the deposit's row, never land on
+        another person's unmatched row; with no follow-up call it must not be dropped."""
+        rows = [trow("u1@zz.test", "2026-11-20"), trow("u2@zz.test", "2026-11-25")]
+        n = close_nodes(rows, jay=[call("c1", "pZ", "2026-11-20"), call("c2", "pZ", "2026-11-25")], prospects=[("pZ", "payer@zz.test")],
+                        pays=[pay("pZ", 2000, "2026-11-20", _id="P1"), pay("pZ", 8000, "2026-11-26", _id="P2")])
+        rec, _, _ = self.run_close(n)
+        by = {c["call_date"]: c for c in rec["calls"]}
+        self.assertEqual((by["2026-11-20"]["cash"], sorted(by["2026-11-20"]["payment_ids"])), (10000, ["P1", "P2"]))
+        self.assertEqual(by["2026-11-25"]["payment_ids"], [])
+        n = close_nodes([trow("u1@zz.test", "2026-11-20")], jay=[call("c1", "pZ", "2026-11-20")], prospects=[("pZ", "payer@zz.test")],
+                        pays=[pay("pZ", 2000, "2026-11-20", _id="P1"), pay("pZ", 8000, "2026-11-26", _id="P2")])
+        rec, _, _ = self.run_close(n)
+        self.assertEqual(rec["calls"][0]["cash"], 10000)
+
+    def test_other_product_never_makes_a_prior_deal(self):
+        """Review 14 Dec: a Paid Ads client who later buys the program on a call is a new close."""
+        n = close_nodes([trow("a@zz.test", "2026-12-05")], jay=[call("c1", "pA", "2026-12-05")], prospects=[("pA", "a@zz.test")],
+                        pays=[dict(pay("pA", 1500, "2026-11-01", _id="P0"), productName="Paid Ads"), pay("pA", 6000, "2026-12-05", _id="P1")])
+        rec, _, _ = self.run_close(n)
+        self.assertEqual((rec["calls"][0]["cash"], rec["counts"]["payments_prior_deal"]), (6000, 0))
+
+    def test_paycall_never_uses_a_row_after_the_payment(self):
+        n = close_nodes([trow("u1@zz.test", "2026-11-28")], jay=[call("cz", "pZ", "2026-11-27")], prospects=[("pZ", "payer@zz.test")],
+                        pays=[pay("pZ", 2000, "2026-11-27", _id="PZ")])
+        rec, _, _ = self.run_close(n)
+        self.assertEqual(rec["calls"][0]["payment_ids"], [])
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.lists(st.tuples(st.integers(0, 2), st.integers(1, 9000), st.integers(0, 30)), min_size=1, max_size=6))
+    def test_payer_payments_never_split_across_people(self, spec):
+        """Property (review 14 Dec): every payment of one Callix prospect lands on rows of that payer only (rows u0-u2 have no
+        Callix match, so a payment may only reach one via its payer's own call, and all of a payer's payments share it)."""
+        import datetime as dt
+        rows = [trow(f"u{i}@zz.test", d) for i, d in enumerate(["2026-11-10", "2026-11-20", "2026-11-30"])]
+        jay = [call(f"c{w}", f"p{w}", d) for w, d in enumerate(["2026-11-10", "2026-11-20", "2026-11-30"])]
+        pays = [pay(f"p{w}", amt, (dt.date(2026, 11, 10) + dt.timedelta(days=d)).isoformat(), _id=f"P{k}") for k, (w, amt, d) in enumerate(spec)]
+        rec, _, _ = self.run_close(close_nodes(rows, jay=jay, prospects=[(f"p{i}", f"x{i}@zz.test") for i in range(3)], pays=pays))
+        rows_of = {}
+        for c in rec["calls"]:
+            for pid in c["payment_ids"]:
+                who = spec[int(pid[1:])][0]
+                rows_of.setdefault(who, set()).add(c["call_id"])
+        for who, ids in rows_of.items():
+            self.assertEqual(len(ids), 1, f"payer p{who} split over {ids}")
+            self.assertEqual(ids, {sha(f"u{who}@zz.test|" + ["2026-11-10", "2026-11-20", "2026-11-30"][who])[:12]})
 
     @settings(max_examples=30, deadline=None)
     @given(st.lists(st.tuples(st.integers(0, 3), st.integers(1, 9000), st.integers(0, 40), st.booleans()), max_size=8))
