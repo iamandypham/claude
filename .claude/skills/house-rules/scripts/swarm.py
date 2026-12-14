@@ -21,14 +21,27 @@
               then ask Jeremy AI and study at least one outside source that fits our business type (DFY growth
               agency for trading educators, high-ticket calls): YouTube transcripts from Hormozi, Ravi Abuvala,
               Jeremy Haynes, Cole Gordon or anyone else on point (Andy 14 Dec), and log the sources (hook H2).
+  SW-ONBOARD  a head with no onboarding audit file acts like a new C-suite hire on its first run (Andy 14 Dec: "audit
+              all past results, what led to them, what would fix current state and get us closer to north star, deep
+              audit it and verify results"). It writes ONBOARD_PATH with ONBOARD_SECTIONS, numbers checked against
+              2+ sources (tracker, Callix, Meta, GHL), before any proposal (hook H2).
+  SW-LETTER   on the 1st of each month the swarm writes a CEO letter for last month (LETTER_PATH, LETTER_SECTIONS):
+              deep audit, results vs goals, causes, what went wrong and right, next month's plan. Its mood comes
+              from the numbers (mood()): distressed when results are bad, proud when good, never neutral PR
+              (Andy 14 Dec: "genuinely distressed whenever shits going badly and genuinely happy and proud
+              whenever things are going well"). Line "Mood: <mood>" must match (hook H3).
   SW-MEMORY   every head reads its Slite memory page and the shared tried-fixes page before deciding and appends
               one line after (MEMORY below; hook H2). A fix logged as failed is not proposed again without saying
               what is different.
 
 Usage: swarm.py joint <cpbc> <show_rate|none> <YYYY-MM-DD>
+       swarm.py mood <cash_roas> <kpis_hit> <kpis_total>
+       swarm.py lint onboarding|letter <file.md> [mood]
 """
 import datetime as dt
 import math
+import os
+import re
 import sys
 
 HQ_PROJECT = "1221449606297430"
@@ -126,13 +139,71 @@ def stuck(head, history, changes=(), today=None, has_move=True):
     return reasons
 
 
+ONBOARD_PATH = "/mnt/project-files/swarm/{head}/onboarding-audit.md"
+ONBOARD_SECTIONS = ["Results so far", "What led to them", "Verified against", "Constraint now", "Fixes ranked",
+                    "30-day plan"]
+LETTER_PATH = "/mnt/project-files/swarm/letters/{month}.md"
+LETTER_SECTIONS = ["How I feel", "The numbers vs goals", "What happened and why", "What we got wrong", "What worked",
+                   "Verified against", "Plan for next month", "What I need from Andy"]
+SOURCES = re.compile(r"\b(tracker|callix|meta|ghl|gohighlevel|whop|stripe|calendly|closers\.io|fathom)\b", re.I)
+MOODS = ("distressed", "concerned", "proud")
+
+
+def onboarding(head, exists=os.path.exists):
+    path = ONBOARD_PATH.format(head=head)
+    return {"onboarding_required": not exists(path), "onboarding_path": path}
+
+
+def mood(cash_roas, hit, total):
+    """distressed: ROAS under half of goal or under 40% of KPIs hit; proud: ROAS at goal and 70%+ hit; else concerned."""
+    share = hit / total if total else 0.0
+    if cash_roas is None or cash_roas < ROAS_GOAL / 2 or share < 0.4:
+        return "distressed"
+    return "proud" if cash_roas >= ROAS_GOAL and share >= 0.7 else "concerned"
+
+
+def sections(text):
+    out, cur = {}, None
+    for line in text.splitlines():
+        m = re.match(r"^##\s+(.+?)\s*$", line)
+        if m:
+            cur = m.group(1)
+            out[cur] = ""
+        elif cur:
+            out[cur] += line + "\n"
+    return out
+
+
+def lint(kind, text, want_mood=None):
+    """Problems with an onboarding audit or CEO letter; [] = passes."""
+    need = ONBOARD_SECTIONS if kind == "onboarding" else LETTER_SECTIONS
+    secs = sections(text)
+    probs = [f"missing section '## {n}'" for n in need if not secs.get(n, "").strip()]
+    if len(set(m.group(1).lower() for m in SOURCES.finditer(secs.get("Verified against", "")))) < 2:
+        probs.append("'Verified against' must name 2+ sources (tracker, Callix, Meta, GHL...)")
+    if kind == "letter":
+        m = re.search(r"^Mood:\s*(\w+)", text, re.M)
+        if not m or m.group(1).lower() not in MOODS:
+            probs.append("needs a line 'Mood: distressed|concerned|proud'")
+        elif want_mood and m.group(1).lower() != want_mood:
+            probs.append(f"mood is {m.group(1)} but the numbers say {want_mood} (swarm.py mood)")
+    return probs
+
+
 def main(argv):
-    if len(argv) != 5 or argv[1] != "joint":
-        print(__doc__.split("Usage:")[1].strip())
-        return 2
-    show = None if argv[3] == "none" else float(argv[3])
-    print(joint_card(argv[4], float(argv[2]), show) or "joint goal met")
-    return 0
+    if len(argv) == 5 and argv[1] == "joint":
+        show = None if argv[3] == "none" else float(argv[3])
+        print(joint_card(argv[4], float(argv[2]), show) or "joint goal met")
+        return 0
+    if len(argv) == 5 and argv[1] == "mood":
+        print(mood(float(argv[2]), int(argv[3]), int(argv[4])))
+        return 0
+    if len(argv) in (4, 5) and argv[1] == "lint" and argv[2] in ("onboarding", "letter"):
+        probs = lint(argv[2], open(argv[3]).read(), argv[4] if len(argv) == 5 else None)
+        print("\n".join(probs) or "ok")
+        return 1 if probs else 0
+    print(__doc__.split("Usage:")[1].strip())
+    return 2
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))

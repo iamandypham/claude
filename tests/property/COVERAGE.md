@@ -57,6 +57,7 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Swarm: cash ROAS 3x north star, cash needed for 3x (SW-ROAS); KPI table per head (SW-KPI) | swarm.roas_status, KPIS | test_swarm.Roas, Stuck.test_every_head_has_main_kpi |
 | Swarm: research required after 3 missed runs, a 7-day-old change that didn't work, or no move (SW-STUCK); run card, answers, memory (H2) | swarm.stuck; hook H2 | test_swarm.Stuck, test_project_rules.H2 |
 | Show head: 7d show rate (unknown never no-show), set under 50% on 5+ decided → [Show→Ads] card, Andy card only under 60% on 10+ (SH-*) | show_head.decide | test_swarm.ShowHead |
+| Swarm: new head's onboarding audit (SW-ONBOARD, 6 sections, 2+ sources); monthly CEO letter, mood from numbers (SW-LETTER) | swarm.onboarding, mood, lint; hooks H2, H3 | test_swarm.Letter, test_project_rules.H2/H3 |
 | Total cash >= cash collected | ads_math.cash_ok | (one-line rule) |
 | Show rate: closer miss = showed, reschedule = cancelled, unknown never no-show | ads_math.show_rate | AdMath.test_show_rate |
 | Outreach exclusion: suppression tags, dnd, customer tags, Won, buyers by email/phone/name, booked call (F-041, rule 167) | outreach.exclusion_reasons | Exclusion |

@@ -87,6 +87,7 @@ def decide(inp):
         "run_card": f"[Show run {inp['date']}]", "flags": flags,
         "research_required": swarm.stuck("show-head", inp.get("kpi_history", []), inp.get("changes", []), inp["date"]),
         "memory_pages": [swarm.MEMORY["show-head"], swarm.MEMORY["shared"]],
+        **swarm.onboarding("show-head"),
         "card_allowed": andy, "card_question": "[Show head] Approve this show-rate fix?" if andy else None,
     }
 

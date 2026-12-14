@@ -184,6 +184,7 @@ def decide(inp):
         "head": "ads-head", "run_card": f"[Ads run {inp['date']}]",
         "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "research_required": research, "roas": roas, "memory_pages": [swarm.MEMORY["ads-head"], swarm.MEMORY["shared"]],
+        **swarm.onboarding("ads-head"),
         "breaches": breaches, "handoff": handoff, "approaching": approaching, "flags": flags,
         "account": {"cpbc_7d": None if math.isinf(account) else round(account, 2), "band": band(account),
                     "headline_source": "tracker",
