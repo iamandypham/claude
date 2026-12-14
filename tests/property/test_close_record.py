@@ -40,8 +40,8 @@ def ms(day, hour_et=15):
     return int(dt.datetime(y, m, d, hour_et + 5, tzinfo=dt.timezone.utc).timestamp() * 1000)
 
 
-def trow(email, call_date, outcome="showed", cash="", name="ZZTEST Lead"):
-    return [f"{email} | {name}", "2026-12-01", "Meta", "", "1", "", "2026-12-01", call_date, "", outcome, "", "", cash]
+def trow(email, call_date, outcome="showed", cash="", name="ZZTEST Lead", booked="2026-12-01"):
+    return [f"{email} | {name}", "2026-12-01", "Meta", "", "1", "", booked, call_date, "", outcome, "", "", cash]
 
 
 def call(cid, pid, day, rep=JAY, secs=1800, source="call"):
@@ -129,7 +129,19 @@ class CloseRecord(unittest.TestCase):
                 trow("c@zz.test", "2026-10-01"), trow("d@zz.test", "2026-12-14"), trow("e@zz.test", "2026-11-20", outcome="closer_miss")]
         rec, _, _ = self.run_close(close_nodes(rows))
         self.assertEqual(sorted(c["call_date"] for c in rec["calls"]), ["2026-11-20", "2026-12-10"])
-        self.assertEqual(rec["booked_30d"], 3)  # 12-10, 12-11, 11-20 (today and older than 30d left out)
+        self.assertEqual(rec["booked_30d"], 5)  # CR-BOOKED: by Booked Date (all 2026-12-01), cancels and no-shows included
+
+    @settings(max_examples=25, deadline=None)
+    @given(st.lists(st.tuples(st.integers(-40, 0), st.integers(-70, 5), st.sampled_from(["showed", "noshow", "cancelled", ""])),
+                    max_size=12))
+    def test_booked_30d_equals_ads_cpbc_denominator(self, spec):
+        """Audit 14 Dec: cash per booked call and CPBC share one booked count (CR-BOOKED = Build inputs bookings_30d)."""
+        import datetime as dt
+        day = lambda k: (dt.date(2026, 12, 14) + dt.timedelta(days=k)).isoformat()
+        rows = [trow(f"r{i}@zz.test", day(c), outcome=o, booked=day(b)) for i, (b, c, o) in enumerate(spec)]
+        rec, _, r = self.run_close(close_nodes(rows or [trow("x@zz.test", "2026-12-10", booked="2026-10-01")]))
+        ads = next(json.loads(o["numbers_json"]) for o in r["out"] if o["head"] == "ads")
+        self.assertEqual(rec["booked_30d"], sum(a["bookings_30d"] for a in ads["ads"]))
 
     @settings(max_examples=25, deadline=None)
     @given(st.lists(st.tuples(st.from_regex(r"[a-z]{3,8}\.[a-z]{3,8}", fullmatch=True),
