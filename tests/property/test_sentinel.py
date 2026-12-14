@@ -184,21 +184,32 @@ class ExecutorNodes(unittest.TestCase):
     def test_validate_refusals(self):
         base = {"action": "pause", "head": "ads-head", "ids": ["120252596988510295"], "approval": "card:1"}
         self.assertEqual(validate(base)[0]["refusal"], "bad or missing key")
+        self.assertEqual(validate({**base, "key": KEY})[0]["refusal"], "bad or missing key")  # header only (F8)
         off = [{"key": "swarm", "mode": "off", "changed_at": "2026-12-15T00:00:00Z"}]
         self.assertIn("kill switch", validate(base, {"x-swarm-key": KEY}, off)[0]["refusal"])
         self.assertIn("kill switch", validate(base, {"x-swarm-key": KEY}, [])[0]["refusal"])
-        self.assertFalse(validate(base, {"x-swarm-key": KEY})[0]["refused"])
+        # F1: production takes no approval refs (unverifiable); only AH-AUTO-700 pauses write, the rest dry-run
+        self.assertIn("approval refs are not accepted", validate(base, {"x-swarm-key": KEY})[0]["refusal"])
+        self.assertFalse(validate({**base, "dry_run": True}, {"x-swarm-key": KEY})[0]["refused"])
         nobody = {**base, "approval": ""}
         self.assertIn("AH-AUTO-700", validate(nobody, {"x-swarm-key": KEY})[0]["refusal"])
         auto = {**nobody, "rule": "AH-AUTO-700", "verdict_date": TODAY_ET}
         self.assertFalse(validate(auto, {"x-swarm-key": KEY})[0]["refused"])
         for action in ("resume", "budget", "draft"):
-            b = {**auto, "action": action, "daily_budget_usd": 300, "adset_id": "120252486473730295",
-                 "creative_id": "5071194169775098", "name": "n"}
+            b = {**auto, "action": action, "approval": "andy:yes", "daily_budget_usd": 300,
+                 "adset_id": "120252486473730295", "creative_id": "5071194169775098", "name": "n"}
             self.assertTrue(validate(b, {"x-swarm-key": KEY})[0]["refused"], action)
         sneak = {**base, "approval": "test:x"}  # a test: ref never pauses a live ad in production
-        self.assertIn("test: approvals", validate(sneak, {"x-swarm-key": KEY})[0]["refusal"])
+        self.assertTrue(validate(sneak, {"x-swarm-key": KEY})[0]["refused"])
         self.assertFalse(validate({**sneak, "dry_run": True}, {"x-swarm-key": KEY})[0]["refused"])
+
+    def test_validate_kill_switch_by_created_at(self):  # F6: newest by the table's createdAt, not typed changed_at
+        auto = {"action": "pause", "head": "ads-head", "ids": ["1"], "approval": "", "rule": "AH-AUTO-700",
+                "verdict_date": TODAY_ET}
+        forged = [{"key": "swarm", "mode": "off", "changed_at": "2026-12-15T00:00:00Z", "createdAt": "2026-12-15T10:00:00Z"},
+                  {"key": "swarm", "mode": "on", "changed_at": "2099-01-01T00:00:00Z", "createdAt": "2026-12-14T01:00:00Z"}]
+        self.assertIn("kill switch", validate(auto, {"x-swarm-key": KEY}, forged)[0]["refusal"])
+        self.assertEqual(sentinel.control(forged)["mode"], "off")
 
     @given(st.text("0123456789", min_size=1, max_size=16))
     @settings(max_examples=25, deadline=None)
@@ -270,6 +281,12 @@ class SentinelDecide(unittest.TestCase):
         self.assertEqual(kill[0]["owner"], "ads-head")
         again, _ = decide(record([AD], leads=5), recent=[{**e, "test": False} for e in evs])
         self.assertEqual([e for e in again if e["owner"] != "none"], [])  # deduped, nothing new
+        self.assertEqual(kill[0]["event_key"], "kill:" + AD["id"] + ":14d")  # F4: once per breach, not per day
+        fresh_later = record([AD], leads=5, age_min=6 - 2 * 24 * 60)  # record fresh two days on
+        later, st2 = decide(fresh_later, recent=[{**e, "test": False} for e in evs], now=NOW + dt.timedelta(days=2))
+        self.assertIn("record", st2["note"])
+        self.assertNotIn("stale", st2["note"])
+        self.assertFalse([e for e in later if e["signal"] == "kill_line"])
 
     def test_no_events_from_bad_record(self):
         for rec in (record([AD], tamper=True), record([AD], age_min=120), record([AD], fresh="stale")):
