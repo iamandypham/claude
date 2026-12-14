@@ -1309,9 +1309,33 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     return None
 
 
+def has_messages(path):
+    """True when the transcript holds conversation rows (not only metadata such as pr-link)."""
+    if not path or not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if '"message"' in line or '"tool_use"' in line:
+                return True
+    return False
+
+
+def history_path(data):
+    """LOG-FALLBACK: the transcript if it has messages, else session_log.py's log for this session (project cloud
+    sessions write no messages to transcript_path; found 14 Dec 2026 in bg-clone)."""
+    path = data.get("transcript_path")
+    if has_messages(path):
+        return path
+    from session_log import session_log_path
+    log = session_log_path(data.get("session_id"))
+    return log if os.path.exists(log) else path
+
+
 def main():
     try:
         data = json.load(sys.stdin)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        data["transcript_path"] = history_path(data)
         uses, text = transcript(data.get("transcript_path"))
         tool = data.get("tool_name", "")
         cards = card_ids(data.get("transcript_path")) if tool == "mcp__hearthbot__set_thread_resolved" else ()
