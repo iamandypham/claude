@@ -36,6 +36,26 @@ event = st.fixed_dictionaries({
     lambda e: {**e, "event_key": ("test:" if e["test"] else "") + e["event_key"]})  # as the n8n sentinel writes them
 
 
+class ProjectTriggers(unittest.TestCase):
+    def test_bg_clone_uses_its_own_head_tasks(self):  # SW-PROJECT-TRIGGERS (bg-clone took the heads 14 Dec 2026)
+        import subprocess
+        code = "import sentinel, json; print(json.dumps(sentinel.HEAD_TRIGGERS))"
+        path = os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts")
+        for proj, want in [("bg-clone", "bg-clone"), ("bg-marketing", "bg-marketing"), ("", "bg-marketing")]:
+            env = {**os.environ, "BG_PROJECT": proj}
+            out = subprocess.run([sys.executable, "-c", code], cwd=path, env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(out.stdout), sentinel.PROJECT_HEAD_TRIGGERS[want])
+        ids = [t for m in sentinel.PROJECT_HEAD_TRIGGERS.values() for t in m.values()]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertFalse(set(ids) & sentinel.COORDINATOR_TRIGGERS)
+
+    def test_hook_knows_every_project_head_task(self):  # H5 must accept either project's event tasks
+        sys.path.insert(0, os.path.join(ROOT, ".claude", "hooks"))
+        import project_rules
+        ids = {t for m in sentinel.PROJECT_HEAD_TRIGGERS.values() for t in m.values()}
+        self.assertEqual(project_rules.HEAD_EVENT_TRIGGERS, ids)
+
+
 class Dispatch(unittest.TestCase):
     @settings(max_examples=200)
     @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=25), st.lists(st.sampled_from(["on", "off"]), min_size=1, max_size=3))
