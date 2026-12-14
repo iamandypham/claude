@@ -20,6 +20,7 @@ it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy
   AH-ALARM-LEADS 2 of the last 3 days under 5 Meta leads.
   AH-MONTHU      (R6) Mon/Thu are change days: the head only reads, writes hand-offs and its scoreboard row;
                  no card, no pause (the 8:47 AM ET change-day task owns the day).
+  SW-*           Swarm HQ run card, answers to HQ cards, KPIs, cash ROAS, stuck/research and Slite memory: swarm.py.
   AH-ONECARD     at most one card a day, only for a pause breach, never while a card is pending; the card text
                  and its pause targets come from here, and a pause runs only for those ids after Andy's tap.
 
@@ -30,7 +31,11 @@ Usage:
 import datetime as dt
 import json
 import math
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import swarm  # noqa: E402
 
 KILL_ZERO = 700.0
 APPROACH_FROM = 450.0
@@ -170,10 +175,15 @@ def decide(inp):
                 "targets": [b["id"] for b in breaches], "lines": lines}
     if change_day:
         handoff += [dict(b, action="pause (change day)") for b in breaches]
+    roas = swarm.roas_status(t.get("cash_mtd", 0.0), t.get("spend_mtd", 0.0)) if "spend_mtd" in t else None
+    research = swarm.stuck("ads-head", inp.get("kpi_history", []), inp.get("changes", []), inp["date"])
     actions = ["read", "handoff", "scoreboard"] + (["card", "pause_on_tap"] if card_allowed else [])
     return {
         "date": inp["date"], "weekday": day.strftime("%a"), "change_day": change_day, "r10_window": r10,
         "allowed_actions": actions, "card_allowed": card_allowed, "card": card, "pending_card": pending,
+        "head": "ads-head", "run_card": f"[Ads run {inp['date']}]",
+        "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
+        "research_required": research, "roas": roas, "memory_pages": [swarm.MEMORY["ads-head"], swarm.MEMORY["shared"]],
         "breaches": breaches, "handoff": handoff, "approaching": approaching, "flags": flags,
         "account": {"cpbc_7d": None if math.isinf(account) else round(account, 2), "band": band(account),
                     "headline_source": "tracker",

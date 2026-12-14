@@ -53,6 +53,10 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Ads head: tests judged at $1,500 or 5 bookings, extension to $2,100, scale step-down then off on 3rd read (AH-R7-TEST, AH-R5-SCALE) | ads_head.judge_test, decide | test_ads_head.Kills |
 | Ads head: card only off Mon/Thu, with a pause breach, none pending; pause only verdict ids; never budgets (AH-MONTHU, AH-ONECARD, AH-R10) | ads_head.decide, gate; hook H1 | test_ads_head.Gates, test_project_rules.H1 |
 | Ads head: Callix vs tracker flags (spend/CPBC 10%, cash, unknown 20%, leads), headline stays the tracker (AH-VERIFY-*) | ads_head.decide | test_ads_head.Verify |
+| Swarm: joint goal CPBC ≤$250 AND show ≥60% → one joint audit card a week; one open HQ card per key (SW-JOINT, SW-CARD) | swarm.joint_ok, joint_card, new_cards | test_swarm.Joint |
+| Swarm: cash ROAS 3x north star, cash needed for 3x (SW-ROAS); KPI table per head (SW-KPI) | swarm.roas_status, KPIS | test_swarm.Roas, Stuck.test_every_head_has_main_kpi |
+| Swarm: research required after 3 missed runs, a 7-day-old change that didn't work, or no move (SW-STUCK); run card, answers, memory (H2) | swarm.stuck; hook H2 | test_swarm.Stuck, test_project_rules.H2 |
+| Show head: 7d show rate (unknown never no-show), set under 50% on 5+ decided → [Show→Ads] card, Andy card only under 60% on 10+ (SH-*) | show_head.decide | test_swarm.ShowHead |
 | Total cash >= cash collected | ads_math.cash_ok | (one-line rule) |
 | Show rate: closer miss = showed, reschedule = cancelled, unknown never no-show | ads_math.show_rate | AdMath.test_show_rate |
 | Outreach exclusion: suppression tags, dnd, customer tags, Won, buyers by email/phone/name, booked call (F-041, rule 167) | outreach.exclusion_reasons | Exclusion |
