@@ -4,7 +4,7 @@ Source: every row of the lessons logs (380 rows: lessons-archive-2026-10.md + le
 failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/meta/property-tests-2026-12-05/inventory-lessons.md`.
 78 rows were deterministic logic; they merge into the rules below. The other 302 are judgment or behaviour (see the end).
 
-`python3 tests/mutation_check.py` undoes each n8n fix in a copy of its Code node and confirms a test fails (17/17 caught, 5 Dec).
+`python3 tests/mutation_check.py` undoes each n8n fix in a copy of its Code node and confirms a test fails (23/23 caught, 14 Dec; the BbUcL7H2 END_HOUR mutation is occasionally missed by Hypothesis sampling).
 
 ## n8n fixes (Code nodes copied by script into tests/fixtures/n8n/, redacted for this public repo: comments dropped, emails, phones and ids replaced; sha256 of the live source kept; live n8n untouched)
 
@@ -22,6 +22,7 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | ManyChat keywords kept (short comments); "this offer is garbage" still deleted; hide needs permission; dry run never deletes | Comment auto-delete Z5NleLuQPXqP7jm7 (14cfa6f0) | CommentDeleter |
 | Calendly window: smallest of 48..168 h with 8 open slots; base date rules kept | Dynamic window 3a440u77x6M5moZd (1bfb2f4f) | BookingWindow |
 | Closers.io review: Monday covers Sat+Sun; each held sales call once | 4sFV0isV8GHMypzI (46946262) | CloserReview |
+| DND-BOOKER-1: booking texts reach a booker whose only DND is the old global flag (every channel inactive, no STOP tag); any active SMS/iMessage/All DND (any key case), STOP tag, suppression tag (reactivation-do-not-send, suppress-optout-dnd, dialer-off, bf-gmail-stop, jay-remove-from-blasts), ANY past inbound reply or a do-not-call note blocks; unread history = skip | Pre-call texts v2 GzG0PLDi52ILc2r1 (6a5e8466) | PrecallDndBookers |
 
 ## Memory rules now in code (.claude/skills/house-rules/scripts/)
 

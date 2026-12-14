@@ -4,6 +4,7 @@
   Z5NleLuQPXqP7jm7  IG/FB comment auto-delete    KW-PROTECT (ManyChat keywords kept), HIDE-NEEDS-PERMISSION, DRY-RUN-NO-DELETE
   3a440u77x6M5moZd  Dynamic Calendly window      WINDOW-8 (smallest window with 8 slots, up to 7 days), KEEP-BASE-DATES
   4sFV0isV8GHMypzI  Daily Closers.io review      CIO-MONDAY (Mon covers Sat+Sun), CIO-DEDUPE (each call once, held 10+ min sales calls)
+  GzG0PLDi52ILc2r1  Pre-call texts v2           DND-BOOKER-1 (old global DND flag only = booking texts; STOP tag, active channel DND or STOP reply in history = none)
 """
 import datetime as dt
 import os
@@ -222,6 +223,153 @@ class CloserReview(unittest.TestCase):
             self.assertGreaterEqual(c["durationSeconds"], 600)
             self.assertNotIn(c["outcome"], ("non_sales_call", "showed_not_recorded"))
         self.assertEqual([o["occurredAt"] for o in out], sorted(o["occurredAt"] for o in out))
+
+
+
+# ---------- Pre-call texts v2: DND bookers (DND-BOOKER-1, Andy 14 Dec 2026 03:43Z) ----------
+PV2 = "GzG0PLDi52ILc2r1"
+GATE = "Gate (cancel, moved, window, DND, replies)"
+STOP_TAGS = ["do-not-contact", "unsubscribed", "do-not-sms", "dnc", "andy-no-outbound", "spam-complaint",
+             "smsvid-optout", "crm-react-blast-negative", "suppress-negative-reply"]
+CHANNELS = ["SMS", "sms", "Email", "email", "Call", "call", "WhatsApp", "whatsApp", "FB", "fb", "iMessage", "All", "all"]
+NOON_ET = 1_797_440_400_000  # Wed 16 Dec 2026 12:00 ET
+status = st.sampled_from(["inactive", "Inactive", "INACTIVE"])
+on_status = st.sampled_from(["active", "permanent", "Active", "PERMANENT"])
+safe_tags = st.lists(st.sampled_from(["blast-suppress", "suppress-never-engaged", "manual reactivation",
+                                      "booked", "calendly-book", "no show", "lt5k"]), max_size=5)
+# review r1 #2: suppression tags that also block a DND booker (a manual DND toggle sets every channel inactive).
+DND_BLOCK_TAGS = ["reactivation-do-not-send", "suppress-optout-dnd", "dialer-off", "bf-gmail-stop", "jay-remove-from-blasts"]
+
+
+def contact(dnd, settings, tags=(), inbound=None):
+    c = {"id": "c1", "phone": "+12125550100", "firstName": "Sam", "dnd": dnd, "dndSettings": settings, "tags": list(tags)}
+    if inbound is not None:
+        c["inboundDndSettings"] = inbound
+    return c
+
+
+def plan(c):
+    v = {"tz": "America/New_York", "opts": {}, "start": "2026-12-17T20:00:00Z", "startRaw": "2026-12-17T20:00:00Z",
+         "first": "Sam", "hostFirst": "Jay", "zoom": "", "inviteeUri": "https://api.calendly.com/scheduled_events/e/invitees/i",
+         "eventUri": "https://api.calendly.com/scheduled_events/e", "bookedAt": "2026-12-16T16:59:00Z", "email": "sam@example.org",
+         "test": False, "dry": True, "name": "Sam", "phoneCal": "", "rescheduled": False}
+    return n8n_node.run(n8n_node.code(PV2, "Plan Texts"), nodes={"Verify": [v], "Get Contact": [{"contact": c}]}, now_ms=NOON_ET)
+
+
+def gate(c, pages, convs=None, kind="T1"):
+    s = {"kind": kind, "tz": "America/New_York", "dry": False, "test": False, "startOverridden": False,
+         "startRaw": "2026-12-17T20:00:00Z", "bookedAt": "2026-12-16T16:59:00Z", "message": "hi", "contactId": "c1",
+         "eventUri": "e", "inviteeUri": "i", "start": "2026-12-17T20:00:00Z"}
+    out = n8n_node.run(n8n_node.code(PV2, GATE), nodes={
+        "Step In": [s], "Still On (Calendly)": [{"resource": {"status": "active", "start_time": "2026-12-17T20:00:00Z"}}],
+        "Get Contact Now": [{"contact": c}], "Messages": pages, "Read Switch": [{"mode": "live"}],
+        "Find Conversation": [{"conversations": convs if convs is not None else [{"id": "v1", "lastMessageType": "TYPE_SMS"}]}]},
+        now_ms=NOON_ET)
+    return out[0]
+
+
+def page(msgs, more=False):
+    return {"messages": {"messages": msgs, "nextPage": more, "lastMessageId": "m"}}
+
+
+def inbound(body):
+    return {"direction": "inbound", "type": 2, "messageType": "TYPE_SMS", "body": body, "dateAdded": "2026-01-24T20:13:33Z"}
+
+
+@needs_luxon
+class PrecallDndBookers(unittest.TestCase):
+    @settings(max_examples=60, deadline=None)
+    @given(st.dictionaries(st.sampled_from(CHANNELS), status, max_size=6), safe_tags)
+    def test_old_global_flag_only_is_planned(self, chans, tags):
+        """DND-BOOKER-1: dnd true with every channel inactive and no STOP-list tag = booking texts are planned."""
+        out = plan(contact(True, {k: {"status": v} for k, v in chans.items()}, tags, {"all": {"status": "inactive"}}))
+        self.assertNotIn("stop", out[0], out[0])
+        self.assertTrue(out[0]["dndOverride"])
+
+    @settings(max_examples=80, deadline=None)
+    @given(st.booleans(), st.sampled_from(["SMS", "sms", "iMessage", "All", "all"]), on_status, safe_tags)
+    def test_active_text_channel_dnd_blocks(self, dnd, ch, on, tags):
+        """DND-BOOKER-1: an active/permanent SMS/iMessage/All DND always blocks, any key case, with or without the flag."""
+        out = plan(contact(dnd, {ch: {"status": on}}, tags))
+        self.assertTrue(out[0].get("stop"), out[0])
+        self.assertIn("DND on", out[0]["stopWhy"])
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.sampled_from(["Email", "Call", "WhatsApp", "fb"]), on_status)
+    def test_flag_plus_any_active_channel_blocks(self, ch, on):
+        """DND-BOOKER-1: the override needs EVERY channel inactive; an active email/call DND keeps the booker blocked."""
+        out = plan(contact(True, {ch: {"status": on}, "SMS": {"status": "inactive"}}))
+        self.assertTrue(out[0].get("stop"), out[0])
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.booleans(), st.sampled_from(STOP_TAGS), safe_tags)
+    def test_stop_list_tag_blocks(self, dnd, stop_tag, tags):
+        """DND-BOOKER-1: STOP-list tags (CRM-REACT-BLAST-NEG1 stamps crm-react-blast-negative + do-not-contact) always block."""
+        out = plan(contact(dnd, {}, tags + [stop_tag.upper() if dnd else stop_tag]))
+        self.assertEqual(out[0].get("stopWhy"), "opt-out tag", out[0])
+
+    def test_clean_contact_unchanged(self):
+        out = plan(contact(False, {"SMS": {"status": "inactive"}}))
+        self.assertNotIn("stop", out[0])
+        self.assertFalse(out[0]["dndOverride"])
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(["STOP", "stop texting me", "I told the other guys to stop texting me too",
+                            "please unsubscribe me", "don't text me", "wrong number", "take me off this"]),
+           st.integers(0, 150))
+    def test_gate_skips_dnd_booker_who_ever_opted_out(self, body, pos):
+        """DND-BOOKER-1: a STOP-type reply anywhere in GHL history (any age, any page) keeps a DND booker silent."""
+        filler = [{"direction": "outbound", "type": 3, "messageType": "TYPE_EMAIL", "dateAdded": "2025-10-01T00:00:00Z"}] * 150
+        msgs = filler[:pos] + [inbound(body)] + filler[pos:]
+        pages = [page(msgs[i:i + 100], more=i + 100 < len(msgs)) for i in range(0, len(msgs), 100)]
+        out = gate(contact(True, {"sms": {"status": "inactive"}}, ["precall-v2"]), pages)
+        self.assertEqual(out["decision"], "SKIP", out["reason"])
+
+    def test_gate_fail_closed(self):
+        c = contact(True, {}, ["precall-v2"])
+        self.assertEqual(gate(c, [page([], more=True)])["decision"], "SKIP")  # history not fully read
+        self.assertEqual(gate(c, [{"error": "x"}])["decision"], "SKIP")  # read failed (T1 would go for others)
+        other = [{"id": "v1", "lastMessageType": "TYPE_SMS"}, {"id": "v2", "lastMessageType": "TYPE_SMS", "messageTypes": [2]}]
+        self.assertEqual(gate(c, [page([])], other)["decision"], "SKIP")  # second conversation could hold texts
+
+    def test_gate_sends_clean_dnd_booker(self):
+        """A DND booker who never replied and has no suppression tag or do-not-call note gets the texts.
+        Our own outbound texts may carry opt-out footers; they must not block."""
+        c = contact(True, {"sms": {"status": "inactive"}}, ["precall-v2", "blast-suppress"])
+        calls = [{"id": "v1", "lastMessageType": "TYPE_SMS"}, {"id": "v2", "lastMessageType": "TYPE_CUSTOM_CALL", "messageTypes": []}]
+        ours = {"direction": "outbound", "type": 2, "messageType": "TYPE_SMS", "body": "Reply STOP to opt out. Text DNC to stop.", "dateAdded": "2025-10-01T00:00:00Z"}
+        out = gate(c, [page([ours])], calls)
+        self.assertEqual(out["decision"], "SEND", out["reason"])  # switch live, plan live in this stub
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(["sounds good", "Please remove me", "Opt out", "STOPALL", "cancel", "Who is this? Stop.",
+                            "never text me again", "fuck off", "ok", "\U0001F44D"]), st.sampled_from(["TYPE_SMS", "TYPE_EMAIL", "TYPE_CALL"]))
+    def test_gate_skips_dnd_booker_with_any_reply(self, body, mtype):
+        """review r1 #1: STOP wording is too varied to tell a manual DND from an opt-out, so ANY past inbound skips."""
+        m = {"direction": "inbound", "type": 2, "messageType": mtype, "body": body, "dateAdded": "2026-01-24T20:13:33Z"}
+        out = gate(contact(True, {"sms": {"status": "inactive"}}, ["precall-v2"]), [page([m])])
+        self.assertEqual(out["decision"], "SKIP", out["reason"])
+
+    @settings(max_examples=30, deadline=None)
+    @given(st.sampled_from(["Disposition: Do Not Call", "do not contact", "DNC per lead", "Do not text"]))
+    def test_gate_skips_dnd_booker_with_dnc_note(self, body):
+        """review r1 #2: a dialer/internal 'Do Not Call' note keeps a DND booker silent."""
+        note = {"direction": "outbound", "type": 25, "messageType": "TYPE_INTERNAL_COMMENT", "body": body, "dateAdded": "2026-09-16T00:00:00Z"}
+        out = gate(contact(True, {"sms": {"status": "inactive"}}, ["precall-v2"]), [page([note])])
+        self.assertEqual(out["decision"], "SKIP", out["reason"])
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.sampled_from(DND_BLOCK_TAGS), safe_tags)
+    def test_dnd_suppression_tag_blocks(self, tag, tags):
+        """review r1 #2: a DND booker with a suppression tag is not planned (non-DND contacts unaffected)."""
+        out = plan(contact(True, {"sms": {"status": "inactive"}}, tags + [tag]))
+        self.assertEqual(out[0].get("stopWhy"), "DND booker: suppression tag", out[0])
+        self.assertNotIn("stop", plan(contact(False, {}, tags + [tag]))[0])
+
+    def test_gate_non_dnd_read_failure_still_sends_logistics(self):
+        """Unchanged: a non-DND booker's T1 still goes when GHL messages can't be read (review r1 #7)."""
+        out = gate(contact(False, {}, ["precall-v2"]), [{"error": "x"}])
+        self.assertEqual(out["decision"], "SEND", out["reason"])
 
 
 if __name__ == "__main__":

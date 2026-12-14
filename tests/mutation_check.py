@@ -13,6 +13,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIX = os.path.join(ROOT, "tests", "fixtures", "n8n")
 B1, STL, CMT, WIN, CIO = "ekl0X6e0Y67H7bFn", "BbUcL7H2AYZJ4x4W", "Z5NleLuQPXqP7jm7", "3a440u77x6M5moZd", "4sFV0isV8GHMypzI"
+PV2 = "GzG0PLDi52ILc2r1"
 T = "tests.property."
 MUTATIONS = [
     (B1, "Decide Outcome", "|| (t >= st - 10 * MIN && t <= en + 15 * MIN && JOIN_SLOT.test(b))", "", T + "test_b1_outcome.DecideOutcome"),
@@ -33,6 +34,12 @@ MUTATIONS = [
     (WIN, "Pick window", "|| keepDates.has(ds)", "", T + "test_n8n_fixes.BookingWindow"),
     (CIO, "Report window", "if (end.weekday === 1) start = end.minus({ days: 2 });", "", T + "test_n8n_fixes.CloserReview"),
     (CIO, "Pick held sales calls", "if (seen.has(c._id)) continue; ", "", T + "test_n8n_fixes.CloserReview"),
+    (PV2, "Plan Texts", "if (c.dnd === true && on.length)", "if (c.dnd === true && false)", T + "test_n8n_fixes.PrecallDndBookers"),
+    (PV2, "Plan Texts", "if (c.dnd === true && DND_BLOCK_TAGS.some(t => tg.includes(t)))", "if (false)", T + "test_n8n_fixes.PrecallDndBookers"),
+    (PV2, "Gate (cancel, moved, window, DND, replies)", "if (hist.some(m => String(m.direction).toLowerCase() === 'inbound')) return res('SKIP', 'DND booker: has replied before (DND reason unclear)');", "", T + "test_n8n_fixes.PrecallDndBookers"),
+    (PV2, "Gate (cancel, moved, window, DND, replies)", "if (hist.some(m => !ownSend(m) &&", "if (hist.some(m => false &&", T + "test_n8n_fixes.PrecallDndBookers"),
+    (PV2, "Plan Texts", "if (STOP_TAGS.some(t => tg.includes(t))) return { block: 'opt-out tag', override: false };", "", T + "test_n8n_fixes.PrecallDndBookers"),
+    (PV2, "Gate (cancel, moved, window, DND, replies)", "pages[pages.length - 1].messages.nextPage === true", "false", T + "test_n8n_fixes.PrecallDndBookers"),
 ]
 
 
