@@ -5,6 +5,8 @@ numbers, the bot only judges ... one stamped inputs record per head").
   SZo0v2n9LVC5BxlH 'Close prospect ids'          only uncached prospects fetched; never zero items
   close_head.py                                  grades merged by call_id; builder fields always win over a grade
   data_head.py / hook H4                         close is a stamped head; close-head runs are gated by H4
+  unmatched payments (audit 14 Dec)              CR-PAYPX, CR-PAYCALL, CR-PRODUCT, CR-PRIOR (the 5 unmatched payments of
+                                                 14 Dec, cases 1-5); CR-BOOKED-ONE; DH-RAISE + swarm.scale_step hold
 """
 import hashlib
 import json
@@ -196,6 +198,145 @@ class CloseRecord(unittest.TestCase):
                                                                       "pB": {"h": [], "at": "2026-12-14"}}})
         self.assertEqual(out, [{"id": "none"}])
 
+
+    # ---- Unmatched-payment fixes (audit 14 Dec, swarm/review-2026-12-14/unmatched-payments-2026-12-14.md) ----
+    def test_paypx_payer_prospects_fetched(self):
+        """CR-PAYPX: a payer with no recorded call is fetched too (payer != booker; no notetaker on the call)."""
+        code = n8n_node.code(WF, "Close prospect ids")
+        n = {"Close calls Jay": [{"data": [call("c1", "pA", "2026-12-10")]}], "Close calls Louis": [{"data": []}],
+             "Close payments 75d": [{"data": [pay("pPay", 12000, "2026-11-30"), pay("pRef", 3000, "2026-12-01", refunded=3000),
+                                              pay("pDone", 2000, "2026-12-01")]}]}
+        out = n8n_node.run(code, n, now_ms=NOW, static={"close_px": {"pDone": {"h": [], "at": "2026-12-13"}}})
+        self.assertEqual(sorted(o["id"] for o in out), ["pA", "pPay"])  # fully refunded and cached payers skipped
+
+    def test_paypx_payer_alias_matches_booker_row(self):
+        """Case 2 ($12K, 28 Nov): booker email on the row is an alias of the payer's prospect; no Callix call."""
+        n = close_nodes([trow("booker@zz.test", "2026-11-28")], prospects=[("pPay", "payer@zz.test")],
+                        pays=[pay("pPay", 12000, "2026-11-30", email="payer@zz.test", _id="P1")])
+        n["Close prospects"][0]["aliasEmails"] = ["booker@zz.test"]
+        rec, _, _ = self.run_close(n)
+        c = rec["calls"][0]
+        self.assertEqual((c["cash"], c["payment_id"], c["prospect_matched"], c["recorded"]), (12000, "P1", True, False))
+
+    def test_paycall_attaches_payers_call_to_unmatched_row(self):
+        """Case 1 ($2K deposit, 27 Nov): the row's email is unknown to Callix; the payer's Jay call is the same day -> that row's close."""
+        rows = [trow("other@zz.test", "2026-11-27"), trow("known@zz.test", "2026-11-27")]
+        n = close_nodes(rows, jay=[call("cz", "pZ", "2026-11-27"), call("ck", "pK", "2026-11-27")],
+                        prospects=[("pZ", "payer1@zz.test"), ("pK", "known@zz.test")],
+                        pays=[pay("pZ", 2000, "2026-11-27", email="payer1@zz.test", _id="PZ")])
+        rec, _, r = self.run_close(n)
+        by = {c["callix_call_id"]: c for c in rec["calls"]}
+        z = by["cz"]
+        self.assertEqual((z["closer"], z["recorded"], z["cash"], z["payment_id"], z["match_via"]), ("Jay", True, 2000, "PZ", "payer_call"))
+        self.assertEqual(z["call_id"], sha("other@zz.test|2026-11-27")[:12])
+        self.assertEqual(by["ck"]["match_via"], "email")
+        self.assertEqual(rec["counts"]["payments_payer_call"], 1)
+        self.assertNotIn("payer1@", json.dumps(r["out"]))
+
+    def test_paycall_tie_or_far_day_not_attached(self):
+        two = [trow("x1@zz.test", "2026-11-27"), trow("x2@zz.test", "2026-11-27")]
+        n = close_nodes(two, jay=[call("cz", "pZ", "2026-11-27")], prospects=[("pZ", "payer1@zz.test")],
+                        pays=[pay("pZ", 2000, "2026-11-27", _id="PZ")])
+        rec, _, _ = self.run_close(n)
+        self.assertEqual(sum(c["cash"] or 0 for c in rec["calls"]), 0)
+        self.assertEqual(rec["counts"]["payments_ambiguous"], 1)
+        far = close_nodes([trow("x1@zz.test", "2026-11-24")], jay=[call("cz", "pZ", "2026-11-27")], prospects=[("pZ", "payer1@zz.test")],
+                          pays=[pay("pZ", 2000, "2026-11-27", _id="PZ")])
+        rec, _, _ = self.run_close(far)
+        self.assertIsNone(rec["calls"][0]["callix_call_id"])
+
+    def test_product_other_never_close_cash(self):
+        """Case 5: 'Paid Ads - Onboarding' is another product, not a DFY close."""
+        n = close_nodes([trow("a@zz.test", "2026-12-05")], jay=[call("c1", "pA", "2026-12-05")], prospects=[("pA", "a@zz.test")],
+                        pays=[dict(pay("pA", 4000, "2026-12-07", _id="PO"), productName="BusinessGrowR Paid Ads \u2014 Onboarding")])
+        rec, _, _ = self.run_close(n)
+        self.assertEqual((rec["calls"][0]["cash"], rec["counts"]["payments_other_product"]), (0, 1))
+
+    def test_prior_deal_payment_not_a_new_close_but_deposit_is(self):
+        """Case 4: payer paid 40+ days before the held call = an earlier deal; a deposit 3 days before still counts."""
+        old = close_nodes([trow("a@zz.test", "2026-12-05")], jay=[call("c1", "pA", "2026-12-05")], prospects=[("pA", "a@zz.test")],
+                          pays=[pay("pA", 5000, "2026-10-20", _id="P0"), pay("pA", 3000, "2026-12-06", _id="P1")])
+        rec, _, _ = self.run_close(old)
+        self.assertEqual((rec["calls"][0]["cash"], rec["counts"]["payments_prior_deal"]), (0, 1))
+        dep = close_nodes([trow("a@zz.test", "2026-12-05")], jay=[call("c1", "pA", "2026-12-05")], prospects=[("pA", "a@zz.test")],
+                          pays=[pay("pA", 1000, "2026-12-02", _id="P0"), pay("pA", 5000, "2026-12-06", _id="P1")])
+        rec, _, _ = self.run_close(dep)
+        self.assertEqual(rec["calls"][0]["cash"], 5000)  # the 2 Dec deposit was before the call: not this row's cash
+
+    @settings(max_examples=30, deadline=None)
+    @given(st.lists(st.tuples(st.integers(0, 3), st.integers(1, 9000), st.integers(0, 40), st.booleans()), max_size=8))
+    def test_matched_cash_bounded_and_each_payment_once(self, spec):
+        """Every new path still assigns each payment at most once and never counts another product."""
+        rows = [trow(f"u{i}@zz.test", d) for i, d in enumerate(["2026-11-20", "2026-11-27", "2026-12-03", "2026-12-08"])]
+        import datetime as dt
+        pays = [dict(pay(f"p{w}", amt, (dt.date(2026, 11, 1) + dt.timedelta(days=d)).isoformat(), _id=f"P{k}"),
+                     productName="Paid Ads" if other else "DFY") for k, (w, amt, d, other) in enumerate(spec)]
+        rec, _, _ = self.run_close(close_nodes(rows, jay=[call("cz", "p3", "2026-12-08")], prospects=[(f"p{i}", f"u{i}@zz.test") for i in range(3)],
+                                               pays=pays))
+        ids = [pid for c in rec["calls"] for pid in c["payment_ids"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertLessEqual(sum(c["cash"] or 0 for c in rec["calls"]), sum(a for _, a, _, o in spec if not o) + 0.01)
+        other = {f"P{k}" for k, (_, _, _, o) in enumerate(spec) if o}
+        self.assertFalse(other & set(ids))
+        self.assertEqual(ch.validate(rec["calls"]), [])
+
+    # ---- CR-BOOKED-ONE: one booked definition for every head (final report #7) ----
+    @settings(max_examples=25, deadline=None)
+    @given(st.lists(st.tuples(st.integers(-40, 0), st.booleans()), max_size=12))
+    def test_booked_one_definition_ads_equals_close(self, spec):
+        import datetime as dt
+        day = lambda k: (dt.date(2026, 12, 14) + dt.timedelta(days=k)).isoformat()
+        rows = [trow(f"r{i}@zz.test", "2026-12-10", booked=day(b)) for i, (b, _) in enumerate(spec)]
+        for (b, no_ad), r in zip(spec, rows):
+            if no_ad:
+                r[4] = ""  # no Ad ID: counted account-wide, not on a listed ad
+        rec, _, r = self.run_close(close_nodes(rows or [trow("x@zz.test", "2026-12-10")]))
+        ads = next(json.loads(o["numbers_json"]) for o in r["out"] if o["head"] == "ads")
+        self.assertEqual(ads["account"]["bookings_30d"], rec["booked_30d"])
+        self.assertEqual(ads["account"]["booked_def"], rec["booked_def"])
+        self.assertLessEqual(ads["account"]["bookings_30d_listed_ads"], rec["booked_30d"])
+
+    # ---- DH-RAISE: last_raise_date for the 24h raise guard (milestone audit row 24) ----
+    def run_raise(self, events, sets=None, ok=True):
+        n = close_nodes([trow("a@zz.test", "2026-12-10")])
+        n["Meta ad sets"] = [{"data": sets or [{"id": "9", "name": "SCALE | s", "effective_status": "ACTIVE", "daily_budget": "57600", "campaign_id": "77"}]}]
+        n["Meta budget changes"] = [{"data": events}] if ok else [{"error": {"message": "throttled"}}]
+        _, data, r = self.run_close(n)
+        ads = next(json.loads(o["numbers_json"]) for o in r["out"] if o["head"] == "ads")
+        return ads, data
+
+    @staticmethod
+    def ev(obj, old, new, when):
+        x = json.dumps({"old_value": {"type": "payment_amount", "old_value": old}, "new_value": {"type": "payment_amount", "new_value": new}})
+        return {"event_type": "update_ad_set_budget", "event_time": when, "object_id": obj, "object_type": "CAMPAIGN", "extra_data": x}
+
+    def test_raise_date_latest_increase_only(self):
+        ads, data = self.run_raise([self.ev("9", 50000, 65000, "2026-12-13T02:07:37+0000"),   # 12 Dec 9 PM ET
+                                    self.ev("9", 65000, 40000, "2026-12-14T01:00:00+0000"),   # a cut: not a raise
+                                    self.ev("8", 100, 900, "2026-12-14T03:00:00+0000")])      # another set
+        s = ads["sets"][0]
+        self.assertEqual((s["last_raise_date"], s["last_raise_read"]), ("2026-12-12", True))
+        self.assertTrue(data["sources"]["meta_budget_changes"]["ok"])
+
+    def test_raise_on_campaign_reaches_its_sets(self):
+        ads, _ = self.run_raise([self.ev("77", 10000, 13000, "2026-12-14T15:00:00+0000")])
+        self.assertEqual(ads["sets"][0]["last_raise_date"], "2026-12-14")
+
+    def test_raise_read_failure_holds_scale_step(self):
+        import swarm
+        ads, data = self.run_raise([], ok=False)
+        s = ads["sets"][0]
+        self.assertEqual((s["last_raise_date"], s["last_raise_read"]), (None, False))
+        self.assertFalse(data["sources"]["meta_budget_changes"]["ok"])
+        proven = dict(s, bookings_14d=9, spend_14d=900.0, five_k_shows_14d=1)
+        self.assertIsNone(swarm.scale_step(proven, "2026-12-15"))
+        self.assertIsNotNone(swarm.scale_step(dict(proven, last_raise_read=True), "2026-12-15"))
+
+    def test_five_k_source_counts_col_q(self):
+        rows = [trow("a@zz.test", "2026-12-10"), trow("b@zz.test", "2026-12-10")]
+        rows[0] += ["", "", "", "Y"]
+        _, data, _ = self.run_close(close_nodes(rows))
+        self.assertEqual(data["five_k_source"], {"col_q_set": 1, "col_q_blank": 1})
 
 GRADE = {"fit": True, "money_stated": True, "wants_now": True, "stopper": "decider absent", "red_flags": [],
          "objection_isolated": False, "decider_on_call": False}
