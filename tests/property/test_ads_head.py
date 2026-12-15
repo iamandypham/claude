@@ -133,6 +133,33 @@ class Verify(unittest.TestCase):
         v = run(dt.date(2026, 12, 15), leads_daily=leads)
         self.assertEqual(any(f.startswith("AH-ALARM-LEADS") for f in v["flags"]), sum(n < 5 for n in leads) >= 2)
 
+    @given(days, st.lists(st.integers(0, 15), min_size=3, max_size=8), st.booleans(), st.booleans(), st.booleans())
+    def test_leads_alarm_card_whatever_the_hold(self, d, leads, pending_alarm, pending, blocked):
+        """AH-ALARM-LEADS (Andy 15 Dec): the alarm is its own card on any day, under AH-TRUTH, R10 or a pending pause
+        card; it hands the change day a diagnose line and is never a Meta change."""
+        kw = {"leads_daily": leads, "alarm_pending": pending_alarm}
+        if blocked:
+            kw["health"] = 10
+        v = run(d, pending=pending, **kw)
+        last3, prior = leads[-3:], leads[-6:-3]
+        low = sum(n < 5 for n in last3) >= 2
+        drop = len(prior) == 3 and sum(prior) > 0 and sum(last3) < 0.5 * sum(prior)
+        fired = low or drop
+        self.assertEqual(any(f.startswith("AH-ALARM-LEADS") for f in v["flags"]), fired)
+        self.assertEqual(any(h["rule"].startswith("AH-ALARM-LEADS") and h["action"] == "diagnose" for h in v["handoff"]),
+                         fired)
+        self.assertEqual(bool(v["alarm_card"]), fired and not pending_alarm)
+        self.assertEqual(ah.gate(v, "alarm", []) is None, fired and not pending_alarm)
+        if v["alarm_card"]:
+            self.assertEqual(v["alarm_card"]["question"], ah.ALARM_QUESTION)
+            self.assertNotIn("targets", v["alarm_card"])
+
+    def test_15_dec_leads_now_card(self):
+        v = run(dt.date(2026, 12, 15), leads_daily=[5, 3, 1])
+        self.assertTrue(v["alarm_card"])
+        v = run(dt.date(2026, 12, 13), leads_daily=[20, 18, 22, 9, 8, 7])  # halved from a high base, never under 5
+        self.assertEqual(v["alarm_card"]["rule"], "AH-ALARM-LEADS-DROP")
+
     def test_missing_callix_is_flagged(self):
         v = ah.decide({"date": "2026-12-15", "tracker": {"spend_7d": 1, "bookings_7d": 1}})
         self.assertTrue(any(f.startswith("AH-VERIFY-MISSING") for f in v["flags"]))

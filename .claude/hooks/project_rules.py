@@ -94,7 +94,9 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       post_widget) or a Meta write (n8n run, Grokbot job, Higgsfield meta_ads_write, Bash Graph API) needs
       today's ET verdict from house-rules/scripts/ads_head.py at ads/ads-head/runs/<date>/verdict.json;
       the card must be allowed (not Mon/Thu, a pause breach, none pending) and carry the verdict's
-      question; a write may name only the verdict's pause targets, after the card was posted.
+      question; a write may name only the verdict's pause targets, after the card was posted. The lead alarm
+      card (verdict.alarm_card, AH-ALARM-LEADS; Andy 15 Dec "why is the ads head not doing anything about the no
+      leads") passes whatever holds the pause card, with its exact question; it never enables a Meta write.
   H2  (also SW-ACT, Andy 14 Dec "massive action": the run card lists MIN_MOVES "Next moves", never "nothing to do";
       a DRAFT card needs a #marketing-team draft post linking the doc and the card)
   H2  Swarm head runs finish their duties (Andy 14 Dec: heads assign each other tasks, research when stuck,
@@ -713,6 +715,9 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
         return (f"H1: no verdict for {today}. Run ads_head.py check <inputs.json> {path} first and act only on "
                 "its output.")
     card = verdict.get("card") or {}
+    alarm = verdict.get("alarm_card") or {}
+    if tool in CARD_TOOLS and alarm.get("question") and alarm["question"] in blob:
+        return None  # AH-ALARM-LEADS: a question for Andy, allowed on any day and under any hold
     auto_ids = {str(a["id"]) for a in verdict.get("auto_pause", [])}
     if tool not in CARD_TOOLS and auto_ids and AD_ID.search(blob):
         extra = sorted(set(AD_ID.findall(blob)) - auto_ids - set(map(str, card.get("targets", []))))
@@ -727,7 +732,7 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
         if card.get("question", "\0") not in blob:
             return f"H1: the card must use the verdict's question exactly: {card.get('question')!r}."
         return None
-    if not any(n in CARD_TOOLS for n, _ in uses):
+    if not any(n in CARD_TOOLS and card.get("question", "\0") in json.dumps(i) for n, i in uses):
         return "H1 (R0): no card posted this run. A Meta change waits for Andy's tap on the verdict's card."
     extra = sorted(set(AD_ID.findall(blob)) - set(map(str, card.get("targets", []))))
     if extra:
