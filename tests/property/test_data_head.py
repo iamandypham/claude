@@ -111,6 +111,24 @@ class Route(unittest.TestCase):
         self.assertTrue(0 <= v["health"] <= 100)
         self.assertEqual(v["health"], max(0, 100 - sum(dh.PENALTY[s] for _, s, _ in raw)))
 
+    def test_waived_health_warnings_cost_nothing(self):
+        """DH-WAIVE (Andy 15 Dec 2026): Louis 1on1 is a CS call; Jay's calls are recorded by Fathom."""
+        v = self.go([], callix_health=["\"1on1 W/ Louis Band\" from Calendly isn't mapped",
+                                       "Notetaker can't get into Jay McNamara's meetings",
+                                       "\"Showed, not closed.\" has stopped firing"])
+        self.assertEqual(v["health"], 95)
+        self.assertEqual(len(v["waived"]), 2)
+        self.assertEqual([t["rule"] for t in v["tasks"]], [])
+        self.assertEqual(len(v["fixes"]), 1)
+
+    @given(st.text(max_size=40))
+    def test_unwaived_health_warning_always_costs(self, txt):
+        if dh.waiver(txt):
+            return
+        v = self.go([], callix_health=[txt])
+        self.assertEqual(v["health"], 95)
+        self.assertEqual(v["waived"], [])
+
     def test_open_tasks_not_recreated(self):
         issue = [{"rule": "DH-PENDING", "severity": "medium", "text": "2 past call(s) with no outcome."}]
         first = self.go(issue)

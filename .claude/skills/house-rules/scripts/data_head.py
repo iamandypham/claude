@@ -57,6 +57,15 @@ CONTEXT = {
 FRESH_KEYS = ("spend", "bookings", "cash", "meta_status")
 PENALTY = {"high": 15, "medium": 5, "low": 2}
 RUN_DIR = "/mnt/project-files/swarm/data-head/runs"
+# DH-WAIVE: Callix health warnings an owner ruled are not data problems. (lowercase pattern, decision). They go to
+# verdict.waived, never cost health points and never make a card. Hide them in Callix Setup Health too when a Mac
+# browser is free; until then the head still reads them by MCP.
+WAIVED = [
+    ("1on1 w/ louis band", "Andy 15 Dec 2026: 1on1 with Louis Band is a client-success (backend) call, not a sales "
+                           "booking; nothing to map."),
+    ("notetaker can't get into jay", "Andy 15 Dec 2026: Jay's calls are recorded by Fathom and mapped from there; "
+                                     "turn the Callix notetaker off for Jay."),
+]
 # DH-ROUTE: (rule, text pattern) -> (route, owner, how). First match wins; owners are people in Swarm HQ.
 ROUTES = [
     ("DH-HEALTH", "notetaker", "task", "jay", "Let the Callix notetaker into your calls (it was turned away in the "
@@ -175,6 +184,15 @@ def live_problems(verdict, head, fetcher=None):
     return [], True
 
 
+def waiver(text):
+    """DH-WAIVE: the owner decision that waives this Callix health warning, or None."""
+    low = str(text).lower().replace("\u2019", "'")
+    for pat, why in WAIVED:
+        if pat in low:
+            return why
+    return None
+
+
 def route(issue):
     """DH-ROUTE: (route, owner, how) for one issue."""
     text = issue.get("text", "").lower()
@@ -192,7 +210,12 @@ def decide(inp):
     """Data head verdict from the data record (inputs.json for head 'data')."""
     date = inp["date"]
     issues = list(inp.get("issues", []))
+    waived = []
     for h in inp.get("callix_health") or []:  # the builder can't read Callix health; the head reads it by MCP
+        why = waiver(str(h))
+        if why:
+            waived.append({"text": "Callix health: " + str(h)[:160], "why": why})
+            continue
         issues.append({"rule": "DH-HEALTH", "severity": "medium", "text": "Callix health: " + str(h)[:160],
                        "owner": "data-head"})
     fixed = {str(x) for x in inp.get("fixed", [])}
@@ -216,7 +239,7 @@ def decide(inp):
     return {
         "date": date, "head": "data-head", "run_card": f"[Data run {date}]", "inputs_stamp": inp.get("_stamp"),
         "health": health, "verified": verified, "freshness": fresh,
-        "fixes": fixes, "tasks": tasks, "hq_cards": new,
+        "fixes": fixes, "tasks": tasks, "hq_cards": new, "waived": waived,
         "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "memory_pages": [swarm.MEMORY.get("data-head", ""), swarm.MEMORY["shared"]],
         "research_required": [],
