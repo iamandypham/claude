@@ -1280,7 +1280,7 @@ def tc1(tool, inp, critic_dir=None):
     tc = _critic()
     good = tc.passing(critic_dir)
     shas = {s for _, r in good for s in tc.covered(r).values()}
-    missing = [f for f in files if tc.sha256(f) not in shas]
+    missing = [f for f in files if tc.fingerprint(f) not in shas]
     missing += ["the inline page content" for c in inline if tc.text_sha(c) not in shas]
     targets = [t for _, r in good for t in r.get("target") or [] if isinstance(t, str) and len(t) >= 6]
     for blob in named:
