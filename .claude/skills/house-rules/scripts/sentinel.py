@@ -7,6 +7,8 @@ with no booking as long as its verified and attribution is correct").
                one owner each (SIGNAL_OWNER). An event_key is written once (dedupe). "Still behind" is never an event:
                only new facts (kill line, payment, booking on a test, HQ card) and band CHANGES (CPBC band, ROAS band
                drop, leads behind pace by noon once a day). Baseline rows (owner "none") never wake anything.
+  SW-PENDING   (Andy 15 Dec: "the data head didn't immediately wake") the sentinel's 5-min poll ("Undispatched?") fires
+               the dispatcher when a head-pushed event (an [X→Y] hq_card) has no swarm_dispatch row, once per ET claim hour.
   SW-DISPATCH  the hourly dispatcher task (trig_01Ev3M5xUf6RvEtWwEJrbsVH, fresh session) runs `sentinel.py dispatch`
                and fires ONLY the owning head's own event task (HEAD_TRIGGERS), one wake per head per hour carrying all
                its pending events, never the coordinator (COORDINATOR_TRIGGERS, hook H5). Events older than 24h expire.

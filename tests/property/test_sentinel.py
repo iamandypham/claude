@@ -425,6 +425,36 @@ class SentinelDecide(unittest.TestCase):
         self.assertEqual(fire([{"_none": True}]), [])
         self.assertEqual(fire([{**real, "owner": "none"}, {**real, "test": True}]), [])
 
+    def test_real_event_marks_claim_hour(self):
+        out = n8n_node.run(n8n_node.code(SEN, "Real event?"), {"Decide": [{"event_key": "kill:1:14d", "owner": "ads-head", "test": False}]},
+                           now_ms=NOW_MS, execution={"id": "1", "mode": "production"}, full=True)
+        self.assertTrue(out["staticData"].get("lastFireHourET"))
+
+    @given(st.sampled_from(["data-head", "ads-head", "show-head", "close-head", "none"]), st.booleans(), st.booleans(),
+           st.integers(0, 30 * 60))
+    @settings(max_examples=60, deadline=None)
+    def test_pending_hq_card_fires_dispatcher(self, owner, dispatched, test, age_min):
+        """Andy 15 Dec ("the data head didn't immediately wake"): a head-pushed event with no swarm_dispatch row fires the
+        dispatcher on the next 5-min poll once it is 2 min old and under 24h; never for owner none, test rows, done keys."""
+        ev = {"event_key": "hq:1", "signal": "hq_card", "owner": owner, "test": test,
+              "created_at": (NOW - dt.timedelta(minutes=age_min)).isoformat()}
+        disp = [{"event_key": "hq:1", "outcome": "woke"}] if dispatched else [{"event_key": "other"}]
+        out = n8n_node.run(n8n_node.code(SEN, "Undispatched?"), {"Pending events": [ev], "Dispatched rows": disp},
+                           now_ms=NOW_MS, execution={"id": "1", "mode": "production"})
+        want = owner != "none" and not test and not dispatched and 2 <= age_min < 24 * 60
+        self.assertEqual(bool(out), want)
+
+    def test_pending_fire_once_per_claim_hour_and_never_manual(self):
+        ev = {"event_key": "hq:1", "owner": "data-head", "test": False, "created_at": (NOW - dt.timedelta(minutes=5)).isoformat()}
+        nodes = {"Pending events": [ev], "Dispatched rows": []}
+        run = lambda static, mode="production": n8n_node.run(n8n_node.code(SEN, "Undispatched?"), nodes, now_ms=NOW_MS,
+                                                            static=static, execution={"id": "1", "mode": mode}, full=True)
+        self.assertEqual(run({}, "manual")["out"], [])
+        first = run({})
+        self.assertEqual(len(first["out"]), 1)
+        self.assertEqual(run(first["staticData"])["out"], [])  # same ET hour: dispatcher claim would refuse
+        self.assertEqual(len(run({"lastFireHourET": "2000-01-01T00"})["out"]), 1)
+
     def test_builder_stale_wakes_data_head(self):
         """Data head ask 14 Dec: record over 2h old, or 2 misses in a row, wakes data-head once per 6h."""
         old, _ = decide(record(leads=8, age_min=150))
