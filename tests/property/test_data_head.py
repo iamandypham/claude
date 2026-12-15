@@ -250,6 +250,30 @@ class Builder(unittest.TestCase):
         self.assertEqual(out["data"]["booker_match"]["after_booking"], 3)
         self.assertEqual(res["staticData"]["book_px"]["pA"]["v"], 2)
 
+    def test_life_and_30d_are_unique_bookers(self):
+        """DH-BOOK-LIFE (Data head event run 15 Dec 2026, card [Ads->Data] reconcile-ads-2026-W51): callix_bookings_life
+        was booking EVENTS (GEO-CA10 tracker 7 vs Callix 10, re-books counted twice) and ads had no callix_bookings_30d.
+        Life = unique bookers as of booking over 30d for an ad born inside 30d; older ads keep events."""
+        nd = nodes(cx14=5)
+        nd["Meta ads"] = [{"data": [{"id": "1", "name": "ad new", "adset_id": "9", "effective_status": "ACTIVE", "created_time": "2026-11-20T00:00:00+0000"},
+                                    {"id": "2", "name": "ad old", "adset_id": "9", "effective_status": "ACTIVE", "created_time": "2026-10-20T00:00:00+0000"}]}]
+        ev = lambda pid, days: {"eventType": "call_booked", "prospectId": pid, "occurredAt": NOW - days * 86400000, "lastUtmCampaign": "C1"}
+        # pA booked twice (re-book) inside 14d, pB at 20 days (30d only), pC at 40 days (outside 30d), pD on the old ad.
+        nd["Callix booked 14d"] = [{"data": [ev("pA", 3), ev("pA", 2), ev("pB", 20), ev("pC", 40), ev("pD", 4)]}]
+        px = lambda pid, ad: {"_id": pid, "email": f"zztest-{pid}@example.com", "lastAdId": ad, "lastUtmCampaign": "C1"}
+        nd["Booker prospects"] = [px("pA", "1"), px("pB", "1"), px("pC", "1"), px("pD", "2")]
+        nd["Callix ads life"] = [{"data": [{"adId": "1", "metrics": {"booked_calls": 9}}, {"adId": "2", "metrics": {"booked_calls": 7}}]}]
+        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        ads = {str(a["id"]): a for a in out["ads"]["ads"]}
+        self.assertEqual((ads["1"]["callix_bookings_14d"], ads["1"]["callix_bookings_30d"]), (1, 2))
+        self.assertEqual((ads["1"]["callix_bookings_life"], ads["1"]["callix_life_basis"]), (2, "unique_30d"))
+        self.assertEqual(ads["2"]["callix_bookings_30d"], 1)
+        self.assertEqual(ads["2"]["callix_life_basis"], "events")
+        s = out["ads"]["sets"][0]
+        self.assertEqual((s["callix_bookings_30d"], s["callix_life_basis"]), (3, "mixed"))
+        self.assertEqual(out["data"]["booker_match"]["events"], 3)  # 14d events only, as before
+
     def test_booker_ids_rereads_old_cache(self):
         """DH-BOOK-AFTER: cache rows written before the campaign field (no v 2) are read again once."""
         nd = {"Callix booked 14d": [{"data": [{"eventType": "call_booked", "prospectId": "pA"}, {"eventType": "call_booked", "prospectId": "pB"}]}]}
