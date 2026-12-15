@@ -8,7 +8,7 @@ with no booking as long as its verified and attribution is correct").
                only new facts (kill line, payment, booking on a test, HQ card) and band CHANGES (CPBC band, ROAS band
                drop, leads behind pace by noon once a day). Baseline rows (owner "none") never wake anything.
   SW-PENDING   (Andy 15 Dec: "the data head didn't immediately wake") the sentinel's 5-min poll ("Undispatched?") fires
-               the dispatcher when a head-pushed event (an [X→Y] hq_card) has no swarm_dispatch row, once per ET claim hour.
+               the dispatcher when a head-pushed event (an [X→Y] hq_card) has no swarm_dispatch row, at most every 20 min.
   SW-DISPATCH  the hourly dispatcher task (trig_01Ev3M5xUf6RvEtWwEJrbsVH, fresh session) runs `sentinel.py dispatch`
                and fires ONLY the owning head's own event task (HEAD_TRIGGERS), one wake per head per hour carrying all
                its pending events, never the coordinator (COORDINATOR_TRIGGERS, hook H5). Events older than 24h expire.
@@ -105,7 +105,10 @@ def dispatch(events, dispatch_rows, ctl_rows, now=None, include_test=False, proj
         if str(r.get("event_key", "")).startswith("test:"):
             continue  # e2e test wakes never use up a head's caps
         if r.get("outcome") == "woke" and r.get("at") and _parse(r["at"]).astimezone(ET).date() == today:
-            woke_today[r.get("run_ref") or r.get("event_key")] = r.get("owner")
+            # One wake = one head per ET hour. A row without run_ref (a dispatcher that dropped the column, 15 Dec:
+            # two cards in one wake counted as two and capped the Data head) falls back to owner + ET hour, never
+            # to event_key.
+            woke_today[r.get("run_ref") or f"{r.get('owner')}:{_parse(r['at']).astimezone(ET).strftime('%Y-%m-%dT%H')}"] = r.get("owner")
     per_head = {}
     for owner in woke_today.values():
         per_head[owner] = per_head.get(owner, 0) + 1

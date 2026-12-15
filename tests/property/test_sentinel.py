@@ -444,7 +444,7 @@ class SentinelDecide(unittest.TestCase):
         want = owner != "none" and not test and not dispatched and 2 <= age_min < 24 * 60
         self.assertEqual(bool(out), want)
 
-    def test_pending_fire_once_per_claim_hour_and_never_manual(self):
+    def test_pending_fire_cooldown_and_never_manual(self):
         ev = {"event_key": "hq:1", "owner": "data-head", "test": False, "created_at": (NOW - dt.timedelta(minutes=5)).isoformat()}
         nodes = {"Pending events": [ev], "Dispatched rows": []}
         run = lambda static, mode="production": n8n_node.run(n8n_node.code(SEN, "Undispatched?"), nodes, now_ms=NOW_MS,
@@ -452,8 +452,17 @@ class SentinelDecide(unittest.TestCase):
         self.assertEqual(run({}, "manual")["out"], [])
         first = run({})
         self.assertEqual(len(first["out"]), 1)
-        self.assertEqual(run(first["staticData"])["out"], [])  # same ET hour: dispatcher claim would refuse
-        self.assertEqual(len(run({"lastFireHourET": "2000-01-01T00"})["out"]), 1)
+        self.assertEqual(run(first["staticData"])["out"], [])  # within the 20-min cooldown
+        self.assertEqual(len(run({"lastFireAt": NOW_MS - 21 * 60000})["out"]), 1)  # cooldown over (minute claim key)
+
+    def test_one_wake_with_many_cards_counts_once_without_run_ref(self):
+        """15 Dec: the dispatcher wrote rows without run_ref; two cards in one Data head wake used up its cap of 2."""
+        at = "2026-12-15T12:49:00Z"
+        rows = [{"event_key": k, "owner": "data-head", "outcome": "woke", "at": at} for k in ("hq:1", "hq:2")]
+        ev = [{"event_key": "hq:3", "owner": "data-head", "created_at": "2026-12-15T13:02:00Z", "test": False}]
+        out = sentinel.dispatch(ev, rows, [{"key": "swarm", "mode": "on"}], now=dt.datetime(2026, 12, 15, 13, 5, tzinfo=dt.timezone.utc),
+                                project="bg-clone")
+        self.assertEqual([w["head"] for w in out["wakes"]], ["data-head"])
 
     def test_builder_stale_wakes_data_head(self):
         """Data head ask 14 Dec: record over 2h old, or 2 misses in a row, wakes data-head once per 6h."""
