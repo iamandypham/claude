@@ -36,7 +36,7 @@ class Stamp(unittest.TestCase):
     def test_good_record_passes_and_inputs_roundtrip(self, nums):
         rec = record("ads", nums)
         self.assertEqual(dh.verify_record(rec, "ads"), [])
-        inputs = dh.make_inputs(rec, {"pending_card": True})
+        inputs = dh.make_inputs(rec, {"pending_card": True, "alarm_pending": False})  # AH-ALARM-LEADS context
         self.assertEqual(dh.check_inputs(inputs, rec), [])
         self.assertEqual(inputs["_stamp"], rec["stamp"])
 

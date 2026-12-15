@@ -40,7 +40,13 @@ it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy
   AH-VERIFY-*    Callix vs tracker: SPEND10 / CPBC10 (gap over 10%), CASH (unlinked payment or Callix cash
                  above tracker cash), UNKNOWN20 (unknown-source bookings over 20%), HEALTH (new warning).
                  A flag never changes the headline: it stays the tracker number.
-  AH-ALARM-LEADS 2 of the last 3 days under 5 Meta leads.
+  AH-ALARM-LEADS 2 of the last 3 days under 5 Meta leads; AH-ALARM-LEADS-DROP the last 3 days under half the 3 days
+                 before (needs 6 days of leads_daily). Leads here = the builder's count of Meta-sourced tracker rows by lead
+                 date. Andy 15 Dec ("why is the ads head not doing anything about the no leads"): the alarm used to be a
+                 flag only, so the run said it and moved on. Now it is its own card, verdict.alarm_card, allowed whatever
+                 holds the pause card (AH-TRUTH, R10, Mon/Thu, a pending pause card): a lead drop is a question for Andy,
+                 never a Meta change. One a day; none while an earlier alarm card is unanswered (input alarm_pending).
+                 It also hands the change day a "diagnose" line.
   AH-MONTHU      (R6) Mon/Thu are change days: the head only reads, writes hand-offs and its scoreboard row;
                  no card, no pause (the 8:47 AM ET change-day task owns the day).
   SW-*           Swarm HQ run card, answers to HQ cards, KPIs, cash ROAS, stuck/research and Slite memory: swarm.py.
@@ -63,7 +69,7 @@ it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy
 
 Usage:
   ads_head.py check <inputs.json> [verdict.json]   print (and write) the verdict
-  ads_head.py gate <verdict.json> card|pause|budget [target_id ...]   exit 0 only if allowed
+  ads_head.py gate <verdict.json> card|pause|alarm|budget [target_id ...]   exit 0 only if allowed
 """
 import datetime as dt
 import json
@@ -92,6 +98,9 @@ SCALE_OFF_READS = 3
 GAP = 0.10
 UNKNOWN_SHARE = 0.20
 LEADS_MIN = 5
+LEADS_DROP = 0.5
+ALARM_QUESTION = "[Ads head] Meta leads are falling. Start a lead-drop check today?"
+ALARM_OPTIONS = ["Start the check now", "Watch one more day", "Known cause, leave it"]
 R10_FROM, R10_TO = dt.date(2026, 12, 14), dt.date(2027, 1, 1)
 CHANGE_DAYS = (0, 3)  # Monday, Thursday
 
@@ -148,6 +157,19 @@ FATIGUE_DRIFT = 1.5
 
 
 FRESH_KEYS = ("spend", "bookings", "meta_status")
+
+
+def lead_alarm(leads):
+    """AH-ALARM-LEADS: (rule, why) or None. leads = Meta leads per day, oldest first."""
+    leads = [int(n) for n in leads or []]
+    last3, prior = leads[-3:], leads[-6:-3]
+    shown = ", ".join(map(str, last3))
+    if sum(1 for n in last3 if n < LEADS_MIN) >= 2:
+        return "AH-ALARM-LEADS", f"2 of the last 3 days under {LEADS_MIN} Meta leads ({shown})"
+    if len(prior) == 3 and sum(prior) > 0 and sum(last3) < LEADS_DROP * sum(prior):
+        return "AH-ALARM-LEADS-DROP", (f"Meta leads {sum(last3)} in the last 3 days vs {sum(prior)} in the 3 before "
+                                       f"({', '.join(map(str, prior))} then {shown})")
+    return None
 
 
 def data_verified(inp):
@@ -350,9 +372,9 @@ def decide(inp):
         flags.append("AH-VERIFY-MISSING: no Callix read; numbers unverified")
     if t.get("bookings_7d") and t.get("unknown_bookings_7d", 0) / t["bookings_7d"] > UNKNOWN_SHARE:
         flags.append("AH-VERIFY-UNKNOWN20: over 20% of bookings have no source")
-    leads = list(inp.get("leads_daily", []))[-3:]
-    if sum(1 for n in leads if n < LEADS_MIN) >= 2:
-        flags.append("AH-ALARM-LEADS: 2 of the last 3 days under 5 Meta leads")
+    alarm = lead_alarm(inp.get("leads_daily", []))
+    if alarm:
+        flags.append(f"{alarm[0]}: {alarm[1]}")
     if conflicts:
         flags.append(f"AH-DATA-BOOKID: {len(conflicts)} decision(s) held, tracker vs Callix bookings disagree per id")
     if not data_verified(inp):
@@ -387,6 +409,13 @@ def decide(inp):
                                     swarm.week_key, swarm.card_name)
     if held:
         flags.append(f"AH-TRUTH: {len(held)} move(s) held until tracker and Callix agree; handed to the Data head")
+    alarm_card = None
+    if alarm:  # AH-ALARM-LEADS: after the truth gate on purpose; a lead drop is never held
+        handoff.append({"rule": alarm[0], "id": "", "name": "lead volume", "action": "diagnose", "why": alarm[1]})
+        if not inp.get("alarm_pending"):
+            alarm_card = {"rule": alarm[0], "question": ALARM_QUESTION, "options": ALARM_OPTIONS, "recommended": 0,
+                          "lines": [alarm[1] + f" [{alarm[0]}]",
+                                    "No pause or budget change comes from this card; it starts a check of why."]}
     pending = bool(inp.get("pending_card"))
     card_allowed = bool(breaches) and not change_day and not pending
     card = None
@@ -410,10 +439,10 @@ def decide(inp):
         elif cash["reconcile"]:
             flags.append("AH-CASH-RECONCILE: another source shows 10%+ less cash than the tracker MTD")
     research = swarm.stuck("ads-head", inp.get("kpi_history", []), inp.get("changes", []), inp["date"])
-    actions = ["read", "handoff", "scoreboard"] + (["card", "pause_on_tap"] if card_allowed else [])
+    actions = ["read", "handoff", "scoreboard"] + (["card", "pause_on_tap"] if card_allowed else []) + (["alarm_card"] if alarm_card else [])
     return {
         "date": inp["date"], "weekday": day.strftime("%a"), "change_day": change_day, "r10_window": r10,
-        "allowed_actions": actions, "card_allowed": card_allowed, "card": card, "pending_card": pending,
+        "allowed_actions": actions, "card_allowed": card_allowed, "card": card, "alarm_card": alarm_card, "pending_card": pending,
         "head": "ads-head", "run_card": f"[Ads run {inp['date']}]", "inputs_stamp": inp.get("_stamp"),
         "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "research_required": research, "roas": roas, "memory_pages": [swarm.MEMORY["ads-head"], swarm.MEMORY["shared"]],
@@ -431,6 +460,8 @@ def gate(verdict, action, targets):
     """Return None if allowed, else the reason."""
     if action == "budget":
         return "AH-ONECARD: the Ads head never changes budgets; budget moves are change-day hand-offs"
+    if action == "alarm":  # AH-ALARM-LEADS: its own card, whatever holds the pause card; never a Meta change
+        return None if verdict.get("alarm_card") else "AH-ALARM-LEADS: today's verdict has no lead alarm card"
     if action not in ("card", "pause"):
         return f"unknown action {action}"
     if (verdict.get("truth_gate") or {}).get("blocked"):
@@ -460,7 +491,7 @@ def main(argv):
         print(out)
         return 0
     if len(argv) < 4:
-        print("gate needs an action: card, pause or budget")
+        print("gate needs an action: card, pause, alarm or budget")
         return 2
     reason = gate(data, argv[3], argv[4:])
     print(reason or "allowed")

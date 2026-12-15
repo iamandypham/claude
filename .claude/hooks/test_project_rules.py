@@ -337,6 +337,20 @@ class H1(unittest.TestCase):
         self.assertIn("AH-MONTHU", self.h(*self.CARD, [self.CLAIM], self.verdict(change_day=True)))
         self.assertIn("AH-ONECARD", self.h(*self.CARD, [self.CLAIM], self.verdict(card_allowed=False)))
 
+    def test_lead_alarm_card(self):
+        aq = "[Ads head] Meta leads are falling. Start a lead-drop check today?"
+        alarm = ("mcp__hearthbot__request_decision", {"question": aq})
+        for kw in ({"change_day": True}, {"card_allowed": False, "card": None}, {"truth_gate": {"blocked": True}}):
+            d = self.verdict(alarm_card={"question": aq}, **kw)
+            self.assertIsNone(self.h(*alarm, [self.CLAIM], d))
+        self.assertIn("AH-ONECARD", self.h(*alarm, [self.CLAIM], self.verdict(card_allowed=False, card=None)))
+        # the alarm card never opens the way to a pause
+        d = self.verdict(alarm_card={"question": aq})
+        ok = {"workflowId": "XABX", "inputs": {"ids": "120252537331900295", "status": "PAUSED"}}
+        self.assertIn("R0", self.h(self.RUN, ok, [self.CLAIM, alarm], d))
+        self.assertIn("AH-ONECARD", self.h(self.RUN, ok, [self.CLAIM, alarm],
+                                           self.verdict(alarm_card={"question": aq}, card_allowed=False, card=None)))
+
     def test_meta_write_only_targets_after_card(self):
         d = self.verdict()
         ok = {"workflowId": "XABX", "inputs": {"ids": "120252537331900295", "status": "PAUSED"}}

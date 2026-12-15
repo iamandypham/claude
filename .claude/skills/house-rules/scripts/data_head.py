@@ -47,7 +47,7 @@ BUILDER_WF = "SZo0v2n9LVC5BxlH"
 HEADS = ("ads", "show", "data", "close")
 HEAD_OF = {"ads-head": "ads", "show-head": "show", "data-head": "data", "close-head": "close"}
 CONTEXT = {
-    "ads": {"exceptions", "pending_card", "inbound", "changes", "other_cash_mtd", "open_cards"},
+    "ads": {"exceptions", "pending_card", "alarm_pending", "inbound", "changes", "other_cash_mtd", "open_cards"},
     "show": {"open_cards", "pending_card", "inbound", "changes"},
     "data": {"open_cards", "inbound", "changes", "callix_health", "traced", "fixed"},
     # Close head judgment only (CH-TRUTH): ledger grades + rubric keyed by call_id; calls/cash/recorded come from n8n.
