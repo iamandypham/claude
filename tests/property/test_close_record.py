@@ -193,11 +193,30 @@ class CloseRecord(unittest.TestCase):
                                             call("c3", "pC", "2026-12-10", secs=100)]}], "Close calls Louis": [{"data": []}]}
         out = n8n_node.run(code, n, now_ms=NOW, static={"close_px": {"pA": {"h": [], "at": "2026-12-13"},
                                                                       "pB": {"h": [], "at": "2026-12-01"}}})
-        self.assertEqual([o["id"] for o in out], ["pB"])  # pA cached 1 day ago, pB 13 days (refresh), pC under 10 min
+        self.assertEqual([o["id"] for o in out], ["pB", "pC"])  # pA cached 1 day ago, pB 13 days (refresh), pC short call (CR-SHORTPX)
         out = n8n_node.run(code, n, now_ms=NOW, static={"close_px": {"pA": {"h": [], "at": "2026-12-14"},
-                                                                      "pB": {"h": [], "at": "2026-12-14"}}})
+                                                                      "pB": {"h": [], "at": "2026-12-14"},
+                                                                      "pC": {"h": [], "at": "2026-12-14"}}})
         self.assertEqual(out, [{"id": "none"}])
 
+
+    def test_shortpx_short_call_prospect_fetched_dials_not(self):
+        """CR-SHORTPX (Close card 1221523047442136, 15 Dec): a Jay/Louis sales call under 10 min still fetches its prospect;
+        dials and unlinked calls never do."""
+        code = n8n_node.code(WF, "Close prospect ids")
+        n = {"Close calls Jay": [{"data": [call("c1", "pS", "2026-12-07", secs=188), call("d1", "pD", "2026-12-07", source="dial")]}],
+             "Close calls Louis": [{"data": [dict(call("c2", None, "2026-12-07", rep=LOUIS, secs=277), prospectId=None)]}]}
+        out = n8n_node.run(code, n, now_ms=NOW, static={})
+        self.assertEqual([o["id"] for o in out], ["pS"])
+
+    def test_shortpx_held_row_with_short_call_is_matched_unpaid_not_recorded(self):
+        """CR-SHORTPX: the held row matches its prospect (cash 0, not unknown) but a short call is not a recorded call."""
+        n = close_nodes([trow("short@zz.test", "2026-12-07")], louis=[call("c2", "pS", "2026-12-07", rep=LOUIS, secs=277)],
+                        prospects=[("pS", "other@zz.test")])
+        n["Close prospects"][0]["aliasEmails"] = ["short@zz.test"]
+        rec, _, _ = self.run_close(n)
+        c = rec["calls"][0]
+        self.assertEqual((c["prospect_matched"], c["cash"], c["recorded"], c["closer"]), (True, 0, False, "unknown"))
 
     # ---- Unmatched-payment fixes (audit 14 Dec, swarm/review-2026-12-14/unmatched-payments-2026-12-14.md) ----
     def test_paypx_payer_prospects_fetched(self):
