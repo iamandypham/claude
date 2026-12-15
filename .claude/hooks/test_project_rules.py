@@ -1164,6 +1164,18 @@ class TC1(unittest.TestCase):
         self.assertEqual(self.tc.problems(json.load(open(p))), [])
         self.assertIsNone(self.post(sheet))
 
+    def test_c2pa_stamp_on_mount_is_not_an_edit(self):
+        p = self.record()
+        sheet = json.load(open(p))["sheet"]["path"]
+        for f in (self.ours, sheet):  # the mount inserts a chunk after upload: bytes change, pixels don't
+            import struct, zlib
+            data, body = open(f, "rb").read(), b"jumb" * 8
+            chunk = struct.pack(">I", len(body)) + b"caBX" + body + struct.pack(">I", zlib.crc32(b"caBX" + body))
+            with open(f, "wb") as g:
+                g.write(data[:33] + chunk + data[33:])
+        self.assertEqual(self.tc.problems(json.load(open(p))), [])
+        self.assertIsNone(self.post(self.ours, sheet))
+
     def test_init_keeps_filled_scores(self):
         p = self.record()
         a = type("A", (), dict(ours=self.ours, kind="ad-static", reference=self.win, source="x", mobile=None,

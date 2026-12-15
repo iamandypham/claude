@@ -50,6 +50,22 @@ def sha256(path):
     return h.hexdigest()
 
 
+def fingerprint(path):
+    """sha256 of the file, but of the decoded pixels for raster images: the project-files mount stamps a C2PA
+    provenance block into PNG/JPEG files after upload (bytes and size change, pixels don't; found 14 Dec)."""
+    if path.lower().endswith(IMAGE_EXT):
+        try:
+            from PIL import Image
+            with Image.open(path) as im:
+                im = im.convert("RGBA")
+                h = hashlib.sha256(f"{im.width}x{im.height}".encode())
+                h.update(im.tobytes())
+                return "px:" + h.hexdigest()
+        except Exception:
+            pass
+    return sha256(path)
+
+
 def text_sha(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -81,7 +97,7 @@ def problems(rec):
     for path, sha in cov.items():
         if not os.path.exists(path):
             out.append(f"TC-FILES: {path} is missing")
-        elif sha != sha256(path):
+        elif sha != fingerprint(path):
             out.append(f"TC-STALE: {path} changed after the critic; re-score it (init again)")
     if kind == "not-design":
         why = rec.get("why") or ""
@@ -153,7 +169,7 @@ def passing(critic_dir=None):
 
 def _entry(path):
     path = os.path.abspath(path)
-    return {"path": path, "sha256": sha256(path)}
+    return {"path": path, "sha256": fingerprint(path)}
 
 
 def _write(rec, path):
@@ -165,7 +181,7 @@ def _write(rec, path):
 def _record_path(ours, critic_dir):
     os.makedirs(critic_dir, exist_ok=True)
     stem = re.sub(r"[^\w.-]+", "-", os.path.splitext(os.path.basename(ours))[0])[:60]
-    return os.path.join(critic_dir, f"{stem}-{sha256(ours)[:8]}.critic.json")
+    return os.path.join(critic_dir, f"{stem}-{fingerprint(ours).replace('px:', '')[:8]}.critic.json")
 
 
 def init(a, critic_dir):
@@ -223,15 +239,15 @@ def sheet(path):
     buf = io.BytesIO()
     out.save(buf, format="PNG")
     data = buf.getvalue()
-    with open(target, "wb") as f:  # sha from the bytes written, not a re-read (network mount lag, TC1 feedback 14 Dec)
+    with open(target, "wb") as f:
         f.write(data)
-    rec["sheet"] = {"path": os.path.abspath(target), "sha256": hashlib.sha256(data).hexdigest()}
+    rec["sheet"] = _entry(target)
     _write(rec, path)
     return target
 
 
 def find(path, critic_dir=None):
-    sha = sha256(path)
+    sha = fingerprint(path)
     for p, r in passing(critic_dir):
         if sha in covered(r).values():
             return p
