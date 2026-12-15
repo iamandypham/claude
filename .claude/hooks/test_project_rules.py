@@ -529,6 +529,21 @@ class H2(unittest.TestCase):
     def test_no_verdict(self):
         self.assertIn("no verdict", self.h([self.CLAIM], {"show-head": "/nonexistent"}))
 
+    def test_show_postmortem_required(self):
+        """SH-PM (Andy 15 Dec): the Show head can't wrap up without yesterday's showed/no-show post-mortem."""
+        path = os.path.join(tempfile.mkdtemp(), "postmortem.json")
+        d = self.dirs(postmortem_required=True, postmortem_path=path, postmortem_day="2026-12-14")
+        self.assertIn("SH-PM", self.h(self.duties(), d))
+        row = {"lead": "A", "outcome": "no-show", "set": "SCALE", "booked_hours_ahead": 50, "replied_after_booking": False,
+               "reminders": "all_delivered", "evidence": "Calendly x; GHL y", "cause_code": "time_mixup"}
+        with open(path, "w") as f:
+            json.dump({"day": "2026-12-14", "calls": [row]}, f)
+        self.assertIn("cause must say why", self.h(self.duties(), d))
+        row["cause"] = "asked for 3 pm Pacific, booked 12 pm Pacific"
+        with open(path, "w") as f:
+            json.dump({"day": "2026-12-14", "calls": [row]}, f)
+        self.assertIsNone(self.h(self.duties(), d))
+
     CLOSE = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "close-head"})
 
     def test_close_head_never_sends(self):

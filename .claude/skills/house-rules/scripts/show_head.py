@@ -24,9 +24,18 @@ cancels count as no-shows, "we paid for the bookings but didnt take it").
               no SH-ANDY card while the gate is blocked (TG-HEALTH, TG-FRESH), while over UNKNOWN_MAX of the 14-day
               past calls have no outcome, or (SH-SET only) while under SET_ATTR_MIN of 14-day calls carry an ad set.
               Held items are listed in "held"; the run hands the gap to the Data head instead.
+  SH-PM       (Andy 15 Dec 2026: "daily, it should analyze the calls that showed and didn't show, and why, and maybe
+              break it down by ad set") every run writes runs/<date>/postmortem.json on YESTERDAY's ET calls, one row
+              per booking on that day (Calendly + GHL + tracker): outcome, set, hours booked ahead, replied after
+              booking, reminders, cause_code, cause and evidence. `postmortem` lints it and prints the breakdown by
+              outcome, set, cause, lead-time band, reply and cancel source. Hook H2 blocks the run's wrap-up until it
+              passes (verdict.postmortem_required). Cancel source follows Andy's 15 Dec correction: the team clicking
+              cancel because the lead asked or can't make it is a LEAD cancel (lead_asked / lead_conflict), never
+              "our side"; only team_dq, lead_silent_released and our_error are ours to own.
   SW-*        joint goal, hand-off cards, answers and run card: swarm.py.
 
 Usage: show_head.py check <inputs.json> [verdict.json]
+       show_head.py postmortem <postmortem.json> [summary.json]
 """
 import datetime as dt
 import json
@@ -48,6 +57,16 @@ BACKOUT_MAX = 0.05   # ESTIMATE (14 Dec), Andy to set. First live read 16 Nov-7 
 BACKOUT_LAG_DAYS = 7  # a booking week counts once it ended a week ago (later cancels of its calls are in)
 BACKOUT_WEEKS = 4
 BACKOUT_MIN_BOOKINGS = 20
+RUNS_DIR = "/mnt/project-files/swarm/show-head/runs"
+
+# SH-PM vocabulary (15 Dec 2026). cause_code says why a call did not happen; cancel_source says who drove a cancel.
+PM_OUTCOMES = ("showed", "no-show", "cancelled", "moved", "pending")
+PM_REMINDERS = ("all_delivered", "some_failed", "none_sent", "dnd")
+PM_CAUSES = ("silent_after_booking", "not_fit", "under_5k", "time_mixup", "closer_late", "lead_conflict",
+             "lead_asked", "price", "forgot", "tech", "unknown")
+PM_CANCEL_SOURCES = {"lead_asked": "lead", "lead_conflict": "lead", "lead_silent_released": "ours",
+                     "team_dq": "ours", "our_error": "ours"}
+PM_LEAD_BANDS = ((24, "0-24h"), (48, "24-48h"), (72, "48-72h"), (float("inf"), "72h+"))
 
 
 def window(calls, start, end):
@@ -176,15 +195,124 @@ def decide(inp):
         "memory_pages": [swarm.MEMORY["show-head"], swarm.MEMORY["shared"]],
         **swarm.onboarding("show-head"),
         "card_allowed": andy, "card_question": "[Show head] Approve this show-rate fix?" if andy else None,
+        "postmortem_required": True, "postmortem_day": (day - dt.timedelta(days=1)).isoformat(),
+        "postmortem_path": os.path.join(RUNS_DIR, inp["date"], "postmortem.json"),
+    }
+
+
+def _band(hours):
+    return next(name for top, name in PM_LEAD_BANDS if hours < top)
+
+
+def pm_problems(pm, want_day=None):
+    """SH-PM: what is missing or wrong in a postmortem (empty list = it passes)."""
+    if not isinstance(pm, dict) or not isinstance(pm.get("calls"), list):
+        return ["postmortem must be {\"day\": \"YYYY-MM-DD\", \"calls\": [...]}"]
+    out = []
+    if want_day and pm.get("day") != want_day:
+        out.append(f"day must be yesterday ET ({want_day}), got {pm.get('day')!r}")
+    if not pm["calls"] and not str(pm.get("none_reason") or "").strip():
+        out.append("no calls listed: list every DFY booking dated that day (if there truly were none, say why in "
+                   "\"none_reason\")")
+    for i, c in enumerate(pm["calls"]):
+        who = f"call {i + 1} ({c.get('lead', '?') if isinstance(c, dict) else '?'})"
+        if not isinstance(c, dict):
+            out.append(f"{who}: not an object")
+            continue
+        o = c.get("outcome")
+        if o not in PM_OUTCOMES:
+            out.append(f"{who}: outcome must be one of {PM_OUTCOMES}")
+        if not str(c.get("set") or "").strip():
+            out.append(f"{who}: set missing (use 'unknown' or 'brought_back' when there is no ad)")
+        h = c.get("booked_hours_ahead")
+        if not isinstance(h, (int, float)) or isinstance(h, bool) or h < 0:
+            out.append(f"{who}: booked_hours_ahead must be a number >= 0 (Calendly created_at to start_time)")
+        if not isinstance(c.get("replied_after_booking"), bool):
+            out.append(f"{who}: replied_after_booking must be true/false (read the GHL thread)")
+        if c.get("reminders") not in PM_REMINDERS:
+            out.append(f"{who}: reminders must be one of {PM_REMINDERS}")
+        if not str(c.get("evidence") or "").strip():
+            out.append(f"{who}: evidence missing (Calendly event / GHL conversation / payment id)")
+        if o in ("no-show", "cancelled"):
+            if c.get("cause_code") not in PM_CAUSES:
+                out.append(f"{who}: cause_code must be one of {PM_CAUSES}")
+            if len(str(c.get("cause") or "").strip()) < 10:
+                out.append(f"{who}: cause must say why in a sentence")
+        if o == "cancelled" and c.get("cancel_source") not in PM_CANCEL_SOURCES:
+            out.append(f"{who}: cancel_source must be one of {tuple(PM_CANCEL_SOURCES)} (team clicking cancel because "
+                       "the lead asked or can't make it = lead_asked / lead_conflict)")
+    return out
+
+
+def pm_summary(pm):
+    """SH-PM breakdown: outcome counts, SR-2 show rate, show rate of held calls, and splits by set, cause, lead-time
+    band, reply after booking and cancel owner. Moved and pending calls are listed, never counted as decided."""
+    calls = [c for c in pm.get("calls", []) if isinstance(c, dict)]
+    count = {o: sum(c.get("outcome") == o for c in calls) for o in PM_OUTCOMES}
+    s, n, x = count["showed"], count["no-show"], count["cancelled"]
+
+    def split(key):
+        groups = {}
+        for c in calls:
+            if c.get("outcome") in ("showed", "no-show", "cancelled"):
+                g = groups.setdefault(str(key(c)), {"showed": 0, "no-show": 0, "cancelled": 0})
+                g[c["outcome"]] += 1
+        for g in groups.values():
+            held = g["showed"] + g["no-show"]
+            g["show_rate"] = round(g["showed"] / (held + g["cancelled"]), 4)
+            g["held_show_rate"] = None if held == 0 else round(g["showed"] / held, 4)
+        return dict(sorted(groups.items()))
+
+    missed = [c for c in calls if c.get("outcome") in ("no-show", "cancelled")]
+    owner = {"lead": 0, "ours": 0}
+    for c in calls:
+        if c.get("outcome") == "cancelled" and c.get("cancel_source") in PM_CANCEL_SOURCES:
+            owner[PM_CANCEL_SOURCES[c["cancel_source"]]] += 1
+    flags = []
+    silent = [c.get("lead", "?") for c in calls if c.get("outcome") == "no-show" and c.get("replied_after_booking") is False]
+    if silent:
+        flags.append(f"SH-PM-SILENT: {len(silent)} no-show(s) never replied after booking ({', '.join(silent)}): "
+                     "confirm-or-release is the lever")
+    ours = [c.get("lead", "?") for c in missed if c.get("cause_code") in ("time_mixup", "closer_late")
+            or c.get("cancel_source") == "our_error"]
+    if ours:
+        flags.append(f"SH-PM-OURS: {len(ours)} miss(es) were our own error ({', '.join(ours)})")
+    far = [c.get("lead", "?") for c in missed if isinstance(c.get("booked_hours_ahead"), (int, float))
+           and c["booked_hours_ahead"] >= 72]
+    if far:
+        flags.append(f"SH-PM-WINDOW: {len(far)} miss(es) booked 72h+ ahead ({', '.join(far)})")
+    nofit = [c.get("lead", "?") for c in missed if c.get("cause_code") in ("not_fit", "under_5k")]
+    if nofit:
+        flags.append(f"SH-PM-FIT: {len(nofit)} miss(es) should not have been on the calendar ({', '.join(nofit)})")
+    if count["pending"]:
+        flags.append(f"SH-PM-PENDING: {count['pending']} call(s) still pending: mark them (a payment that day = showed)")
+    return {
+        "day": pm.get("day"), "counts": count,
+        "show_rate": None if s + n + x == 0 else round(s / (s + n + x), 4),
+        "held_show_rate": None if s + n == 0 else round(s / (s + n), 4),
+        "by_set": split(lambda c: c.get("set")), "by_cause": split(lambda c: c.get("cause_code") or "showed"),
+        "by_lead_time": split(lambda c: _band(c["booked_hours_ahead"])
+                              if isinstance(c.get("booked_hours_ahead"), (int, float)) else "unknown"),
+        "by_reply": split(lambda c: "replied" if c.get("replied_after_booking") else "silent"),
+        "cancels_by_owner": owner, "flags": flags, "problems": pm_problems(pm),
     }
 
 
 def main(argv):
-    if len(argv) < 3 or argv[1] != "check":
+    if len(argv) < 3 or argv[1] not in ("check", "postmortem"):
         print(__doc__.split("Usage:")[1].strip())
         return 2
     with open(argv[2]) as f:
-        out = json.dumps(decide(json.load(f)), indent=1)
+        data = json.load(f)
+    if argv[1] == "postmortem":
+        summary = pm_summary(data)
+        out = json.dumps(summary, indent=1)
+        if len(argv) > 3:
+            with open(argv[3], "w") as f:
+                f.write(out + "\n")
+        print(out)
+        return 1 if summary["problems"] else 0
+    out = json.dumps(decide(data), indent=1)
     if len(argv) > 3:
         with open(argv[3], "w") as f:
             f.write(out + "\n")

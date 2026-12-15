@@ -108,7 +108,9 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       A Show or Close head card must be allowed by its verdict and carry verdict.card_question. A Close
       head run can't call a send tool (texts, email, Slack, Whop/Kajabi DMs, GHL message ops): CH-SEND. When
       verdict.onboarding_required, the head's onboarding audit file must pass swarm.py lint onboarding
-      (SW-ONBOARD, Andy 14 Dec: a new head audits like a new C-suite hire).
+      (SW-ONBOARD, Andy 14 Dec: a new head audits like a new C-suite hire). When verdict.postmortem_required
+      (Show head), yesterday's post-mortem at verdict.postmortem_path must pass show_head.pm_problems (SH-PM,
+      Andy 15 Dec: "analyze the calls that showed and didn't show, and why, and ... break it down by ad set").
   H3  Monthly CEO letter (SW-LETTER, Andy 14 Dec). In a session that claimed routine_key ceo-letter,
       set_thread_resolved needs swarm/letters/<last month>.facts.json and <last month>.md passing
       swarm.py lint letter with the mood the numbers give (swarm.mood: distressed / concerned / proud).
@@ -900,6 +902,11 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
     elif pages and not any(MOVE_LINE.search(t) for t in lines):
         missing.append("give every move a projection with reasoning in the Slite line (SW-PROJECT: 'projection: <metric> short "
                        "<7-day number> long <30-day number> because <why>', or 'data fix: <what>'; never 'no move')")
+    if v.get("postmortem_required"):  # SH-PM (Andy 15 Dec: showed vs no-show, why, by ad set, every day)
+        problem = postmortem_problems(v.get("postmortem_path", ""), v.get("postmortem_day"))
+        if problem:
+            missing.append("write yesterday's showed/no-show post-mortem (SH-PM, `show_head.py postmortem`) at "
+                           + str(v.get("postmortem_path")) + ": " + problem)
     if v.get("onboarding_required"):
         problem = doc_problems("onboarding", v.get("onboarding_path", ""))
         if problem:
@@ -1031,6 +1038,21 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
         return "H4: " + "; ".join(live) + ". Fetch a fresh record and re-run the check." + (
             "" if reachable else " (No card or Meta write until the builder answers.)")
     return None
+
+
+def postmortem_problems(path, want_day=None):
+    """SH-PM: the Show head's daily post-mortem file exists and passes show_head.pm_problems."""
+    try:
+        with open(path) as f:
+            pm = json.load(f)
+    except OSError:
+        return "file not written"
+    except ValueError:
+        return "not valid JSON"
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules",
+                                    "scripts"))
+    import show_head
+    return "; ".join(show_head.pm_problems(pm, want_day)[:5])
 
 
 def doc_problems(kind, path, want_mood=None):

@@ -1,5 +1,5 @@
 """Property tests for the agent swarm (house-rules/scripts/swarm.py, show_head.py; Andy 14 Dec 2026).
-Rule ids: SW-ACT-MIN, SW-ACT-NONE, SW-ACT-SCALE, SW-ACT-DRAFT, SW-JOINT, SW-CARD, SW-KPI, SW-ROAS, SW-STUCK, SH-RATE, SH-SET, SH-UNKNOWN, SH-ANDY.
+Rule ids: SW-ACT-MIN, SW-ACT-NONE, SW-ACT-SCALE, SW-ACT-DRAFT, SW-JOINT, SW-CARD, SW-KPI, SW-ROAS, SW-STUCK, SH-RATE, SH-SET, SH-UNKNOWN, SH-ANDY, SH-PM.
 """
 import datetime as dt
 import os
@@ -96,6 +96,65 @@ class ShowHead(unittest.TestCase):
         v = show_head.decide({"date": DAY.isoformat(), "calls": calls})
         self.assertIsNone(v["show_rate_7d"])
         self.assertTrue(any(f.startswith("SH-UNKNOWN") for f in v["flags"]))
+
+
+pm_call = st.fixed_dictionaries({
+    "lead": st.sampled_from(["A", "B", "C"]), "outcome": st.sampled_from(show_head.PM_OUTCOMES),
+    "set": st.sampled_from(["SCALE", "USPLQ-A", "brought_back", "unknown"]),
+    "booked_hours_ahead": st.floats(min_value=0, max_value=200, allow_nan=False),
+    "replied_after_booking": st.booleans(), "reminders": st.sampled_from(show_head.PM_REMINDERS),
+    "cause_code": st.sampled_from(show_head.PM_CAUSES),
+    "cancel_source": st.sampled_from(sorted(show_head.PM_CANCEL_SOURCES)),
+    "cause": st.just("why it happened, in a sentence"), "evidence": st.just("Calendly abc; GHL def")})
+
+
+class PostMortem(unittest.TestCase):
+    """SH-PM (Andy 15 Dec 2026): daily showed vs no-show post-mortem, why, by ad set; a team click on a cancel the lead
+    asked for is a lead cancel."""
+
+    @settings(max_examples=150)
+    @given(st.lists(pm_call, min_size=1, max_size=15))
+    def test_complete_rows_pass_and_counts_add_up(self, calls):
+        pm = {"day": "2026-12-14", "calls": calls}
+        self.assertEqual(show_head.pm_problems(pm, "2026-12-14"), [])
+        s = show_head.pm_summary(pm)
+        self.assertEqual(sum(s["counts"].values()), len(calls))
+        n_s, n_n, n_x = (sum(c["outcome"] == o for c in calls) for o in ("showed", "no-show", "cancelled"))
+        self.assertEqual(s["show_rate"], None if n_s + n_n + n_x == 0 else round(n_s / (n_s + n_n + n_x), 4))
+        for split in ("by_set", "by_lead_time", "by_reply", "by_cause"):  # every decided call lands in exactly one group
+            self.assertEqual(sum(g["showed"] + g["no-show"] + g["cancelled"] for g in s[split].values()), n_s + n_n + n_x)
+        lead = sum(c["outcome"] == "cancelled" and show_head.PM_CANCEL_SOURCES[c["cancel_source"]] == "lead" for c in calls)
+        self.assertEqual(s["cancels_by_owner"], {"lead": lead, "ours": n_x - lead})
+        silent = [c for c in calls if c["outcome"] == "no-show" and not c["replied_after_booking"]]
+        self.assertEqual(any(f.startswith("SH-PM-SILENT") for f in s["flags"]), bool(silent))
+
+    @given(st.lists(pm_call, min_size=1, max_size=8), st.sampled_from(
+        ["outcome", "set", "booked_hours_ahead", "replied_after_booking", "reminders", "evidence"]), st.data())
+    def test_missing_field_fails(self, calls, field, data):
+        i = data.draw(st.integers(0, len(calls) - 1))
+        calls = [dict(c) for c in calls]
+        calls[i].pop(field)
+        self.assertTrue(show_head.pm_problems({"day": "2026-12-14", "calls": calls}))
+
+    def test_miss_needs_cause_and_cancel_needs_source(self):
+        row = {"lead": "A", "outcome": "cancelled", "set": "SCALE", "booked_hours_ahead": 30, "replied_after_booking": True,
+               "reminders": "all_delivered", "evidence": "Calendly x", "cause_code": "lead_asked",
+               "cause": "lead texted he had a family event"}
+        self.assertIn("cancel_source", " ".join(show_head.pm_problems({"day": "2026-12-14", "calls": [row]})))
+        row["cancel_source"] = "lead_conflict"
+        self.assertEqual(show_head.pm_problems({"day": "2026-12-14", "calls": [row]}), [])
+        self.assertEqual(show_head.pm_summary({"calls": [row]})["cancels_by_owner"], {"lead": 1, "ours": 0})
+        row["cause"] = "x"
+        self.assertTrue(show_head.pm_problems({"day": "2026-12-14", "calls": [row]}))
+        self.assertTrue(show_head.pm_problems({"day": "2026-12-13", "calls": [row]}, "2026-12-14"))
+        self.assertTrue(show_head.pm_problems({"day": "2026-12-14", "calls": []}))
+        self.assertEqual(show_head.pm_problems({"day": "2026-12-14", "calls": [], "none_reason": "Sunday, no calls"}), [])
+
+    def test_verdict_asks_for_yesterday(self):
+        v = show_head.decide({"date": DAY.isoformat(), "calls": []})
+        self.assertTrue(v["postmortem_required"])
+        self.assertEqual(v["postmortem_day"], "2026-12-14")
+        self.assertTrue(v["postmortem_path"].endswith("/2026-12-15/postmortem.json"))
 
 
 if __name__ == "__main__":
