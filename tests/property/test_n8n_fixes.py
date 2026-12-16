@@ -5,8 +5,10 @@
   3a440u77x6M5moZd  Dynamic Calendly window      WINDOW-8 (smallest window with 8 slots, up to 7 days), KEEP-BASE-DATES
   4sFV0isV8GHMypzI  Daily Closers.io review      CIO-MONDAY (Mon covers Sat+Sun), CIO-DEDUPE (each call once, held 10+ min sales calls)
   GzG0PLDi52ILc2r1  Pre-call texts v2           DND-BOOKER-1 (old global DND flag only = booking texts; STOP tag, active channel DND or STOP reply in history = none)
+  5UPzP8bovSe1DceO  #new-calls booked card      FORMDQ1 (form-disqualified answer = red flag first line; qualifying answer = no flag; card <= 2000 chars, pings kept), FORMDQ1b (setter booked = "This was manually setter booked."; setter call transcript reasons under the flag)
 """
 import datetime as dt
+import json
 import os
 import sys
 import unittest
@@ -374,3 +376,181 @@ class PrecallDndBookers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------- #new-calls card: form-disqualified flag ----------
+CARD = "5UPzP8bovSe1DceO"
+DQ_BIZ = ["Software, SaaS or tech company", "Prop firm or trading platform",
+          "Agency, consulting or service provider", "Affiliate or partnership seeker"]
+OK_BIZ = ["Full-time trader building a trading education business", "Trading community or Discord owner",
+          "Trading content creator or influencer", "Something else", ""]
+DQ_SIT = "None of these apply to me"
+OK_SIT = ["I run a trading community that's already generating revenue", "", "—"]
+PINGS = "\n\n<@&111> <@&222>"
+
+
+def card(biz, sit, filler=0):
+    content = ("**Booked By:** Calendly (no form attribution)\n\n**Name:** A\n\n" + "x" * filler +
+               "\n\n**What they are now**\n—\n\n**Liquid to invest**\n—" + PINGS)
+    cfs = [{"id": "CF_BIZ_TYPE", "value": biz}, {"id": "CF_SITUATION", "value": sit}]
+    return n8n_node.run(n8n_node.code(CARD, "Add Business To Card"),
+                        nodes={"GHL GET Contact": [{"contact": {"customFields": cfs}}]},
+                        input_items=[{"content": content}])[0]
+
+
+@needs_node
+class NewCallsDqFlag(unittest.TestCase):
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(DQ_BIZ), st.sampled_from(OK_SIT + [DQ_SIT]), st.sampled_from(["", " ", "  "]),
+           st.booleans(), st.integers(0, 1990))
+    def test_dq_biz_flags_first_line(self, biz, sit, pad, upper, filler):
+        """FORMDQ1: Andy 16 Dec, a prop firm (or other DQ answer) booked anyway is flagged at the top of the card."""
+        b = pad + (biz.upper() if upper else biz) + pad
+        out = card(b, sit, filler)
+        self.assertTrue(out["formDq"])
+        self.assertTrue(out["content"].startswith("🔴 **DISQUALIFIED ON THE FORM"))
+        self.assertLessEqual(len(out["content"]), 2000)
+        self.assertTrue(out["content"].endswith(PINGS))
+
+    @settings(max_examples=30, deadline=None)
+    @given(st.sampled_from(OK_BIZ))
+    def test_dq_situation_flags(self, biz):
+        out = card(biz, DQ_SIT)
+        self.assertTrue(out["formDq"])
+        self.assertIn(DQ_SIT, out["content"].split("\n")[0])
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(OK_BIZ), st.sampled_from(OK_SIT), st.integers(0, 1990))
+    def test_qualifying_answers_never_flagged(self, biz, sit, filler):
+        out = card(biz, sit, filler)
+        self.assertFalse(out["formDq"])
+        self.assertNotIn("DISQUALIFIED", out["content"])
+
+
+def run_card_node(node, nodes, item):
+    return n8n_node.run(n8n_node.code(CARD, node), nodes=nodes, input_items=[item])[0]
+
+
+def flagged(biz="Prop firm or trading platform"):
+    return card(biz, "")
+
+
+@needs_node
+class NewCallsDqSetter(unittest.TestCase):
+    @settings(max_examples=40, deadline=None)
+    @given(st.sampled_from(DQ_BIZ), st.sampled_from(["https://api.calendly.com/users/u1", ""]),
+           st.sampled_from(["", "setter.nathan", "bg1.1.2.x"]))
+    def test_setter_booked_dq_says_so(self, biz, scheduled_by, su):
+        """FORMDQ1b: Andy 16 Dec, a DQ lead booked by a setter (Calendly scheduled-by or setter link) says
+        "This was manually setter booked." in the red flag; self-booked DQ leads keep "Check why"."""
+        inv = {"resource": {"tracking": {"salesforce_uuid": su}, "invitee_scheduled_by": scheduled_by or None}}
+        out = run_card_node("Add Meta Ad Set", {"Calendly GET Invitee": [inv], "GHL GET Contact": [{"contact": {}}]},
+                            flagged(biz))
+        first = out["content"].split("\n")[0]
+        setter = bool(scheduled_by) or su.startswith("setter.")
+        self.assertEqual("This was manually setter booked." in first, setter)
+        self.assertEqual("Check why they were booked" in first, not setter)
+        self.assertEqual(out["formDqSetter"], setter)
+
+    @settings(max_examples=20, deadline=None)
+    @given(st.sampled_from(OK_BIZ), st.sampled_from(["https://api.calendly.com/users/u1", ""]))
+    def test_qualified_lead_never_gets_setter_flag(self, biz, scheduled_by):
+        inv = {"resource": {"tracking": {}, "invitee_scheduled_by": scheduled_by or None}}
+        out = run_card_node("Add Meta Ad Set", {"Calendly GET Invitee": [inv], "GHL GET Contact": [{"contact": {}}]},
+                            card(biz, ""))
+        self.assertNotIn("setter booked", out["content"])
+        self.assertFalse(out["formDqSetter"])
+
+    def _stl(self, item, calls):
+        item = dict(item, contactId="c1", phone="+15550100000")
+        nodes = {"Ad Names + Cost": [item], "Mark Reschedule": [{"isReschedule": False}],
+                 "Post Discord Webhook": [{"id": "m1", "timestamp": "2026-12-16T16:31:52Z"}],
+                 "PB Calls BG Line": [calls], "PB Calls Reactivation Line": [[]],
+                 "GHL GET Contact": [{"contact": {"dateAdded": "2026-12-16T16:19:57Z"}}]}
+        return n8n_node.run(n8n_node.code(CARD, "Setter + STL Check"), nodes=nodes, input_items=[{}])[0]
+
+    @settings(max_examples=30, deadline=None)
+    @given(st.sampled_from(DQ_BIZ), st.text(alphabet="abc .,", min_size=0, max_size=120))
+    def test_transcript_reasons_on_dq_card(self, biz, reason):
+        """FORMDQ1b: the setter call transcript is read for reasons and they land under the red flag."""
+        call = {"to_number": "+15550100000", "answered_at": "2026-12-16T16:34:23Z", "ended_at": "2026-12-16T16:38:00Z",
+                "duration_seconds": 200, "transcript": "Prospect: I run a Discord with paying members. " * 10}
+        s = self._stl(flagged(biz), [call])
+        self.assertTrue(s["askDq"] and s["askTranscript"] and s["edit"])
+        self.assertIn(biz, s["openaiBody"]["messages"][0]["content"])
+        oai = {"choices": [{"message": {"content": json.dumps({"dq_reasons": reason})}}]}
+        f = n8n_node.run(n8n_node.code(CARD, "Fill Answers From Call"), nodes={"Setter + STL Check": [s]},
+                         input_items=[oai])[0]
+        head = f["content"].split("\n\n")[0].split("\n")
+        self.assertTrue(head[0].startswith("🔴"))
+        self.assertTrue(head[1].startswith("**Why booked anyway (from the setter call):** "))
+        if not reason.strip():
+            self.assertIn("not covered on the call", head[1])
+        self.assertEqual(f["content"].count("**Why booked anyway"), 1)
+
+    def test_no_transcript_yet_waits_then_rechecks(self):
+        """FORMDQ1c: transcripts are often not ready 8 min after booking; the card says it is waiting and the
+        later pass fills the reasons or says none was found."""
+        s = self._stl(flagged(), [])
+        self.assertFalse(s["askDq"])
+        self.assertTrue(s["dqLater"])
+        wait = "**Why booked anyway:** waiting for the setter call transcript"
+        self.assertIn(wait, s["content"].split("\n\n")[0])
+        call = {"to_number": "+15550100000", "answered_at": "2026-12-16T16:34:23Z", "ended_at": "2026-12-16T16:45:00Z",
+                "duration_seconds": 600, "transcript": "Prospect: I run a Discord with paying members. " * 10}
+        later = lambda calls: n8n_node.run(n8n_node.code(CARD, "DQ Reasons Later"), nodes={
+            "Setter + STL Check": [s], "Ad Names + Cost": [flagged()],
+            "PB Calls BG Line (DQ)": [calls], "PB Calls Reactivation Line (DQ)": [[]]}, input_items=[{}])
+        none = later([])[0]
+        self.assertFalse(none["ask"])
+        self.assertIn("no setter call transcript found", none["content"])
+        self.assertNotIn(wait, none["content"])
+        got = later([call])[0]
+        self.assertTrue(got["ask"])
+        self.assertIn("Prop firm or trading platform", got["openaiBody"]["messages"][0]["content"])
+        oai = {"choices": [{"message": {"content": json.dumps({"dq_reasons": "Runs a paid Discord"})}}]}
+        f = n8n_node.run(n8n_node.code(CARD, "DQ Reasons Fill"), nodes={"DQ Reasons Later": [got]}, input_items=[oai])[0]
+        self.assertIn("**Why booked anyway (from the setter call):** Runs a paid Discord", f["content"])
+        self.assertNotIn(wait, f["content"])
+        self.assertLessEqual(len(f["content"]), 2000)
+
+    def test_later_pass_silent_when_nothing_waits(self):
+        s = self._stl(card("Trading community or Discord owner", ""), [])
+        out = n8n_node.run(n8n_node.code(CARD, "DQ Reasons Later"), nodes={
+            "Setter + STL Check": [s], "Ad Names + Cost": [{}],
+            "PB Calls BG Line (DQ)": [[]], "PB Calls Reactivation Line (DQ)": [[]]}, input_items=[{}])
+        self.assertEqual(out, [])
+
+    @settings(max_examples=30, deadline=None)
+    @given(st.integers(1500, 1990))
+    def test_reasons_never_cost_filled_answers(self, filler):
+        """Review fix: the reasons line is added last and only if it fits."""
+        item = card("Prop firm or trading platform", "", filler)
+        call = {"to_number": "+15550100000", "answered_at": "2026-12-16T16:34:23Z", "ended_at": "2026-12-16T16:38:00Z",
+                "duration_seconds": 200, "transcript": "Prospect: I run a Discord with paying members. " * 10}
+        s = self._stl(item, [call])
+        oai = {"choices": [{"message": {"content": json.dumps({"what_they_are_now": "500 members",
+                                                                "dq_reasons": "r" * 300})}}]}
+        f = n8n_node.run(n8n_node.code(CARD, "Fill Answers From Call"), nodes={"Setter + STL Check": [s]},
+                         input_items=[oai])[0]
+        self.assertLessEqual(len(f["content"]), 2000)
+        no_dq = n8n_node.run(n8n_node.code(CARD, "Fill Answers From Call"),
+                             nodes={"Setter + STL Check": [dict(s, askDq=False)]}, input_items=[oai])[0]
+        self.assertEqual("500 members" in f["content"], "500 members" in no_dq["content"])
+
+    @settings(max_examples=20, deadline=None)
+    @given(st.sampled_from(OK_BIZ))
+    def test_qualified_lead_no_dq_lines_from_call(self, biz):
+        s = self._stl(card(biz, ""), [])
+        self.assertNotIn("Why booked anyway", s["content"])
+        self.assertFalse(s["askDq"])
+
+    def test_reasons_asked_even_when_no_blank_answers(self):
+        """FORMDQ1b: answers all filled still reads the transcript for the DQ reasons."""
+        item = flagged()
+        item["content"] = item["content"].replace("—", "filled")
+        call = {"to_number": "+15550100000", "answered_at": "2026-12-16T16:34:23Z", "ended_at": "2026-12-16T16:38:00Z",
+                "duration_seconds": 200, "transcript": "Prospect: I run a Discord with paying members. " * 10}
+        s = self._stl(item, [call])
+        self.assertEqual(s["blanks"], [])
+        self.assertTrue(s["askDq"] and s["askTranscript"])

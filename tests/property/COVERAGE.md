@@ -23,6 +23,8 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Calendly window: smallest of 48..168 h with 8 open slots; base date rules kept | Dynamic window 3a440u77x6M5moZd (1bfb2f4f) | BookingWindow |
 | Closers.io review: Monday covers Sat+Sun; each held sales call once | 4sFV0isV8GHMypzI (46946262) | CloserReview |
 | DND-BOOKER-1: booking texts reach a booker whose only DND is the old global flag (every channel inactive, no STOP tag); any active SMS/iMessage/All DND (any key case), STOP tag, suppression tag (reactivation-do-not-send, suppress-optout-dnd, dialer-off, bf-gmail-stop, jay-remove-from-blasts), ANY past inbound reply or a do-not-call note blocks; unread history = skip | Pre-call texts v2 GzG0PLDi52ILc2r1 (6a5e8466) | PrecallDndBookers |
+| FORMDQ1: a lead whose Typeform answer hit the DQ screen (SaaS, prop firm, agency, affiliate, or "None of these apply to me") gets a red DISQUALIFIED ON THE FORM first line on the #new-calls card; qualifying answers never flagged; card stays <= 2000 chars with role pings (Andy 16 Dec, Philip Wolny) | Booked Call Discord 5UPzP8bovSe1DceO (ef6ed6b3; 04bfdfd0) | test_n8n_fixes.NewCallsDqFlag |
+| FORMDQ1b: a form-disqualified lead booked by a setter (Calendly invitee_scheduled_by, setter link, or credited setter call) says "This was manually setter booked." in the flag; the setter call transcript gives "Why booked anyway" under it (or "waiting", re-checked ~35 min after booking: FORMDQ1c) (Andy 16 Dec) | same (04bfdfd0; e1c79fbc) | test_n8n_fixes.NewCallsDqSetter |
 
 ## Memory rules now in code (.claude/skills/house-rules/scripts/)
 
