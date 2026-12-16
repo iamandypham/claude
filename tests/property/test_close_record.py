@@ -55,14 +55,25 @@ def pay(pid_, amount, day, refunded=0, email=None, status="succeeded", _id=None)
             "occurredAt": ms(day, 18), "status": status, "customerEmail": email, "customerName": "ZZTEST Buyer"}
 
 
-def close_nodes(rows, jay=(), louis=(), prospects=(), pays=(), base_pays=None):
+def close_nodes(rows, jay=(), louis=(), prospects=(), pays=(), base_pays=None, fathom=()):
     n = nodes(rows=rows, pays=base_pays if base_pays is not None else [])
     n["Close calls Jay"] = [{"data": list(jay), "hasMore": False}]
     n["Close calls Louis"] = [{"data": list(louis), "hasMore": False}]
     n["Close prospects"] = [{"_id": p, "email": e, "aliasEmails": [], "name": "ZZTEST Lead", "phone": "+15550000000"}
                             for p, e in prospects] or [{"error": "not found"}]
     n["Close payments 75d"] = [{"data": list(pays), "hasMore": False}]
+    n["Close Fathom meetings"] = [{"items": list(fathom), "next_cursor": None}]
     return n
+
+
+def fmeet(rid, day, invitees=(), by="jay@businessgrowr.com", mins=40, title="DFY Guarantee Demo", hour_et=15):
+    """A Fathom meeting as GET /external/v1/meetings returns it (CR-FATHOM)."""
+    import datetime as dt
+    s = dt.datetime.fromtimestamp(ms(day, hour_et) / 1000, tz=dt.timezone.utc)
+    return {"recording_id": rid, "title": title, "recording_start_time": s.isoformat().replace("+00:00", "Z"),
+            "recording_end_time": (s + dt.timedelta(minutes=mins)).isoformat().replace("+00:00", "Z"),
+            "recorded_by": {"email": by, "name": by.split("@")[0]},
+            "calendar_invitees": [{"email": e, "is_external": True} for e in invitees]}
 
 
 @needs_node
@@ -88,6 +99,61 @@ class CloseRecord(unittest.TestCase):
         self.assertEqual((by["2026-12-09"]["recorded"], by["2026-12-09"]["closer"]), (False, "unknown"))
         self.assertFalse(by["2026-12-08"]["recorded"])
         self.assertTrue(all(c["showed"] is True for c in rec["calls"]))
+
+    def test_fathom_recording_counts_as_recorded(self):
+        """CR-FATHOM (Close cards 1221523068094329 / 1221523047442136, 16 Dec): Jay and Louis record in Fathom only."""
+        n = close_nodes([trow("a@zz.test", "2026-12-10"), trow("b@zz.test", "2026-12-09"), trow("c@zz.test", "2026-12-08"),
+                         trow("d@zz.test", "2026-12-07", name="Dana Quill"), trow("e@zz.test", "2026-12-06")],
+                        prospects=[("pB", "b@zz.test")],
+                        jay=[call("cx", "pB", "2026-12-12", secs=120)],  # short call: prospect read, no Callix match
+                        fathom=[fmeet(101, "2026-12-10", ["A@zz.test", "jay@businessgrowr.com"]),
+                                fmeet(102, "2026-12-09", ["b@zz.test"], by="louis@businessgrowr.com"),
+                                fmeet(103, "2026-12-08", ["c@zz.test"], mins=5),  # under 10 min
+                                fmeet(104, "2026-12-07", [], title="Dana Quill: DFY demo"),  # name in title, same day
+                                fmeet(105, "2026-12-06", ["e@zz.test"], by="someone@else.test")])  # not a closer
+        rec, _, _ = self.run_close(n)
+        by = {c["call_date"]: c for c in rec["calls"]}
+        self.assertEqual((by["2026-12-10"]["recorded"], by["2026-12-10"]["recorded_via"], by["2026-12-10"]["closer"],
+                          by["2026-12-10"]["fathom_recording_id"]), (True, "fathom", "Jay", "101"))
+        self.assertEqual((by["2026-12-09"]["recorded"], by["2026-12-09"]["closer"]), (True, "Louis"))
+        self.assertFalse(by["2026-12-08"]["recorded"])
+        self.assertEqual(by["2026-12-07"]["fathom_recording_id"], "104")
+        self.assertEqual((by["2026-12-06"]["recorded"], by["2026-12-06"]["closer"]), (False, "unknown"))
+        self.assertEqual((rec["counts"]["recorded"], rec["counts"]["recorded_fathom"]), (3, 3))
+        self.assertTrue(rec["sources"]["close_fathom"]["ok"])
+        blob = json.dumps(rec)
+        self.assertNotIn("zz.test", blob)
+        self.assertNotIn("Quill", blob)
+
+    def test_fathom_recording_used_once_and_callix_first(self):
+        """A recording that matches a Callix-matched row is used up there; a lead's next-day row can't take it."""
+        n = close_nodes([trow("a@zz.test", "2026-12-10"), trow("a@zz.test", "2026-12-11")],
+                        jay=[call("c1", "pA", "2026-12-10")], prospects=[("pA", "a@zz.test")],
+                        fathom=[fmeet(201, "2026-12-10", ["a@zz.test"])])
+        rec, _, _ = self.run_close(n)
+        by = {c["call_date"]: c for c in rec["calls"]}
+        self.assertEqual((by["2026-12-10"]["recorded_via"], by["2026-12-10"]["callix_call_id"], by["2026-12-10"]["fathom_recording_id"]),
+                         ("callix", "c1", "201"))
+        self.assertEqual((by["2026-12-11"]["recorded"], by["2026-12-11"]["fathom_recording_id"]), (False, None))
+
+    def test_fathom_prospect_alias_email_and_ambiguous_name(self):
+        n = close_nodes([trow("a@zz.test", "2026-12-10"), trow("x@zz.test", "2026-12-09", name="Sam Roe")],
+                        prospects=[("pA", "a@zz.test")], jay=[call("cs", "pA", "2026-12-10", secs=100)],
+                        fathom=[fmeet(301, "2026-12-11", ["alias@zz.test"]),
+                                fmeet(302, "2026-12-09", [], title="Sam Roe demo"), fmeet(303, "2026-12-09", [], title="Sam Roe call 2")])
+        n["Close prospects"] = [{"_id": "pA", "email": "a@zz.test", "aliasEmails": ["alias@zz.test"], "name": "ZZTEST"}]
+        rec, _, _ = self.run_close(n)
+        by = {c["call_date"]: c for c in rec["calls"]}
+        self.assertEqual(by["2026-12-10"]["fathom_recording_id"], "301")  # prospect alias email, 1 day off
+        self.assertFalse(by["2026-12-09"]["recorded"])  # two recordings fit the name: not attached
+
+    def test_fathom_read_failure_changes_no_row_and_flags(self):
+        n = close_nodes([trow("a@zz.test", "2026-12-10")], fathom=[fmeet(401, "2026-12-10", ["a@zz.test"])])
+        n["Close Fathom meetings"] = [{"error": "401"}]
+        rec, data, _ = self.run_close(n)
+        self.assertFalse(rec["calls"][0]["recorded"])
+        self.assertFalse(rec["sources"]["close_fathom"]["ok"])
+        self.assertTrue(any("Fathom read failed" in i["text"] for i in data["issues"] if i["rule"] == "DH-CLOSE"))
 
     def test_each_callix_call_used_once_and_other_reps_ignored(self):
         n = close_nodes([trow("a@zz.test", "2026-12-10"), trow("a@zz.test", "2026-12-11")],
