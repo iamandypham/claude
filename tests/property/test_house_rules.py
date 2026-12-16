@@ -425,3 +425,17 @@ class ScriptCopy(unittest.TestCase):
 
     def test_here_is_an_example_passes(self):
         self.assertEqual(copy_rules.script_problems("Here's an example. FiFi grew her community fast.\n[screen: FiFi proof]"), [])
+
+
+class Financing(unittest.TestCase):
+    """FINANCE-WITH-PRICE (dreaming 241, Andy 15 Dec): financing never in the same sentence as the price."""
+    @given(st.sampled_from(["financing", "a payment plan", "installments", "Klarna"]),
+           st.sampled_from(["$12,000", "12k", "the price", "the investment"]))
+    def test_flagged_same_sentence(self, fin, price):
+        line = f"It's {price} and we can do {fin} if needed."
+        for f in (copy_rules.message_problems, copy_rules.script_problems, copy_rules.lead_followup_problems):
+            self.assertTrue(any(p.startswith("FINANCE") for p in f(line)))
+
+    def test_separate_sentences_pass(self):
+        ok = "The investment is $12,000. If money comes up as the objection, offer a payment plan."
+        self.assertEqual(copy_rules.financing_problems(ok), [])

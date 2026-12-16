@@ -18,7 +18,7 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       the report but not K1.
   K1  set_thread_resolved(true): every Slite write this session has a KB Change Log row
       (append-blocks paragraph "YYYY-MM-DD · ...").
-  A1  Texts and emails out (Project Blue / Gmail / GHL conversations send): only in a session
+  A1  (needs a real wake from Andy/Louis, read by principal_info; dreaming 236) Texts and emails out (Project Blue / Gmail / GHL conversations send): only in a session
       where Andy or Louis wrote (a principal message). Routine runs and thread-to-thread asks
       never message people on their own.
   C1  git commit: sh tools/check.sh must pass first (CLAUDE.md).
@@ -173,10 +173,10 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       /mnt/project-files/design/critic: winner scored first, ours >= winner total and 4+ on real and legible, no hard
       fails, side-by-side sheet built, and the exact bytes (sha256) or the published id/url covered. Charts and
       evidence screenshots pass with an explicit `exempt` record.
-  R1  Meta writes go through n8n before Grokbot (dreaming 215; lesson 11 Dec, the Dmytrii swap sat
-      85 min on an unanswered Grokbot job). A Grokbot operate/ask job that changes Meta ads, ad sets,
-      creatives or budgets is blocked until this session tried the n8n route (a temp workflow with the
-      account's credential + log table: create/test/execute in n8n). Switch routes after 10 min.
+  R1  Meta writes never go through Grokbot (dreaming 215, tightened by 237; lessons 11 Dec Dmytrii swap
+      sat 85 min on a Grokbot job, 15 Dec Grokbot held approved changes for its own card). A Grokbot
+      operate/ask job that changes Meta ads, ad sets, creatives or budgets is always blocked: use a guarded
+      one-shot n8n workflow (allow-listed ids/values, credential + log table), then read the change back.
 
 Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
 always explains itself. Tests: .claude/hooks/test_project_rules.py.
@@ -189,7 +189,6 @@ import subprocess
 import sys
 
 ROUTINE_MARK = "one scheduled run of the routine"
-PRINCIPAL_MARK = 'from="human" ' + 'trust="principal"'
 SLITE_WRITES = {
     "mcp__Slite__append-blocks", "mcp__Slite__update-note", "mcp__Slite__edit-document",
     "mcp__Slite__modify-block", "mcp__Slite__modify-range", "mcp__Slite__remove-blocks",
@@ -449,7 +448,6 @@ META_CHANGE = re.compile(r"\b(launch|load|create|duplicate|swap|publish|turn on|
 SIGNAL_TEXT = re.compile(r"validate_pixel|adspixels|test_event|events_received|/events\b|pixel[_ ]?(check|events|read)"
                          r"|conversion[_ ]?events?|capi[_ ]log", re.I)
 GROKBOT_JOB = {"mcp__n8n__operate", "mcp__n8n__ask_grokbot"}
-N8N_ROUTE = re.compile(r"^mcp__n8n-[0-9a-f]+__(create_workflow_from_code|update_workflow|test_workflow|execute_workflow)$")
 N8N_RUN = re.compile(r"^mcp__n8n-[0-9a-f]+__(test_workflow|execute_workflow|publish_workflow|create_workflow_from_code|update_workflow)$")
 
 
@@ -504,11 +502,10 @@ def r1(tool, inp, uses):
     blob = json.dumps(inp)
     if not (META_WORD.search(blob) and META_CHANGE.search(blob)):
         return None
-    if any(N8N_ROUTE.match(n) for n, _ in uses):
-        return None
-    return ("R1: Meta ad changes go through n8n first (dreaming 215): build a temp n8n workflow with the "
-            "account's Meta credential and a log table, test it, run it, read the change back. Use Grokbot "
-            "only if that route fails, and if Grokbot hasn't answered in 10 minutes, switch back.")
+    return ("R1: Meta ad changes never go through Grokbot (dreaming 237; Andy 15 Dec: \"Do the changes yourself. "
+            "Don't do it through Grokbot.\"). Make them in a guarded one-shot n8n workflow that allow-lists the "
+            "ids and values, with the account's Meta credential and a log table; read the change back before "
+            "you say it is live.")
 
 
 # W1-W3: wrap-up, promised checks, ban wording
@@ -1449,7 +1446,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
         return None
     if SEND_TOOLS.match(tool) or (tool == "mcp__GoHighLevel__execute_operation"
                                   and GHL_SEND.search(json.dumps(inp))):
-        if PRINCIPAL_MARK in text:
+        if said:  # A1 (dreaming 236): a real wake from Andy/Louis, never the prompt snapshot's example text
             return None
         return ("A1: no message from Andy or Louis in this session, so nothing goes out to a lead or "
                 "client from here. Draft it and ask for the go in the project chat.")

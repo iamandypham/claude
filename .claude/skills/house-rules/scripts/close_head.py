@@ -14,7 +14,7 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
               14% and 20% marks.
   CH-COVER    recorded share of held calls per closer (14 days). A closer under COVER_MIN with 3+ held calls = a
               [Close→Data] card: those calls are invisible to grading (Jay's notetaker missed 83 meetings).
-  CH-NEAR     near-miss = closable (showed, trading fit, money stated before price, wants now), unpaid, call within
+  CH-NEAR     near-miss = closable (showed, trading fit, money stated before price; timing is an objection, CH-CLOSABLE), unpaid, call within
               NEAR_DAYS, not marked final no, and no recorded follow-up call. Listed with its stopper. Re-close messages
               are DRAFTS; sending needs Andy or Louis (gated).
   CH-LEVERS   per closer, on closable calls in the window (5+): rate of each lever from the deep dive and Dec read:
@@ -146,7 +146,10 @@ def tier(c):
 
 
 def closable(c):
-    return bool(c.get("showed") is True and c.get("fit") and c.get("money_stated") and c.get("wants_now"))
+    """CH-CLOSABLE (dreaming 239; Andy 15 Dec: "'want to start later' does not mean they're not closable, that's an
+    objection"): held + fit + able to pay. Timing, partner and trust are objections (the stopper), never
+    disqualifiers, so wants_now is not read here."""
+    return bool(c.get("showed") is True and c.get("fit") and c.get("money_stated"))
 
 
 def by(calls, key):

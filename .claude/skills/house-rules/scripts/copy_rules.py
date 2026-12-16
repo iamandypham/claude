@@ -64,7 +64,7 @@ def lead_followup_problems(text):
     p += ["LEAD-VOICE guarantee: " + h for h in _hits(GUARANTEE, text)]
     p += ["LEAD-VOICE: " + h for h in _hits(WE_RUN_ADS, text, negatable=True)]
     p += ["NO-CHECK: " + h for h in _hits(CHECK, text)]
-    return p
+    return p + financing_problems(text)
 
 
 UTC_TIME = re.compile(r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:UTC|GMT)\b|\b20\d\d-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z\b"
@@ -178,7 +178,7 @@ def script_problems(text):
             if n > SCRIPT_MAX_WORDS:
                 p.append(f"SCRIPT-LONG ({n} words): " + sent.strip()[:80])
     p += ["SCRIPT-RANKING: " + h for h in _hits(RANKING, text)]
-    return p
+    return p + financing_problems(text)
 
 # MESSAGE (dreaming 192, Andy 10 Dec "apply all"; lessons 9 Dec candidate replies + sales-team post, eval F-052):
 # notes to the team or to candidates state findings plainly; no assignments, prep asks or hype framing.
@@ -186,8 +186,19 @@ TEACHER = re.compile(r"\bhomework\b|\bthe\s+catch\b|\bcome\s+ready\s+to\b|\bbefo
                      r"|\bstart\s+to\s+finish\b", re.I)
 
 
+# FINANCE (dreaming 241; Andy 15 Dec: financing only after the lead raises a money objection, never in the same
+# sentence as the price): any team script, message or follow-up that puts financing next to a price is flagged.
+FINANCING = re.compile(r"\b(financ\w*|payment\s+plans?|installments?|split\s+(?:it|the\s+payment)|klarna|affirm)\b", re.I)
+PRICE = re.compile(r"\$\s?\d|\b\d+\s?k\b|\b(price|pricing|investment|costs?|fee)\b", re.I)
+
+
+def financing_problems(text):
+    return ["FINANCE-WITH-PRICE: " + s.strip()[:80] for s in _SENT.findall(text)
+            if FINANCING.search(s) and PRICE.search(s)]
+
+
 def message_problems(text):
-    return ["MSG-VOICE: " + h for h in _hits(TEACHER, text)]
+    return ["MSG-VOICE: " + h for h in _hits(TEACHER, text)] + financing_problems(text)
 
 # CLIENT-SCRIPT (dreaming 191, rule G20a; lessons 9 Dec Daniel Ho ads, eval F-051): every client ad script
 # starts from a category winner ad and names it on its first line.
