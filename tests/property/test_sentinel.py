@@ -210,6 +210,24 @@ class Rerun(unittest.TestCase):
         for head in self.HEADS:
             self.assertGreaterEqual(sentinel.DEFAULT_CAPS[head], sentinel.RERUN_LAST_H - sentinel.RERUN_FIRST_H + 1)
 
+    def test_cli_prev_flag_parses(self):
+        """SW-RERUN CLI: `rerun-check <head> <verdict.json> --prev "<blocked>"` (the documented form) used to crash
+        parsing "--prev" as the time (16 Dec 2026 Data head 8 AM rerun)."""
+        import os
+        import subprocess
+        import sys
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"health": 90, "fixes": [{"owner": "data-head"}]}, f)
+        try:
+            for extra in (["--prev", "1 data fix(es) open"], ["2026-12-16T13:08:00Z", "--prev", "x"]):
+                out = subprocess.run([sys.executable, sentinel.__file__, "rerun-check", "data-head", f.name, *extra],
+                                     capture_output=True, text=True)
+                self.assertNotIn("Traceback", out.stderr)
+                self.assertIn(out.returncode, (0, 1))
+        finally:
+            os.unlink(f.name)
+
     def test_data_fix_wakes_the_blocked_head(self):
         row = sentinel.rerun_event("ads-head", "data fixed: S2 booking counts", self.AT)
         self.assertEqual(row["owner"], "ads-head")
