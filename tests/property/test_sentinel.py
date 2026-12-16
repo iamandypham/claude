@@ -23,7 +23,7 @@ NOW = dt.datetime(2026, 12, 15, 17, 20, tzinfo=dt.timezone.utc)  # 12:20 PM ET T
 NOW_MS = int(NOW.timestamp() * 1000)
 TODAY_ET = "2026-12-15"
 CTL_ON = [{"key": "swarm", "mode": "on", "changed_at": "2026-12-14T02:22:30Z"}]
-SIGNALS = ["kill_line", "leads_pace", "test_booking", "cpbc_band", "roas_band", "payment", "hq_card"]
+SIGNALS = ["kill_line", "leads_pace", "test_booking", "cpbc_band", "roas_band", "payment", "hq_card", "rerun"]
 OWNERS = ["ads-head", "show-head", "close-head", "cash-head", "none", "data-head"]
 
 event = st.fixed_dictionaries({
@@ -153,6 +153,67 @@ class Dispatch(unittest.TestCase):
             self.assertEqual(row["event_key"], "hq:1221")
         else:
             self.assertIsNone(row)
+
+
+class Rerun(unittest.TestCase):
+    """SW-RERUN (Andy 15 Dec 2026 11:14 PM ET: heads run "as many times as possible in a day as needed to improve" their
+    scoreboard)."""
+    HEADS = ["ads-head", "show-head", "close-head", "data-head"]
+    AT = dt.datetime(2026, 12, 15, 15, 30, tzinfo=dt.timezone.utc)  # 10:30 AM ET
+
+    def test_held_work_reruns_next_hour(self):
+        row = sentinel.rerun_check("ads-head", {"held": [{"id": "1"}], "account": {"cpbc_7d": 200}}, self.AT)
+        self.assertEqual(row["event_key"], "rerun:ads-head:2026-12-15T11")
+        self.assertEqual(row["owner"], "ads-head")
+        self.assertEqual(row["created_at"], "2026-12-15T16:01:00+00:00")  # 11:01 AM ET, after the asking run's hour
+
+    def test_behind_goal_only_reruns_later(self):
+        row = sentinel.rerun_check("show-head", {"show_rate_7d": 0.31}, self.AT)
+        self.assertEqual(row["event_key"], "rerun:show-head:2026-12-15T12")
+
+    def test_same_blocks_back_off(self):
+        v = {"held": [1, 2], "close_rate_30d": 0.25}
+        first = sentinel.rerun_check("close-head", v, self.AT)
+        prev = json.loads(first["payload"])["blocked"]
+        again = sentinel.rerun_check("close-head", v, self.AT, prev_blocked=prev)
+        self.assertEqual(again["event_key"], "rerun:close-head:2026-12-15T12")
+
+    @given(st.sampled_from(HEADS))
+    def test_on_goal_and_nothing_blocked_never_reruns(self, head):
+        good = {"account": {"cpbc_7d": 240}, "roas": {"behind": False}, "show_rate_7d": 0.65, "close_rate_30d": 0.22,
+                "health": 95, "held": [], "fixes": []}
+        self.assertIsNone(sentinel.rerun_check(head, good, self.AT))
+
+    @given(st.sampled_from(HEADS), st.integers(0, 23), st.integers(0, 59))
+    def test_never_outside_hours_or_tomorrow(self, head, h, m):
+        now = dt.datetime(2026, 12, 15, h, m, tzinfo=sentinel.ET)
+        row = sentinel.rerun_check(head, {"held": [1]}, now)
+        if row:
+            at = dt.datetime.fromisoformat(row["created_at"]).astimezone(sentinel.ET)
+            self.assertTrue(sentinel.RERUN_FIRST_H <= at.hour <= sentinel.RERUN_LAST_H)
+            self.assertEqual(at.date(), now.date())
+            self.assertGreater(at.strftime("%Y-%m-%dT%H"), now.strftime("%Y-%m-%dT%H"))  # never the asking run's hour
+
+    def test_data_head_own_open_fixes_rerun(self):
+        v = {"health": 95, "fixes": [{"owner": "data-head"}, {"owner": "jay"}]}
+        self.assertIn("1 data fix", sentinel.rerun_check("data-head", v, self.AT)["summary"])
+        self.assertIsNone(sentinel.rerun_check("data-head", {"health": 95, "fixes": [{"owner": "jay"}]}, self.AT))
+
+    def test_future_rerun_waits_then_wakes_once(self):
+        row = sentinel.rerun_check("ads-head", {"held": [1]}, self.AT)
+        early = sentinel.dispatch([row], [], CTL_ON, self.AT + dt.timedelta(minutes=10))
+        self.assertEqual((early["wakes"], early["records"]), ([], []))  # stays pending, no record
+        later = sentinel.dispatch([row], [], CTL_ON, self.AT + dt.timedelta(minutes=35))
+        self.assertEqual([w["head"] for w in later["wakes"]], ["ads-head"])
+
+    def test_default_caps_allow_a_wake_every_hour(self):
+        for head in self.HEADS:
+            self.assertGreaterEqual(sentinel.DEFAULT_CAPS[head], sentinel.RERUN_LAST_H - sentinel.RERUN_FIRST_H + 1)
+
+    def test_data_fix_wakes_the_blocked_head(self):
+        row = sentinel.rerun_event("ads-head", "data fixed: S2 booking counts", self.AT)
+        self.assertEqual(row["owner"], "ads-head")
+        self.assertIsNone(sentinel.rerun_event("coordinator", "x", self.AT))  # only heads, never the coordinator
 
 
 BG = {"account_id": sentinel.ACCOUNT, "status": "ACTIVE", "effective_status": "ACTIVE", "daily_budget": 30000}
