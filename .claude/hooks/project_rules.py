@@ -148,6 +148,10 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       claimed a head's daily or event routine (ads-head, show-head, close-head, data-head and their -event keys),
       set_thread_resolved needs `sentinel.py rerun-check <head> <verdict.json>` run first; when it printed a row, the
       row goes to swarm_events (kopo81BC6NG7pG17) before resolving, so the head is woken again for what it left.
+  H9  Heads improve from each review (HR-FOLLOW; Andy 16 Dec 2026: "whenever you do the review, open the heads and have
+      them read the reviews, and also have them improve based on it"). In a session that claimed a head's daily or
+      event routine, set_thread_resolved needs `head_review.py follow-check <head> <verdict.json>` to have printed
+      "HR-FOLLOW ok <head>": the verdict says done/held/cant, with a note, for every item of the newest review brief.
   AK1 Confirm before acting on a statement (dreaming 231; lesson 13 Dec booking window: Andy described how the
       window already works and a thread published a 24/48h cap). An n8n workflow update/publish/restore or a GHL
       workflow write is blocked while the latest message from Andy or Louis has no ask in it (no question mark, no
@@ -1250,6 +1254,21 @@ def h8(tool, inp, uses, text=""):
     return None
 
 
+def h9(tool, inp, uses, text=""):
+    """H9 (HR-FOLLOW): a head run says what it did on every item of the newest review brief before it ends."""
+    if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
+        return None
+    key, _ = claim_of(uses, set(HEAD_DIRS) | set(EVENT_HEADS))
+    if not key or NOT_CLAIMED.search(text or ""):
+        return None
+    head = EVENT_HEADS.get(key, key)
+    if re.search(r"HR-FOLLOW ok " + re.escape(head) + r"\b", text or ""):
+        return None
+    return (f"H9 (HR-FOLLOW): add hr_followup to this run's verdict.json (status done|held|cant + note for every item of "
+            f"{head} in the newest swarm/hr/reviews/<date>.briefs.json), then run `python3 <repo>/.claude/skills/"
+            f"house-rules/scripts/head_review.py follow-check {head} <verdict.json>` until it passes.")
+
+
 def k4(tool, inp, uses, text=""):
     """K4: a seat run reads its must-read Slite pages before it resolves."""
     if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
@@ -1373,7 +1392,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text) or k4(tool, inp, uses, text=text) or k5(tool, inp)
               or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
-              or h6(tool, inp, uses, text=text) or h8(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
+              or h6(tool, inp, uses, text=text) or h8(tool, inp, uses, text=text) or h9(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
               or ak1(tool, inp, said) or sc1(tool, inp, uses) or dc1(tool, inp) or tc1(tool, inp)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:

@@ -1,5 +1,5 @@
 """Property tests for the Mon/Wed/Fri swarm head review (house-rules/scripts/head_review.py; Andy 14 Dec 2026).
-Rule ids: HR-WHEN, HR-GRADE, HR-KPI, HR-MOVES, HR-RELY, HR-DATA, HR-PICK, HR-CHANGE, HR-CARD.
+Rule ids: HR-WHEN, HR-GRADE, HR-KPI, HR-MOVES, HR-RELY, HR-DATA, HR-PICK, HR-CHANGE, HR-CARD, HR-BRIEF, HR-FOLLOW.
 """
 import datetime as dt
 import json
@@ -181,3 +181,75 @@ class Card(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _scores(**parts):
+    base = {"score": 50.0, "kpi": 0.5, "moves": 0.4, "reliability": 1.0, "data": 0.0, "kpi_latest": 0.36,
+            "kpi_target": 0.6, "flags": []}
+    base.update(parts)
+    return {"heads": {"show-head": base, "creative": {"score": None}}}
+
+
+class Brief(unittest.TestCase):
+    """HR-BRIEF: each scored head gets the items that cost it points, from its own files."""
+    VERDICT = {"data_first": {"do_now": ["Post the reconcile card"]},
+               "flags": ["SH-TRUTH: 5 move(s) held", "SH-LOW: fine"]}
+    LEDGER = [{"head": "show-head", "date": "2026-12-15", "move": "[Show→Data] reconcile", "acted": None},
+              {"head": "show-head", "date": "2026-12-18", "move": "[Show→Ads] brandnew", "acted": None},  # too new to chase
+              {"head": "close-head", "date": "2026-12-16", "move": "[Close→Show] decider absent", "acted": False},
+              {"head": "close-head", "date": "2026-12-16", "move": "[Close→Show] answered", "acted": True},
+              {"head": "close-head", "date": "2026-12-01", "move": "[Close→Show] stale", "acted": None}]
+
+    def test_items_from_gaps_moves_handoffs_kpi_and_change(self):
+        b = hr.brief(TODAY, _scores(), {"show-head": {TODAY: self.VERDICT}}, self.LEDGER,
+                     [{"head": "show-head", "date": TODAY, "target": "swarm/show-head/show-head-prompt.md"}])
+        self.assertEqual(set(b), {"show-head"})  # not-due heads get no brief
+        kinds = [i["kind"] for i in b["show-head"]["items"]]
+        self.assertEqual(kinds, ["data", "data", "chase", "answer", "kpi", "change"])
+        texts = " ".join(i["text"] for i in b["show-head"]["items"])
+        self.assertNotIn("brandnew", texts)
+        self.assertNotIn("answered", texts)
+        self.assertNotIn("stale", texts)
+        self.assertEqual(b["show-head"]["lowest"], "data")
+        self.assertEqual(len({i["id"] for i in b["show-head"]["items"]}), len(kinds))
+
+    @given(st.lists(st.text(min_size=1, max_size=30), max_size=6))
+    def test_gap_items_match_the_data_part(self, flags):
+        v = {"flags": [f"TRUTH {f}" for f in flags]}
+        b = hr.brief(TODAY, _scores(kpi=1.0), {"show-head": {TODAY: v}}, [], [])
+        n = sum(1 for i in b["show-head"]["items"] if i["kind"] == "data")
+        self.assertEqual(n, len({f"TRUTH {f}".strip()[:400] for f in flags}))
+        self.assertLessEqual(n, hr.data_gaps(v))
+
+
+class Follow(unittest.TestCase):
+    """HR-FOLLOW: a head run says done/held/cant with a note on every item of the newest brief."""
+    BRIEFS = {"date": "2026-12-16", "heads": {"ads-head": {"items": [{"id": "a1", "kind": "data", "text": "x"},
+                                                                       {"id": "b2", "kind": "answer", "text": "y"}]}}}
+
+    def test_every_item_needs_status_and_note(self):
+        self.assertTrue(hr.follow_check("ads-head", {}, self.BRIEFS, "2026-12-16"))
+        fu = {"review": "2026-12-16", "items": {"a1": {"status": "done", "note": "card 1221 comment"}}}
+        self.assertTrue(hr.follow_check("ads-head", {"hr_followup": fu}, self.BRIEFS, "2026-12-16"))
+        fu["items"]["b2"] = {"status": "held", "note": ""}
+        self.assertTrue(hr.follow_check("ads-head", {"hr_followup": fu}, self.BRIEFS, "2026-12-16"))
+        fu["items"]["b2"] = {"status": "maybe", "note": "waits on Andy's tap"}
+        self.assertTrue(hr.follow_check("ads-head", {"hr_followup": fu}, self.BRIEFS, "2026-12-16"))
+        fu["items"]["b2"]["status"] = "held"
+        self.assertEqual(hr.follow_check("ads-head", {"hr_followup": fu}, self.BRIEFS, "2026-12-16"), [])
+        fu["review"] = "2026-12-14"
+        self.assertTrue(hr.follow_check("ads-head", {"hr_followup": fu}, self.BRIEFS, "2026-12-16"))
+
+    def test_no_brief_old_brief_or_other_head_passes(self):
+        self.assertEqual(hr.follow_check("ads-head", {}, None), [])
+        self.assertEqual(hr.follow_check("show-head", {}, self.BRIEFS, "2026-12-16"), [])
+        self.assertEqual(hr.follow_check("ads-head", {}, self.BRIEFS, "2026-12-20"), [])
+        self.assertTrue(hr.follow_check("ads-head", {}, self.BRIEFS, "2026-12-19"))
+
+    def test_newest_brief_not_after_today(self):
+        with tempfile.TemporaryDirectory() as d:
+            for day in ("2026-12-14", "2026-12-16", "2026-12-18"):
+                with open(os.path.join(d, f"{day}.briefs.json"), "w") as f:
+                    json.dump({"date": day, "heads": {}}, f)
+            self.assertEqual(hr.newest_briefs("2026-12-17", d)["date"], "2026-12-16")
+            self.assertIsNone(hr.newest_briefs("2026-12-13", d))
