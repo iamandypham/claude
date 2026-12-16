@@ -307,7 +307,6 @@ def rerun_check(head, verdict, now=None, prev_blocked=None):
 
 def main(argv):
     if len(argv) >= 4 and argv[1] in ("rerun-check", "rerun-event"):
-        now = _parse(argv[4]) if len(argv) > 4 else None
         if argv[1] == "rerun-check":
             prev = None
             if "--prev" in argv:
@@ -317,7 +316,7 @@ def main(argv):
             now = _parse(argv[4]) if len(argv) > 4 else None
             row = rerun_check(argv[2], json.load(open(argv[3])), now, prev)
         else:
-            row = rerun_event(argv[2], argv[3], now)
+            row = rerun_event(argv[2], argv[3], _parse(argv[4]) if len(argv) > 4 else None)
         print(json.dumps(row))
         return 0 if row else 1
     if len(argv) >= 4 and argv[1] == "hq-event":
