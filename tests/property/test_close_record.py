@@ -195,6 +195,34 @@ class CloseRecord(unittest.TestCase):
         self.assertEqual(len(px["n"]), 2)
         self.assertNotIn("jonathan", json.dumps(r["staticData"]).lower())  # only hashes kept
 
+    def test_fathom_one_word_prospect_name_uses_first_name_pass(self):
+        """CR-FATHOM-ONE (Data head 16 Dec): Callix prospect named "Bassem" (one word) matches "Bassem's ... Demo" by first name only."""
+        row = trow("a@zz.test", "2026-12-07")
+        row[0] = "a@zz.test|+1 555-000-0000"
+        n = close_nodes([row], louis=[call("cs", "pA", "2026-12-07", rep=LOUIS, secs=277)], prospects=[("pA", "a@zz.test")],
+                        fathom=[fmeet(951, "2026-12-07", [], by="louis@businessgrowr.com",
+                                      title="Bassem's DFY Guarantee Demo Call With Louis Band", names=["Basem Romio"])])
+        n["Close prospects"][0]["name"] = "Bassem"
+        rec, _, _ = self.run_close(n)
+        c = rec["calls"][0]
+        self.assertEqual((c["recorded_via"], c["fathom_recording_id"], c["closer"]), ("fathom", "951", "Louis"))
+        self.assertEqual((rec["counts"]["fathom_name"], rec["counts"]["fathom_first_name"], rec["counts"]["rows_named"],
+                          rec["counts"]["rows_first_only"]), (0, 1, 0, 1))
+
+    def test_fathom_one_word_name_never_used_as_full_name(self):
+        """CR-FATHOM-ONE: a one-word name never matches an invitee or a title on another day, and two "Bassem" rows tie."""
+        rows = [trow("a@zz.test", "2026-12-07"), trow("b@zz.test", "2026-12-07")]
+        for r in rows:
+            r[0] = r[0].split(" | ")[0] + "|+1 555-000-0000"
+        n = close_nodes(rows, prospects=[("pA", "a@zz.test"), ("pB", "b@zz.test")],
+                        louis=[call("c1", "pA", "2026-12-07", rep=LOUIS, secs=100), call("c2", "pB", "2026-12-07", rep=LOUIS, secs=100)],
+                        fathom=[fmeet(961, "2026-12-07", [], title="Bassem's DFY Demo", names=["Bassem"]),
+                                fmeet(962, "2026-12-08", [], title="Bassem follow up")])
+        n["Close prospects"][0]["name"] = "Bassem"
+        n["Close prospects"][1]["name"] = "Bassem"
+        rec, _, _ = self.run_close(n)
+        self.assertFalse(any(c["recorded"] for c in rec["calls"]))
+
     def test_prospect_ids_refetch_entries_without_name_hashes(self):
         """CR-FATHOM-NAME v1.5.7: a cached prospect with no n (cached before v1.5.7) is fetched again once."""
         code = n8n_node.code(WF, "Close prospect ids")
