@@ -72,7 +72,8 @@ class P(unittest.TestCase):
     def test_a1_outbound(self):
         for t in ("mcp__Project_Blue__send_message", "mcp__Gmail__send_message", "mcp__Gmail__reply"):
             self.assertIn("A1", self.blocked(t, {"to": "x"}, text=ROUTINE))
-            self.assertIsNone(self.blocked(t, {"to": "x"}, text=ANDY))
+            self.assertIn("A1", self.blocked(t, {"to": "x"}, text=ANDY))  # 236: prompt example text never counts
+            self.assertIsNone(self.blocked(t, {"to": "x"}, text=ROUTINE, said="send it"))
         ghl = "mcp__GoHighLevel__execute_operation"
         self.assertIn("A1", self.blocked(ghl, {"operation": "conversations.send-a-new-message"}))
         self.assertIsNone(self.blocked(ghl, {"operation": "contacts.get-contact"}))
@@ -180,11 +181,11 @@ class P(unittest.TestCase):
         # pausing passes
         self.assertIsNone(self.blocked("mcp__Higgsfield__meta_ads_write", {"action": "pause ad set 5"}))
 
-    def test_r1_n8n_before_grokbot(self):
+    def test_r1_never_grokbot_for_meta(self):
         ask = ("mcp__n8n__operate", {"task": "Swap the Dmytrii ad destination URL to /apply-now on Meta"})
         self.assertIn("R1", self.blocked(*ask, uses=[("mcp__Callix__get_tracking_setup", {})]))
         tried = ("mcp__n8n-aed53206__test_workflow", {"workflowId": "tmp"})
-        self.assertIsNone(self.blocked(*ask, uses=[("mcp__Callix__get_tracking_setup", {}), tried]))
+        self.assertIn("R1", self.blocked(*ask, uses=[("mcp__Callix__get_tracking_setup", {}), tried]))  # 237: never Grokbot
         self.assertIsNone(self.blocked("mcp__n8n__operate", {"task": "Summarise yesterday's Discord"}))
         self.assertIn("R1", self.blocked("mcp__n8n__ask_grokbot", {"question": "raise the Meta budget on set 5 to $80"}))
 

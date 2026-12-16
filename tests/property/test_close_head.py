@@ -100,7 +100,7 @@ class Near(unittest.TestCase):
         for n in v["near_misses"]:
             self.assertLessEqual((DAY - dt.date.fromisoformat(n["call_date"])).days, 21)
         want = [c for c in calls if (DAY - dt.date.fromisoformat(c["call_date"])).days <= 21 and c["showed"] and c["fit"]
-                and c["money_stated"] and c["wants_now"] and c["cash"] is not None and c["cash"] < 2000
+                and c["money_stated"] and c["cash"] is not None and c["cash"] < 2000
                 and not c["final_no"] and not c["followup_recorded"]]  # CH-MATCH: unknown payment is never a near-miss
         self.assertEqual(len(v["near_misses"]), len(want))
         win = [c for c in calls if 0 < (DAY - dt.date.fromisoformat(c["call_date"])).days <= 30 and c["showed"]]
@@ -205,3 +205,12 @@ class Truth(unittest.TestCase):
         v = run([dict(self.near, prospect_matched=False)])
         self.assertFalse(v["near_misses"])
         self.assertIsNone(v["close_rate_30d"])
+
+
+class Closable(unittest.TestCase):
+    """CH-CLOSABLE (dreaming 239): "wants to start later" is an objection, never a disqualifier."""
+    @given(call)
+    def test_timing_never_disqualifies(self, c):
+        later = dict(c, wants_now=False)
+        self.assertEqual(ch.closable(later), ch.closable(dict(c, wants_now=True)))
+        self.assertEqual(ch.closable(c), bool(c["showed"] is True and c["fit"] and c["money_stated"]))
