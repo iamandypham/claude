@@ -14,8 +14,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIX = os.path.join(ROOT, "tests", "fixtures", "n8n")
 B1, STL, CMT, WIN, CIO = "ekl0X6e0Y67H7bFn", "BbUcL7H2AYZJ4x4W", "Z5NleLuQPXqP7jm7", "3a440u77x6M5moZd", "4sFV0isV8GHMypzI"
 PV2 = "GzG0PLDi52ILc2r1"
+CARD = "5UPzP8bovSe1DceO"
 T = "tests.property."
 MUTATIONS = [
+    (CARD, "Add Meta Ad Set", "const formDqSetter = !!card.formDq && !!(scheduledBy || setterKey);", "const formDqSetter = !!card.formDq && !!setterKey;", T + "test_n8n_fixes.NewCallsDqSetter"),
+    (CARD, "Setter + STL Check", "const askTranscript = (blanks.length > 0 || askDq) && transcript.length > 200;", "const askTranscript = blanks.length > 0 && transcript.length > 200;", T + "test_n8n_fixes.NewCallsDqSetter"),
+    (CARD, "Fill Answers From Call", "(why || 'not covered on the call')", "why", T + "test_n8n_fixes.NewCallsDqSetter"),
+    (CARD, "Add Business To Card", "'prop firm or trading platform',", "", T + "test_n8n_fixes.NewCallsDqFlag"),
+    (CARD, "Add Business To Card", "else if (DQ_SITUATION.includes(norm(situation))) dqAnswer = situation;", "", T + "test_n8n_fixes.NewCallsDqFlag"),
+    (CARD, "Add Business To Card", "const norm = (s) => String(s || '').trim().toLowerCase()", "const norm = (s) => String(s || '')", T + "test_n8n_fixes.NewCallsDqFlag"),
     (B1, "Decide Outcome", "|| (t >= st - 10 * MIN && t <= en + 15 * MIN && JOIN_SLOT.test(b))", "", T + "test_b1_outcome.DecideOutcome"),
     (B1, "Decide Outcome", "else if (upcoming !== 0) { decision = 'UNSURE'; flags.push(upcoming < 0 ? 'could not read the contact\\'s appointments' : 'lead has another upcoming booking, no no-show write'); }\n    else { decision = 'NOSHOW'; ev.push('FINAL",
      "else { decision = 'NOSHOW'; ev.push('FINAL", T + "test_b1_outcome.DecideOutcome"),
