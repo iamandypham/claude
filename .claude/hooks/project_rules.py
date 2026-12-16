@@ -454,7 +454,8 @@ META_CHANGE = re.compile(r"\b(launch|load|create|duplicate|swap|publish|turn on|
                          r"|campaigns?|budgets?|destination|url)\b", re.I)
 SIGNAL_TEXT = re.compile(r"validate_pixel|adspixels|test_event|events_received|/events\b|pixel[_ ]?(check|events|read)"
                          r"|conversion[_ ]?events?|capi[_ ]log", re.I)
-GROKBOT_JOB = {"mcp__n8n__operate", "mcp__n8n__ask_grokbot"}
+# The bridge connector is "n8n" in BG Marketing and "BG bridge" in bg-clone (BRIDGE-NAMES).
+GROKBOT_JOB = {"mcp__n8n__operate", "mcp__n8n__ask_grokbot", "mcp__BG_bridge__operate", "mcp__BG_bridge__ask_grokbot"}
 N8N_RUN = re.compile(r"^mcp__n8n-[0-9a-f]+__(test_workflow|execute_workflow|publish_workflow|create_workflow_from_code|update_workflow)$")
 
 
@@ -1413,7 +1414,7 @@ def cl1(tool, inp, uses, text):
             updated.append("memory")
     if not updated:
         return None
-    if any(n == "mcp__n8n__send_to_claude_project" and i.get("to_project") == "bg-clone" for n, i in uses):
+    if any(n in ("mcp__n8n__send_to_claude_project", "mcp__BG_bridge__send_to_claude_project") and i.get("to_project") == "bg-clone" for n, i in uses):
         return None
     return ("CL1: this session updated " + ", ".join(sorted(set(updated))) + ". Andy (16 Dec): share every "
             "update with the clone to install. Call send_to_claude_project (from bg-marketing, to bg-clone) with "

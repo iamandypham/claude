@@ -195,6 +195,8 @@ class P(unittest.TestCase):
         self.assertIsNone(cl1(*RES, [mem], bg + ROUTINE))  # routine memory notes don't count
         self.assertIn("CL1", cl1(*RES, [push], bg + ROUTINE))
         self.assertIsNone(cl1(*RES, [("Bash", {"command": "git status"})], bg))
+        clone_send = ("mcp__BG_bridge__send_to_claude_project", {"to_project": "bg-clone", "task": "install"})
+        self.assertIsNone(cl1(*RES, [push, clone_send], bg))  # BRIDGE-NAMES
 
     def test_r1_never_grokbot_for_meta(self):
         ask = ("mcp__n8n__operate", {"task": "Swap the Dmytrii ad destination URL to /apply-now on Meta"})
@@ -203,6 +205,12 @@ class P(unittest.TestCase):
         self.assertIn("R1", self.blocked(*ask, uses=[("mcp__Callix__get_tracking_setup", {}), tried]))  # 237: never Grokbot
         self.assertIsNone(self.blocked("mcp__n8n__operate", {"task": "Summarise yesterday's Discord"}))
         self.assertIn("R1", self.blocked("mcp__n8n__ask_grokbot", {"question": "raise the Meta budget on set 5 to $80"}))
+        # BRIDGE-NAMES: in bg-clone the same tools come from the "BG bridge" connector
+        self.assertIn("R1", self.blocked("mcp__BG_bridge__operate", ask[1], uses=[("mcp__Callix__get_tracking_setup", {})]))
+        self.assertIn("R1", self.blocked("mcp__BG_bridge__ask_grokbot", {"question": "raise the Meta budget on set 5 to $80"}))
+        cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")))
+        matchers = " ".join(m.get("matcher") or "" for m in cfg["hooks"]["PreToolUse"])
+        self.assertIn("mcp__BG_bridge__(operate|ask_grokbot)", matchers)
 
     def test_w1_wrap_up_line(self):
         th = [REPORT]
