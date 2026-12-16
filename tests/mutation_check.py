@@ -17,10 +17,13 @@ PV2 = "GzG0PLDi52ILc2r1"
 CARD = "5UPzP8bovSe1DceO"
 NEG = "v8NF6W3cxRZjKeHN"
 REACT_F = "JNnXlDJ8oq3WakYM"
+WHOP_E = "x0eTxFkbegpRTcKU"
 T = "tests.property."
 MUTATIONS = [
     (NEG, "Normalize + classify", "const quietWhole = ['stop','unsubscribe','dnc'];\nconst quietHas", "const quietWhole = ['stop','unsubscribe','cancel','dnc','no','nah','nope'];\nconst quietHas", T + "test_n8n_fixes.NoReplyNotOptout"),
     (NEG, "Normalize + classify", "if (isBookedOrClient) isHardNeg = false;", "", T + "test_n8n_fixes.NoReplyNotOptout"),
+    (WHOP_E, "Phone match check (DFY)", "p.slice(-10) === want", "p.includes(want.slice(-7))", T + "test_n8n_fixes.WhopPhoneMatch"),
+    (WHOP_E, "Whop phone (DFY)", "const cands = [d.customer_phone, ", "const cands = [", T + "test_n8n_fixes.WhopPhoneMatch"),
     (REACT_F, "Suppress: canonical SMS rule v1", "'closed-dfy', 'software-client']", "'closed-dfy']", T + "test_n8n_fixes.ReactivationClientSuppress"),
     (REACT_F, "Suppress: canonical SMS rule v1", "c.tags.map(t => String(t).toLowerCase().trim())", "c.tags.map(t => String(t))", T + "test_n8n_fixes.ReactivationClientSuppress"),
     (CARD, "Add Meta Ad Set", "const formDqSetter = !!card.formDq && !!(scheduledBy || setterKey);", "const formDqSetter = !!card.formDq && !!setterKey;", T + "test_n8n_fixes.NewCallsDqSetter"),

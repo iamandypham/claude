@@ -6,6 +6,7 @@
   4sFV0isV8GHMypzI  Daily Closers.io review      CIO-MONDAY (Mon covers Sat+Sun), CIO-DEDUPE (each call once, held 10+ min sales calls)
   GzG0PLDi52ILc2r1  Pre-call texts v2           DND-BOOKER-1 (old global DND flag only = booking texts; STOP tag, active channel DND or STOP reply in history = none)
   JNnXlDJ8oq3WakYM  Reactivation F (+ D)        SUPPRESS-SWCLIENT (software-client and every client tag keep a contact out of reactivation texts)
+  x0eTxFkbegpRTcKU  Reactivation E Whop sync     WHOP-PHONE1 (no email match = match by phone, same last 10 digits only)
   5UPzP8bovSe1DceO  #new-calls booked card      FORMDQ1 (form-disqualified answer = red flag first line; qualifying answer = no flag; card <= 2000 chars, pings kept), FORMDQ1b (setter booked = "This was manually setter booked."; setter call transcript reasons under the flag)
   v8NF6W3cxRZjKeHN  Reply opt-out (DND)           NO-REPLY-NOT-OPTOUT1 (bare no/nah/nope/cancel never DND; booked leads and clients only on explicit STOP),
                                                 BOOKED-NO-DND1 (booked/client STOP = text DND only; never email, call, master DND or do-not-contact)
@@ -683,3 +684,54 @@ class ReactivationClientSuppress(unittest.TestCase):
     @given(st.lists(st.sampled_from(LEAD_TAGS), max_size=5))
     def test_plain_leads_pass(self, tags):
         self.assertEqual(suppress([{"id": "lead", "tags": tags, "phone": "+14802621235"}]), {"lead"})
+
+
+# ---------- Reactivation E: Whop buyer -> GHL contact by phone when the email misses ----------
+WHOP_E = "x0eTxFkbegpRTcKU"
+WHOOK = "Whop Webhook (payment.succeeded)"
+
+
+def whop_phone(data):
+    return n8n_node.run(n8n_node.code(WHOP_E, "Whop phone (DFY)"), nodes={WHOOK: [{"body": {"data": data}}]})
+
+
+def phone_matches(last10, contacts):
+    out = n8n_node.run(n8n_node.code(WHOP_E, "Phone match check (DFY)"),
+                       nodes={"Whop phone (DFY)": [{"last10": last10}]},
+                       input_items=[{"contacts": contacts, "total": len(contacts)}])
+    return {c["id"] for c in out}
+
+
+ten = st.from_regex(r"[2-9][0-9]{9}", fullmatch=True)
+
+
+@needs_node
+class WhopPhoneMatch(unittest.TestCase):
+    """WHOP-PHONE1 (Andy 16 Dec): Jeff Montgomery paid on Whop with another email than his GHL contact,
+    so the sync never tagged him a client. The fallback matches by phone, and only on the same last 10 digits."""
+
+    @settings(max_examples=60, deadline=None)
+    @given(ten, st.sampled_from(["{d}", "1{d}", "+1{d}", "+1 ({a}) {b}-{c}", "1-{a}-{b}-{c}", "{a}.{b}.{c}"]),
+           st.sampled_from(["customer_phone", "user", "billing_address"]))
+    def test_any_us_format_normalises(self, d, fmt, where):
+        raw = fmt.format(d=d, a=d[:3], b=d[3:6], c=d[6:])
+        data = {"customer_phone": raw} if where == "customer_phone" else {where: {"phone": raw}}
+        self.assertEqual(whop_phone(data), [{"phone": "+1" + d, "last10": d}])
+
+    @settings(max_examples=30, deadline=None)
+    @given(st.sampled_from([None, "", "n/a", "12345", "555-1234"]))
+    def test_no_usable_phone_stops_branch(self, raw):
+        self.assertEqual(whop_phone({"customer_phone": raw, "user": {"email": "zztest@example.com"}}), [])
+
+    @settings(max_examples=60, deadline=None)
+    @given(ten, ten, st.sampled_from(["+1{d}", "{d}", "(+1) {d}"]))
+    def test_only_same_last10_is_tagged(self, want, other, fmt):
+        assume(want != other)
+        got = phone_matches(want, [{"id": "match", "phone": fmt.format(d=want)},
+                                   {"id": "decoy", "phone": "+1" + other}, {"id": "nophone"}])
+        self.assertEqual(got, {"match"})
+
+    def test_jeff_case(self):
+        self.assertEqual(whop_phone({"customer_phone": "14802620343", "user": {"email": "zztest@example.com"}}),
+                         [{"phone": "+14802620343", "last10": "4802620343"}])
+        self.assertEqual(phone_matches("4802620343", []), set())
