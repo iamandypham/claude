@@ -5,11 +5,15 @@
   3a440u77x6M5moZd  Dynamic Calendly window      WINDOW-8 (smallest window with 8 slots, up to 7 days), KEEP-BASE-DATES
   4sFV0isV8GHMypzI  Daily Closers.io review      CIO-MONDAY (Mon covers Sat+Sun), CIO-DEDUPE (each call once, held 10+ min sales calls)
   GzG0PLDi52ILc2r1  Pre-call texts v2           DND-BOOKER-1 (old global DND flag only = booking texts; STOP tag, active channel DND or STOP reply in history = none)
+  JNnXlDJ8oq3WakYM  Reactivation F (+ D)        SUPPRESS-SWCLIENT (software-client and every client tag keep a contact out of reactivation texts)
+  x0eTxFkbegpRTcKU  Reactivation E Whop sync     WHOP-PHONE1 (no email match = match by phone, same last 10 digits only)
   5UPzP8bovSe1DceO  #new-calls booked card      FORMDQ1 (form-disqualified answer = red flag first line; qualifying answer = no flag; card <= 2000 chars, pings kept), FORMDQ1b (setter booked = "This was manually setter booked."; setter call transcript reasons under the flag)
   v8NF6W3cxRZjKeHN  Reply opt-out (DND)           NO-REPLY-NOT-OPTOUT1 (bare no/nah/nope/cancel never DND; booked leads and clients only on explicit STOP),
                                                 BOOKED-NO-DND1 (booked/client STOP = text DND only; never email, call, master DND or do-not-contact)
   y7Lksw9o5jJbetf9  Typeform -> GHL contact       ADS-OFFER-1216 (ads-offer forms yMuQnH1N / zXYaQ73U pass with their own tag, answers by ref,
                                                 no DFY situation field; vo5b0ncp unchanged; other forms dropped; card labelled with the offer)
+  7HUTA1vCzqGAuoZz  Calendar backstop            FORMSAVE-BACKSTOP1 (reached /dfy-calendar from the application, no saved Typeform answers = opt-in; saved, already opted in today or client = skip)
+  5UPzP8bovSe1DceO  #new-calls booked card      NOFORM-CALLIX1 (no Typeform on file = money from the calendar link tier, source from Callix)
 """
 import datetime as dt
 import json
@@ -734,3 +738,213 @@ class AdsOfferForms(unittest.TestCase):
         out = n8n_node.run(n8n_node.code(TF, "Add Business Line"), input_items=[card],
                            nodes={"Map Business Answers": [{}], "Map Typeform Answers": [m]})[0]
         self.assertEqual(out["content"], card["content"])
+# ---------- Reactivation F/D canonical SMS suppression rule ----------
+REACT_F = "JNnXlDJ8oq3WakYM"
+SUPPRESS = "Suppress: canonical SMS rule v1"
+CLIENT_TAGS = ["customer-dfy", "customer dfy", "customer-lt", "closed-dfy", "software-client"]
+LEAD_TAGS = ["dormant", "blast-ok-2026-09-30", "needs-verification", "manual reactivation", "kit-optin",
+             "dfy-partial", "bf-sms-2026-11-27", "client-call-notes", "software-trial-optin"]
+
+
+def suppress(contacts):
+    out = n8n_node.run(n8n_node.code(REACT_F, SUPPRESS), input_items=contacts)
+    return {c["id"] for c in out}
+
+
+@needs_node
+class ReactivationClientSuppress(unittest.TestCase):
+    """SUPPRESS-SWCLIENT (Andy 16 Dec): a client tagged only software-client (Jeff Montgomery, $12k DFY)
+    was released into the reactivation texts. Any client tag, in any case or padding, keeps a contact out."""
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(CLIENT_TAGS), st.lists(st.sampled_from(LEAD_TAGS), max_size=4),
+           st.sampled_from(["", " ", "  "]), st.booleans())
+    def test_client_tag_always_suppressed(self, tag, extra, pad, upper):
+        t = pad + (tag.upper() if upper else tag) + pad
+        c = {"id": "client", "tags": extra + [t], "phone": "+14802621234"}
+        self.assertEqual(suppress([c, {"id": "lead", "tags": extra, "phone": "+14802621235"}]), {"lead"})
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.lists(st.sampled_from(LEAD_TAGS), max_size=5))
+    def test_plain_leads_pass(self, tags):
+        self.assertEqual(suppress([{"id": "lead", "tags": tags, "phone": "+14802621235"}]), {"lead"})
+
+
+# ---------- Ethan Mendez (16 Dec): form did not save, booked anyway ----------
+BACKSTOP = "7HUTA1vCzqGAuoZz"
+CLIENTS = ["customer-dfy", "software-client", "client", "customer"]
+SOURCES = [("youtube", "organic", "channel-about"), ("fb", "paid", "TD01"), ("ig", "", ""), ("", "", "")]
+
+
+def cal_url(email, tier=None, guests=False, src=("", "", "")):
+    q = ["name=Ann%20Lee", "email=" + email.replace("@", "%40"), "phone=%2B15550100000"]
+    if tier:
+        q.append("tier=" + tier)
+    if guests:
+        q.append("guests=")
+    for k, v in zip(("utm_source", "utm_medium", "utm_campaign"), src):
+        if v:
+            q.append(k + "=" + v)
+    return "https://businessgrowr.com/dfy-calendar?" + "&".join(q)
+
+
+def decide(visits, tf_items, tags):
+    pick = {"prospectId": "p1", "email": "ann@lead.test", "name": "Ann Lee", "phone": "", "createdAt": 1797447491234}
+    journey = {"data": [{"kind": "page_visit", "at": at, "url": u} for at, u in visits]}
+    ghl = {"contact": {"id": "c1", "tags": tags}} if tags is not None else {}
+    return n8n_node.run(n8n_node.code(BACKSTOP, "Decide"),
+                        nodes={"Pick New": [pick], "Callix Journey": [journey], "Typeform By Email": [tf_items]},
+                        input_items=[ghl])
+
+
+@needs_node
+class FormSaveBackstop(unittest.TestCase):
+    """FORMSAVE-BACKSTOP1 (Andy 16 Dec "make sure that doesn't happen, so we don't miss out on leads"): a person who
+    reached /dfy-calendar from the application with no saved Typeform answers becomes an opt-in; anyone whose answers
+    saved, who already opted in today, or who is a client never does."""
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from([None, "lt5k"]), st.booleans(), st.sampled_from(SOURCES),
+           st.sampled_from([None, [], ["calendly-book"]]))
+    def test_lost_form_becomes_lead(self, tier, guests, src, tags):
+        out = decide([(1797447490000, cal_url("ann@lead.test", tier, guests, src))], {"items": []}, tags)
+        self.assertEqual(len(out), 1)
+        o = out[0]
+        want = "Under $5K" if tier == "lt5k" else ("$5K or more" if guests else "unknown")
+        self.assertEqual(o["money"], want)
+        self.assertEqual(o["lt5k"], tier == "lt5k")
+        self.assertEqual(o["email"], "ann@lead.test")
+        self.assertEqual(o["dayET"], "2026-12-16")
+        self.assertEqual(o["source"].startswith("unknown"), not src[0])
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.sampled_from(["completed", "partial"]), st.sampled_from([None, "lt5k"]))
+    def test_saved_answers_skip(self, kind, tier):
+        items = {"items": [{"response_type": kind, "answers": [{"type": "text", "text": "x"}]}]}
+        self.assertEqual(decide([(1797447490000, cal_url("ann@lead.test", tier))], items, []), [])
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.sampled_from(CLIENTS + ["optin-stl-et-2026-12-16", "form-save-lost-2026-12-16"]), st.booleans())
+    def test_clients_and_todays_optins_skip(self, tag, upper):
+        t = tag.upper() if upper else tag
+        self.assertEqual(decide([(1797447490000, cal_url("ann@lead.test", "lt5k"))], {"items": []}, [t]), [])
+
+    @settings(max_examples=30, deadline=None)
+    @given(st.sampled_from(["https://businessgrowr.com/book-a-call-vsl?utm_source=youtube",
+                            "https://businessgrowr.com/dfy-calendar", "https://businessgrowr.com/dfy-calendar?tier=lt5k"]))
+    def test_no_calendar_link_with_email_skip(self, url):
+        self.assertEqual(decide([(1797447490000, url)], {"items": []}, []), [])
+
+    def test_pick_new_excludes_before_go_live_and_tests(self):
+        now = 1797460000000
+        rows = [{"_id": "a", "email": "old@lead.test", "createdAt": 1797447491234},
+                {"_id": "b", "email": "zztest@lead.test", "createdAt": now - 600000},
+                {"_id": "c", "email": "x@example.com", "createdAt": now - 600000},
+                {"_id": "d", "email": "new@lead.test", "createdAt": now - 120000},
+                {"_id": "e", "email": "ok@lead.test", "createdAt": now - 600000}]
+        js = n8n_node.code(BACKSTOP, "Pick New")
+        r = n8n_node.run(js, input_items=[{"data": rows}], now_ms=now, full=True)
+        self.assertEqual([i["prospectId"] for i in r["out"]], ["e"])
+        again = n8n_node.run(js, input_items=[{"data": rows}], now_ms=now + 300000, static=r["staticData"])
+        self.assertEqual([i["prospectId"] for i in again], ["d"])  # each prospect looked at once
+
+
+def noform_card(visits, lookup, has_form=False):
+    content = ("**Booked By:** Calendly (no form attribution)\n**Lead history:** " +
+               ("Typeform 1 Dec" if has_form else "no Typeform on file") +
+               "\n\n**Liquid to invest**\n—\n\n**How they heard about us**\n—" + PINGS)
+    nodes = {"Ad Names + Cost": [{"content": content, "contactId": "c1", "phone": "+15550100000"}],
+             "Mark Reschedule": [{"isReschedule": False}],
+             "Post Discord Webhook": [{"id": "m1", "timestamp": "2026-12-16T18:58:31Z"}],
+             "GHL GET Contact": [{"contact": {"dateAdded": "2026-12-16T18:58:00Z"}}],
+             "PB Calls BG Line": [{"data": []}], "PB Calls Reactivation Line": [{"data": []}],
+             "Callix Lookup (no form)": [lookup],
+             "Callix Journey (no form)": [{"data": [{"kind": "page_visit", "at": at, "url": u} for at, u in visits]}]}
+    return n8n_node.run(n8n_node.code(CARD, "Setter + STL Check"), nodes=nodes, input_items=[{}])[0]
+
+
+@needs_node
+class NoFormCardFromCallix(unittest.TestCase):
+    """NOFORM-CALLIX1 (Andy 16 Dec "build that booking card for source and money"): a #new-calls card with no Typeform
+    on file gets Liquid to invest from the calendar link's tier and How they heard from Callix; cards with a form are
+    left alone; nothing is invented when Callix has nothing."""
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from([None, "lt5k"]), st.booleans(), st.sampled_from(SOURCES))
+    def test_fills_money_and_source(self, tier, guests, src):
+        visits = [(1, "https://businessgrowr.com/book-a-call-vsl?utm_source=%s&utm_medium=%s&utm_campaign=%s" % src)
+                  if src[0] else (1, "https://businessgrowr.com/book-a-call-vsl"),
+                  (2, cal_url("ann@lead.test", tier, guests))]
+        o = noform_card(visits, {"data": {"_id": "p1"}})
+        c = o["content"]
+        money = "Under $5K" if tier == "lt5k" else ("$5K or more" if guests else "")
+        if money:
+            self.assertIn("**Liquid to invest**\n" + money + " _(", c)
+        else:
+            self.assertIn("**Liquid to invest**\n—", c)
+        self.assertEqual("**How they heard about us**\n—" in c, not src[0])
+        self.assertTrue(c.endswith(PINGS))
+        self.assertLessEqual(len(c), 2000)
+
+    def test_lookup_first_utm_fallback(self):
+        o = noform_card([(2, cal_url("ann@lead.test", "lt5k"))], {"data": [{"_id": "p", "firstUtmSource": "fb",
+                                                                           "firstUtmCampaign": "TD01"}]})
+        self.assertIn("**How they heard about us**\nMeta (TD01) _(from Callix)_", o["content"])
+
+    @settings(max_examples=20, deadline=None)
+    @given(st.sampled_from([None, "lt5k"]))
+    def test_card_with_form_untouched(self, tier):
+        o = noform_card([(2, cal_url("ann@lead.test", tier, src=("youtube", "organic", "x")))], {}, has_form=True)
+        self.assertIn("**Liquid to invest**\n—", o["content"])
+        self.assertIn("**How they heard about us**\n—", o["content"])
+
+
+# ---------- Reactivation E: Whop buyer -> GHL contact by phone when the email misses ----------
+WHOP_E = "x0eTxFkbegpRTcKU"
+WHOOK = "Whop Webhook (payment.succeeded)"
+
+
+def whop_phone(data):
+    return n8n_node.run(n8n_node.code(WHOP_E, "Whop phone (DFY)"), nodes={WHOOK: [{"body": {"data": data}}]})
+
+
+def phone_matches(last10, contacts):
+    out = n8n_node.run(n8n_node.code(WHOP_E, "Phone match check (DFY)"),
+                       nodes={"Whop phone (DFY)": [{"last10": last10}]},
+                       input_items=[{"contacts": contacts, "total": len(contacts)}])
+    return {c["id"] for c in out}
+
+
+ten = st.from_regex(r"[2-9][0-9]{9}", fullmatch=True)
+
+
+@needs_node
+class WhopPhoneMatch(unittest.TestCase):
+    """WHOP-PHONE1 (Andy 16 Dec): Jeff Montgomery paid on Whop with another email than his GHL contact,
+    so the sync never tagged him a client. The fallback matches by phone, and only on the same last 10 digits."""
+
+    @settings(max_examples=60, deadline=None)
+    @given(ten, st.sampled_from(["{d}", "1{d}", "+1{d}", "+1 ({a}) {b}-{c}", "1-{a}-{b}-{c}", "{a}.{b}.{c}"]),
+           st.sampled_from(["customer_phone", "user", "billing_address"]))
+    def test_any_us_format_normalises(self, d, fmt, where):
+        raw = fmt.format(d=d, a=d[:3], b=d[3:6], c=d[6:])
+        data = {"customer_phone": raw} if where == "customer_phone" else {where: {"phone": raw}}
+        self.assertEqual(whop_phone(data), [{"phone": "+1" + d, "last10": d}])
+
+    @settings(max_examples=30, deadline=None)
+    @given(st.sampled_from([None, "", "n/a", "12345", "555-1234"]))
+    def test_no_usable_phone_stops_branch(self, raw):
+        self.assertEqual(whop_phone({"customer_phone": raw, "user": {"email": "zztest@example.com"}}), [])
+
+    @settings(max_examples=60, deadline=None)
+    @given(ten, ten, st.sampled_from(["+1{d}", "{d}", "(+1) {d}"]))
+    def test_only_same_last10_is_tagged(self, want, other, fmt):
+        assume(want != other)
+        got = phone_matches(want, [{"id": "match", "phone": fmt.format(d=want)},
+                                   {"id": "decoy", "phone": "+1" + other}, {"id": "nophone"}])
+        self.assertEqual(got, {"match"})
+
+    def test_jeff_case(self):
+        self.assertEqual(whop_phone({"customer_phone": "14802620343", "user": {"email": "zztest@example.com"}}),
+                         [{"phone": "+14802620343", "last10": "4802620343"}])
+        self.assertEqual(phone_matches("4802620343", []), set())
