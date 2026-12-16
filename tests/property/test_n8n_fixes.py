@@ -10,6 +10,8 @@
   5UPzP8bovSe1DceO  #new-calls booked card      FORMDQ1 (form-disqualified answer = red flag first line; qualifying answer = no flag; card <= 2000 chars, pings kept), FORMDQ1b (setter booked = "This was manually setter booked."; setter call transcript reasons under the flag)
   v8NF6W3cxRZjKeHN  Reply opt-out (DND)           NO-REPLY-NOT-OPTOUT1 (bare no/nah/nope/cancel never DND; booked leads and clients only on explicit STOP),
                                                 BOOKED-NO-DND1 (booked/client STOP = text DND only; never email, call, master DND or do-not-contact)
+  y7Lksw9o5jJbetf9  Typeform -> GHL contact       ADS-OFFER-1216 (ads-offer forms yMuQnH1N / zXYaQ73U pass with their own tag, answers by ref,
+                                                no DFY situation field; vo5b0ncp unchanged; other forms dropped; card labelled with the offer)
   7HUTA1vCzqGAuoZz  Calendar backstop            FORMSAVE-BACKSTOP1 (reached /dfy-calendar from the application, no saved Typeform answers = opt-in; saved, already opted in today or client = skip)
   5UPzP8bovSe1DceO  #new-calls booked card      NOFORM-CALLIX1 (no Typeform on file = money from the calendar link tier, source from Callix)
 """
@@ -656,6 +658,86 @@ class BookedNoDnd(unittest.TestCase):
         self.assertIn("do-not-contact", w["Tag crm-react-blast-negative"]["tags"])
 
 
+# ---------- Typeform -> GHL contact: ads-offer forms (ADS-OFFER-1216, Andy 16 Dec) ----------
+TF = "y7Lksw9o5jJbetf9"
+ADS = {"yMuQnH1N": "ads-offer-indicators", "zXYaQ73U": "ads-offer-education"}
+SITUATION_REF = "0d4a2777-6ace-4836-8b96-c885e8730850"
+LIQUID_REF = "01M0K343NH47KDD45VCV54GG5D"
+DFY_SITUATIONS = ["I run a trading community that's already generating revenue",
+                  "None of these apply to me"]
+ADS_SITUATIONS = ["I sell an indicator, algo or trading tool and it's already making sales",
+                  "I sell a $2K+ trading program and it's already making sales", "None of these apply to me"]
+LIQUID = ["Less Than $5k", "$5,000 to $10,000", "$50,000+"]
+
+
+def tf_payload(form_id, situation, liquid, extra=(), partial=False):
+    ans = [{"type": "text", "text": "Zz Test", "field": {"id": "n1", "ref": "83147bb2-64cc-4b70-8496-4dcc338ee15f"}},
+           {"type": "email", "email": "zztest@example.com", "field": {"id": "n2", "ref": "d914009d"}},
+           {"type": "choice", "choice": {"label": situation}, "field": {"id": "n6", "ref": SITUATION_REF}},
+           {"type": "choice", "choice": {"label": liquid}, "field": {"id": "n7", "ref": LIQUID_REF}}]
+    for ref, val in extra:
+        ans.append({"type": "boolean", "boolean": val, "field": {"id": "x" + ref, "ref": ref}} if isinstance(val, bool)
+                   else {"type": "text", "text": val, "field": {"id": "x" + ref, "ref": ref}})
+    fr = {"form_id": form_id, "token": "t", "hidden": {}, "answers": ans}
+    if partial:
+        fr["staged_at"] = "2026-12-16T20:00:00Z"
+    else:
+        fr["submitted_at"] = "2026-12-16T20:00:00Z"
+    return {"body": {"event_type": "form_response_partial" if partial else "form_response", "form_response": fr}}
+
+
+def tf_map(payload):
+    return n8n_node.run(n8n_node.code(TF, "Map Typeform Answers"), input_items=[payload])[0]
+
+
+@needs_node
+class AdsOfferForms(unittest.TestCase):
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(sorted(ADS)), st.sampled_from(ADS_SITUATIONS), st.sampled_from(LIQUID), st.booleans())
+    def test_ads_forms_pass_with_offer_tag_and_no_dfy_situation(self, form, situation, liquid, partial):
+        o = tf_map(tf_payload(form, situation, liquid, partial=partial))
+        self.assertTrue(o["shouldUpsert"])
+        self.assertIn(ADS[form], o["tags"])
+        self.assertEqual(o["situation"], situation)  # read by ref: duplicated forms get new field ids
+        values = [c["field_value"] for c in o["upsertBody"]["customFields"]]
+        self.assertNotIn(situation, values)
+        self.assertIn(liquid, values)  # liquid labels unchanged, so the lt5k rules keep working
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.sampled_from(DFY_SITUATIONS), st.sampled_from(LIQUID), st.booleans())
+    def test_dfy_form_unchanged(self, situation, liquid, partial):
+        o = tf_map(tf_payload("vo5b0ncp", situation, liquid, partial=partial))
+        self.assertTrue(o["shouldUpsert"])
+        self.assertEqual(o["tags"], ["dfy-partial"] if partial else ["typeform-app"])
+        self.assertEqual(o["adsLines"], [])
+        self.assertIn(situation, [c["field_value"] for c in o["upsertBody"]["customFields"]])
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.from_regex(r"[A-Za-z0-9]{8}", fullmatch=True))
+    def test_other_forms_dropped(self, form):
+        assume(form not in ADS and form != "vo5b0ncp")
+        self.assertFalse(tf_map(tf_payload(form, DFY_SITUATIONS[0], LIQUID[1]))["shouldUpsert"])
+
+    def test_card_shows_offer_and_answers(self):
+        m = tf_map(tf_payload("yMuQnH1N", ADS_SITUATIONS[0], LIQUID[1],
+                              extra=[("ind_offer", "TV indicator $97/mo"), ("ad_commit", True)]))
+        self.assertIn("Sells: TV indicator $97/mo", m["adsLines"])
+        self.assertIn("Commits $5K+/mo for 60 days: Yes", m["adsLines"])
+        card = {"content": "**Finished DFY**\n\n**Zz Test**\n\nSituation: x\nEmail: zztest@example.com\n\n<@&1>",
+                "tags": []}
+        out = n8n_node.run(n8n_node.code(TF, "Add Business Line"), input_items=[card],
+                           nodes={"Map Business Answers": [{}], "Map Typeform Answers": [m]})[0]
+        first = out["content"].split("\n")[0]
+        self.assertEqual(first, "**Finished Ads Offer: Indicators & Algos**")
+        self.assertIn("Sells: TV indicator $97/mo", out["content"])
+        self.assertLessEqual(len(out["content"]), 2000)
+
+    def test_dfy_card_untouched(self):
+        m = tf_map(tf_payload("vo5b0ncp", DFY_SITUATIONS[0], LIQUID[1]))
+        card = {"content": "**Finished DFY**\n\nSituation: x\n", "tags": []}
+        out = n8n_node.run(n8n_node.code(TF, "Add Business Line"), input_items=[card],
+                           nodes={"Map Business Answers": [{}], "Map Typeform Answers": [m]})[0]
+        self.assertEqual(out["content"], card["content"])
 # ---------- Reactivation F/D canonical SMS suppression rule ----------
 REACT_F = "JNnXlDJ8oq3WakYM"
 SUPPRESS = "Suppress: canonical SMS rule v1"
