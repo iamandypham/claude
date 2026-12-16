@@ -6,7 +6,8 @@
   4sFV0isV8GHMypzI  Daily Closers.io review      CIO-MONDAY (Mon covers Sat+Sun), CIO-DEDUPE (each call once, held 10+ min sales calls)
   GzG0PLDi52ILc2r1  Pre-call texts v2           DND-BOOKER-1 (old global DND flag only = booking texts; STOP tag, active channel DND or STOP reply in history = none)
   5UPzP8bovSe1DceO  #new-calls booked card      FORMDQ1 (form-disqualified answer = red flag first line; qualifying answer = no flag; card <= 2000 chars, pings kept), FORMDQ1b (setter booked = "This was manually setter booked."; setter call transcript reasons under the flag)
-  v8NF6W3cxRZjKeHN  Reply opt-out (DND)           NO-REPLY-NOT-OPTOUT1 (bare no/nah/nope/cancel never DND; booked leads and clients only on explicit STOP)
+  v8NF6W3cxRZjKeHN  Reply opt-out (DND)           NO-REPLY-NOT-OPTOUT1 (bare no/nah/nope/cancel never DND; booked leads and clients only on explicit STOP),
+                                                BOOKED-NO-DND1 (booked/client STOP = text DND only; never email, call, master DND or do-not-contact)
 """
 import datetime as dt
 import json
@@ -593,3 +594,59 @@ class NoReplyNotOptout(unittest.TestCase):
 
     def test_unbooked_fenced_not_interested_still_opts_out(self):
         self.assertTrue(optout("Not interested", [FENCE]))
+
+
+def dnd_writes(body, tags):
+    """BOOKED-NO-DND1: the JSON bodies the live HTTP nodes would PUT/POST for one inbound reply (None = no write)."""
+    o = n8n_node.run(n8n_node.code("v8NF6W3cxRZjKeHN", "Normalize + classify"),
+                     input_items=[{"body": {"contact_id": "c1", "message_body": body, "direction": "inbound",
+                                            "tags": ",".join(tags)}}])[0]
+    o = n8n_node.run(n8n_node.code("v8NF6W3cxRZjKeHN", "STOP from anyone"), input_items=[o])[0]
+    if not o["pass"]:
+        return None
+    nodes = {"Normalize + classify": [o], "Assert DNC": [o]}
+    out = {}
+    for name, expr in n8n_node.fixture("v8NF6W3cxRZjKeHN")["expressions"].items():
+        js = "return [{ json: { v: JSON.parse(" + expr[len("={{"):-len("}}")].strip() + ") } }];"
+        out[name.split(".")[0]] = n8n_node.run(js, nodes=nodes, input_items=[o])[0]["v"]
+    return out
+
+
+def dnd_channels(writes):
+    on = set()
+    for b in writes.values():
+        for ch, v in (b.get("dndSettings") or {}).items():
+            if v.get("status") in ("active", "permanent"):
+                on.add(ch.lower())
+        if b.get("dnd") is True:
+            on.add("all")
+    return on
+
+
+@needs_node
+class BookedNoDnd(unittest.TestCase):
+    """BOOKED-NO-DND1 (Andy 16 Dec 2026: "Make DND impossible while they have a call booked with us"):
+    a booked lead or client is never put on email, call or master DND by our reply rule; an explicit STOP
+    stops texts only (carrier rule) and never adds do-not-contact."""
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(["stop", "STOP", "Stop texting me", "unsubscribe", "remove me", "opt out"]),
+           st.lists(st.sampled_from(BOOKED_TAGS), min_size=1, max_size=2), st.booleans())
+    def test_booked_stop_is_texts_only(self, body, booked, fenced):
+        w = dnd_writes(body, booked + ([FENCE] if fenced else []))
+        self.assertIsNotNone(w)
+        self.assertEqual(dnd_channels(w), {"sms"})
+        tags = w["Tag crm-react-blast-negative"]["tags"]
+        self.assertNotIn("do-not-contact", tags)
+        self.assertNotIn("crm-react-blast-negative", tags)
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(["No", "NI", "nope", "cancel", "Not interested", "no thanks", "maybe later"]),
+           st.lists(st.sampled_from(BOOKED_TAGS), min_size=1, max_size=2))
+    def test_booked_other_replies_write_nothing(self, body, booked):
+        self.assertIsNone(dnd_writes(body, booked + [FENCE]))
+
+    def test_unbooked_fenced_opt_out_still_full_dnd(self):
+        w = dnd_writes("Not interested", [FENCE])
+        self.assertEqual(dnd_channels(w), {"all", "email", "call", "sms"})
+        self.assertIn("do-not-contact", w["Tag crm-react-blast-negative"]["tags"])
