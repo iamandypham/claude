@@ -6,6 +6,7 @@
   4sFV0isV8GHMypzI  Daily Closers.io review      CIO-MONDAY (Mon covers Sat+Sun), CIO-DEDUPE (each call once, held 10+ min sales calls)
   GzG0PLDi52ILc2r1  Pre-call texts v2           DND-BOOKER-1 (old global DND flag only = booking texts; STOP tag, active channel DND or STOP reply in history = none)
   5UPzP8bovSe1DceO  #new-calls booked card      FORMDQ1 (form-disqualified answer = red flag first line; qualifying answer = no flag; card <= 2000 chars, pings kept), FORMDQ1b (setter booked = "This was manually setter booked."; setter call transcript reasons under the flag)
+  v8NF6W3cxRZjKeHN  Reply opt-out (DND)           NO-REPLY-NOT-OPTOUT1 (bare no/nah/nope/cancel never DND; booked leads and clients only on explicit STOP)
 """
 import datetime as dt
 import json
@@ -554,3 +555,41 @@ class NewCallsDqSetter(unittest.TestCase):
         s = self._stl(item, [call])
         self.assertEqual(s["blanks"], [])
         self.assertTrue(s["askDq"] and s["askTranscript"])
+
+
+# CRM-REACT-BLAST-NEG1 v8NF6W3cxRZjKeHN: NO-REPLY-NOT-OPTOUT1 (Sunny, 16 Dec 2026)
+def optout(body, tags):
+    o = n8n_node.run(n8n_node.code("v8NF6W3cxRZjKeHN", "Normalize + classify"),
+                     input_items=[{"body": {"contact_id": "c1", "message_body": body, "direction": "inbound",
+                                            "tags": ",".join(tags)}}])[0]
+    return n8n_node.run(n8n_node.code("v8NF6W3cxRZjKeHN", "STOP from anyone"), input_items=[o])[0]["pass"]
+
+
+FENCE = "manual reactivation"
+BOOKED_TAGS = ["calendly-book", "booked", "first-booked", "call-booked-enrolled", "customer-dfy", "client", "precall-v2"]
+case = st.sampled_from([str.lower, str.upper, str.title])
+punct = st.sampled_from(["", ".", "!", "?", " "])
+
+
+@needs_node
+class NoReplyNotOptout(unittest.TestCase):
+    @settings(max_examples=150, deadline=None)
+    @given(st.sampled_from(["no", "nah", "nope", "cancel", "ni"]), case, punct,
+           st.lists(st.sampled_from(BOOKED_TAGS), max_size=2))
+    def test_bare_no_never_opts_out(self, word, c, p, extra):
+        self.assertFalse(optout(c(word) + p, [FENCE] + extra))
+
+    @settings(max_examples=150, deadline=None)
+    @given(st.sampled_from(["not interested", "no thanks", "please remove", "wrong person"]), case,
+           st.sampled_from(BOOKED_TAGS))
+    def test_booked_or_client_soft_negatives_never_opt_out(self, phrase, c, tag):
+        self.assertFalse(optout(c(phrase), [FENCE, tag]))
+
+    @settings(max_examples=150, deadline=None)
+    @given(st.sampled_from(["stop", "STOP", "Stop texting me", "unsubscribe", "remove me", "do not contact me"]),
+           st.lists(st.sampled_from(BOOKED_TAGS + [FENCE]), max_size=3))
+    def test_explicit_stop_always_opts_out(self, body, tags):
+        self.assertTrue(optout(body, tags))
+
+    def test_unbooked_fenced_not_interested_still_opts_out(self):
+        self.assertTrue(optout("Not interested", [FENCE]))
