@@ -1,0 +1,15 @@
+{
+ "id": "x0eTxFkbegpRTcKU",
+ "name": "Reactivation E — Whop to GHL Customer Sync (webhook, real-time)",
+ "versionId": "4817e603-9acb-4a7d-b826-a838cdd8992c",
+ "copied": "2026-12-16",
+ "note": "Code nodes copied from live n8n (DFY branch; the LT branch nodes are the same source with (LT) in the node name), full-line comments removed. Phone fallback runs only when the Whop buyer email finds no GHL contact. Rollback version 48db1024-8fc4-4f2c-b69d-404d3765335f. sha256_live is the hash of each live source before comment removal.",
+ "codeNodes": {
+  "Whop phone (DFY)": "const d = (($('Whop Webhook (payment.succeeded)').first().json || {}).body || {}).data || {};\nconst cands = [d.customer_phone, d.user && d.user.phone, d.billing_address && d.billing_address.phone, d.member && d.member.phone, d.phone];\nlet digits = '';\nfor (const c of cands) {\n  if (c === null || c === undefined) continue;\n  const x = String(c).replace(/\\D/g, '');\n  if (x.length >= 10 && x.length <= 15) { digits = x; break; }\n}\nif (!digits) return [];\nif (digits.length === 11 && digits[0] === '1') digits = digits.slice(1);\nconst last10 = digits.slice(-10);\nconst phone = digits.length === 10 ? '+1' + digits : '+' + digits;\nreturn [{ json: { phone, last10 } }];",
+  "Phone match check (DFY)": "const want = $('Whop phone (DFY)').first().json.last10;\nconst res = $input.first().json || {};\nconst out = [];\nif (!want || String(want).length !== 10) return out;\nfor (const c of (res.contacts || [])) {\n  const p = String((c && c.phone) || '').replace(/\\D/g, '');\n  if (p.length >= 10 && p.slice(-10) === want && c.id) out.push({ json: { id: c.id } });\n}\nreturn out;"
+ },
+ "sha256_live": {
+  "Whop phone (DFY)": "c4795d1a2ad4ce1b7353fd0013ca02c11cb66639e3d9c9dba433703f20acf0dc",
+  "Phone match check (DFY)": "b5b57efe9308e91ccfa1debbefa97ee3beb0bbcc74e7b2d8c36690380bc6b833"
+ }
+}
