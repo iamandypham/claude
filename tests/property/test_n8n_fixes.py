@@ -5,6 +5,7 @@
   3a440u77x6M5moZd  Dynamic Calendly window      WINDOW-8 (smallest window with 8 slots, up to 7 days), KEEP-BASE-DATES
   4sFV0isV8GHMypzI  Daily Closers.io review      CIO-MONDAY (Mon covers Sat+Sun), CIO-DEDUPE (each call once, held 10+ min sales calls)
   GzG0PLDi52ILc2r1  Pre-call texts v2           DND-BOOKER-1 (old global DND flag only = booking texts; STOP tag, active channel DND or STOP reply in history = none)
+  JNnXlDJ8oq3WakYM  Reactivation F (+ D)        SUPPRESS-SWCLIENT (software-client and every client tag keep a contact out of reactivation texts)
   5UPzP8bovSe1DceO  #new-calls booked card      FORMDQ1 (form-disqualified answer = red flag first line; qualifying answer = no flag; card <= 2000 chars, pings kept), FORMDQ1b (setter booked = "This was manually setter booked."; setter call transcript reasons under the flag)
   v8NF6W3cxRZjKeHN  Reply opt-out (DND)           NO-REPLY-NOT-OPTOUT1 (bare no/nah/nope/cancel never DND; booked leads and clients only on explicit STOP),
                                                 BOOKED-NO-DND1 (booked/client STOP = text DND only; never email, call, master DND or do-not-contact)
@@ -650,3 +651,35 @@ class BookedNoDnd(unittest.TestCase):
         w = dnd_writes("Not interested", [FENCE])
         self.assertEqual(dnd_channels(w), {"all", "email", "call", "sms"})
         self.assertIn("do-not-contact", w["Tag crm-react-blast-negative"]["tags"])
+
+
+# ---------- Reactivation F/D canonical SMS suppression rule ----------
+REACT_F = "JNnXlDJ8oq3WakYM"
+SUPPRESS = "Suppress: canonical SMS rule v1"
+CLIENT_TAGS = ["customer-dfy", "customer dfy", "customer-lt", "closed-dfy", "software-client"]
+LEAD_TAGS = ["dormant", "blast-ok-2026-09-30", "needs-verification", "manual reactivation", "kit-optin",
+             "dfy-partial", "bf-sms-2026-11-27", "client-call-notes", "software-trial-optin"]
+
+
+def suppress(contacts):
+    out = n8n_node.run(n8n_node.code(REACT_F, SUPPRESS), input_items=contacts)
+    return {c["id"] for c in out}
+
+
+@needs_node
+class ReactivationClientSuppress(unittest.TestCase):
+    """SUPPRESS-SWCLIENT (Andy 16 Dec): a client tagged only software-client (Jeff Montgomery, $12k DFY)
+    was released into the reactivation texts. Any client tag, in any case or padding, keeps a contact out."""
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(CLIENT_TAGS), st.lists(st.sampled_from(LEAD_TAGS), max_size=4),
+           st.sampled_from(["", " ", "  "]), st.booleans())
+    def test_client_tag_always_suppressed(self, tag, extra, pad, upper):
+        t = pad + (tag.upper() if upper else tag) + pad
+        c = {"id": "client", "tags": extra + [t], "phone": "+14802621234"}
+        self.assertEqual(suppress([c, {"id": "lead", "tags": extra, "phone": "+14802621235"}]), {"lead"})
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.lists(st.sampled_from(LEAD_TAGS), max_size=5))
+    def test_plain_leads_pass(self, tags):
+        self.assertEqual(suppress([{"id": "lead", "tags": tags, "phone": "+14802621235"}]), {"lead"})
