@@ -23,12 +23,25 @@ with no booking as long as its verified and attribution is correct").
                resume, budget and draft always need Andy's approval ref (cmsg_/card:/andy:/louis:). Budget raise at
                most 30% a day (house cap). Drafts are created PAUSED. Every write logs its before-state and undo in
                swarm_exec_log first and reads back after. exec_check() mirrors the n8n guard for tests and dry checks.
+  SW-RERUN     (Andy 15 Dec 2026 11:14 PM ET: "Ads head needs to run as many times as possible in a day as needed to
+               improve its scoreb[oard]" ... "And all heads for that matter") every head run ends with `sentinel.py
+               rerun-check <head> <verdict.json>`. When the run left work it could not finish (a held or blocked move,
+               open data-head fixes, required research) the head asks for another run next ET hour; when its number is
+               only behind goal, in RERUN_BEHIND_H hours. The row is a "rerun" event the head pushes to swarm_events
+               with created_at = the target hour :01, so the 5-min poll and the dispatcher only see it then, and the
+               head's event task (claim = ET hour) can't collide with the run that asked. No rerun is asked for after
+               RERUN_LAST_H or before RERUN_FIRST_H ET (the daily runs cover the morning). The Data head, after it
+               fixes data a head's [X→Data] card asked for, pushes `rerun-event <X-head> "<what was fixed>"` so the
+               blocked head re-decides next hour. Caps (SW-COST) still bound it: one wake per head per ET hour.
   SW-EVENTRUN  a head woken by an event reads its Slite memory pages (swarm.MEMORY: shared + own) before acting and
                appends one line with a projection or "no move" before resolving (hook H2), so memory carries over.
 
 Usage: sentinel.py dispatch <events.json> <dispatch_rows.json> <control.json> [now_iso] [--include-test] [--project bg-clone]
        sentinel.py exec-check <request.json> <before.json> [today]
        sentinel.py hq-event <card gid> "<card name>"   (row to add to swarm_events after creating a card)
+       sentinel.py rerun-check <head> <verdict.json> [now_iso] [--prev "<blocked of the rerun event that woke you>"]
+                                                     (row to add to swarm_events, or exit 1: no rerun)
+       sentinel.py rerun-event <head> "<why>" [now_iso]          (row to add: wake <head> next hour, e.g. data fixed)
 """
 import datetime as dt
 import json
@@ -60,10 +73,21 @@ HQ_LABEL_OWNER = {"Ads": "ads-head", "Show": "show-head", "Close": "close-head",
                   "Data": "data-head"}  # Data added 14 Dec: [Ads→Data] card 1221451356746961 made no event
 SIGNAL_OWNER = {"kill_line": "ads-head", "leads_pace": "ads-head", "test_booking": "ads-head", "cpbc_band": "ads-head",
                 "roas_band": "ads-head", "payment": "cash-head", "hq_card": None,  # hq_card: owner = card's target head
-                "cpbc_baseline": "none", "roas_baseline": "none"}
-PRIORITY = ["kill_line", "test_booking", "leads_pace", "cpbc_band", "roas_band", "payment", "hq_card"]
+                "cpbc_baseline": "none", "roas_baseline": "none", "rerun": None}  # rerun: owner = the head named
+PRIORITY = ["kill_line", "test_booking", "leads_pace", "cpbc_band", "roas_band", "payment", "hq_card", "rerun"]
 EXPIRE_H = 24
-DEFAULT_CAPS = {"ads-head": 4, "show-head": 3, "close-head": 3, "data-head": 2, "total": 8, "est_tokens_per_run": 150000, "token_cap_day": 1200000}
+# SW-RERUN (15 Dec): one wake per head per ET hour is the real ceiling (event task claims by hour; the builder refreshes
+# hourly). Defaults allow 16 a head (7 AM-11 PM). The live swarm_control row overrides these.
+DEFAULT_CAPS = {"ads-head": 16, "show-head": 16, "close-head": 16, "data-head": 16, "total": 64, "est_tokens_per_run": 150000, "token_cap_day": 9600000}
+RERUN_BEHIND_H = 2   # behind goal but nothing blocked: run again in 2 hours
+RERUN_FIRST_H, RERUN_LAST_H = 8, 22  # ET hours a rerun may be asked for (inclusive); daily runs cover 6:41-8 AM
+HEAD_GOALS = {  # (verdict key path, test that is True when BEHIND goal, label) - the heads' own goals (swarm plan, 14 Dec)
+    "ads-head": [(("account", "cpbc_7d"), lambda x: x is None or x > 250, "7d CPBC over $250"),
+                 (("roas", "behind"), lambda x: bool(x), "cash ROAS behind 3x pace")],
+    "show-head": [(("show_rate_7d",), lambda x: x is None or x < 0.60, "7d show rate under 60%")],
+    "close-head": [(("close_rate_30d",), lambda x: x is None or x < 0.20, "30d close rate under 20%")],
+    "data-head": [(("health",), lambda x: x is None or x < 90, "data health under 90")],
+}
 RAISE_CAP = 1.30
 KILL = 700
 SYNC_MAX_H = 26
@@ -120,6 +144,8 @@ def dispatch(events, dispatch_rows, ctl_rows, now=None, include_test=False, proj
         owner = HEAD_FALLBACK.get(owner, owner)
         if not key or key in done or owner in (None, "none") or (e.get("test") and not include_test):
             continue
+        if e.get("created_at") and _parse(e["created_at"]) > now:
+            continue  # SW-RERUN: a rerun asked for a later hour waits (no record, so it stays pending)
         done.add(key)
         if ctl.get("mode") != "on":
             records.append({"event_key": key, "owner": owner, "outcome": "skipped_off"})
@@ -229,7 +255,71 @@ def hq_event(gid, name, now=None):
             "test": False}
 
 
+def _dig(v, path):
+    for k in path:
+        v = v.get(k) if isinstance(v, dict) else None
+    return v
+
+
+def rerun_reasons(head, v):
+    """SW-RERUN: (blocked, behind) reasons from a head's verdict. blocked = work this run could not finish."""
+    v = v if isinstance(v, dict) else {}
+    blocked = []
+    if v.get("held"):
+        blocked.append(f"{len(v['held'])} move(s) held")
+    if (v.get("truth_gate") or {}).get("blocked"):
+        blocked.append("truth gate blocked")
+    if head == "data-head":
+        own = [f for f in v.get("fixes") or [] if isinstance(f, dict) and f.get("owner") == "data-head"]
+        if own:
+            blocked.append(f"{len(own)} data fix(es) open")
+    if v.get("research_required"):
+        blocked.append("research required")
+    behind = [label for path, test, label in HEAD_GOALS.get(head, []) if test(_dig(v, path))]
+    return blocked, behind
+
+
+def rerun_event(head, why, now=None, hours=1, blocked=""):
+    """SW-RERUN row: wake <head> at the ET hour `hours` from now (:01), or None outside RERUN_FIRST_H-RERUN_LAST_H."""
+    if head not in EVENT_KEYS.values():
+        return None
+    now = now or dt.datetime.now(dt.timezone.utc)
+    at = (now.astimezone(ET).replace(minute=1, second=0, microsecond=0) + dt.timedelta(hours=hours))
+    if at.date() != now.astimezone(ET).date() or not (RERUN_FIRST_H <= at.hour <= RERUN_LAST_H):
+        return None
+    return {"event_key": f"rerun:{head}:{at.strftime('%Y-%m-%dT%H')}", "signal": "rerun", "owner": head,
+            "created_at": at.astimezone(dt.timezone.utc).isoformat(), "summary": f"Run again: {why}"[:200],
+            "payload": json.dumps({"why": why, "blocked": blocked, "asked_at": now.isoformat()}), "test": False}
+
+
+def rerun_check(head, verdict, now=None, prev_blocked=None):
+    """SW-RERUN: the row a head pushes at the end of a run, or None (nothing to improve, or outside hours).
+    prev_blocked = payload "blocked" of the rerun event that woke this run: the same blocks again mean the head can't
+    clear them itself (they wait on Andy or another head), so it backs off to RERUN_BEHIND_H instead of hourly."""
+    blocked, behind = rerun_reasons(head, verdict)
+    if blocked:
+        b = "; ".join(blocked)
+        return rerun_event(head, "; ".join(blocked + behind), now, RERUN_BEHIND_H if b == prev_blocked else 1, b)
+    if behind:
+        return rerun_event(head, "; ".join(behind), now, RERUN_BEHIND_H)
+    return None
+
+
 def main(argv):
+    if len(argv) >= 4 and argv[1] in ("rerun-check", "rerun-event"):
+        now = _parse(argv[4]) if len(argv) > 4 else None
+        if argv[1] == "rerun-check":
+            prev = None
+            if "--prev" in argv:
+                i = argv.index("--prev")
+                prev = argv[i + 1] if i + 1 < len(argv) else ""
+                argv = argv[:i] + argv[i + 2:]
+            now = _parse(argv[4]) if len(argv) > 4 else None
+            row = rerun_check(argv[2], json.load(open(argv[3])), now, prev)
+        else:
+            row = rerun_event(argv[2], argv[3], now)
+        print(json.dumps(row))
+        return 0 if row else 1
     if len(argv) >= 4 and argv[1] == "hq-event":
         row = hq_event(argv[2], argv[3])
         print(json.dumps(row))

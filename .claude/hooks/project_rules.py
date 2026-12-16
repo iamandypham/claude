@@ -143,6 +143,11 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       and a scorecard <date>.md that passes head_review.lint (code's weakest head, change class, backup, projection).
       HR-LOG: every refusal in a head run (any key in HEAD_DIRS, event runs, creative-queue) appends a row to
       swarm/hook-refusals.jsonl so the review can grade reliability.
+  H8  Heads run as often as needed (SW-RERUN; Andy 15 Dec 2026 11:14 PM ET: "Ads head needs to run as many times as
+      possible in a day as needed to improve its scoreb[oard]" ... "And all heads for that matter"). In a session that
+      claimed a head's daily or event routine (ads-head, show-head, close-head, data-head and their -event keys),
+      set_thread_resolved needs `sentinel.py rerun-check <head> <verdict.json>` run first; when it printed a row, the
+      row goes to swarm_events (kopo81BC6NG7pG17) before resolving, so the head is woken again for what it left.
   AK1 Confirm before acting on a statement (dreaming 231; lesson 13 Dec booking window: Andy described how the
       window already works and a thread published a 24/48h cap). An n8n workflow update/publish/restore or a GHL
       workflow write is blocked while the latest message from Andy or Louis has no ask in it (no question mark, no
@@ -1223,6 +1228,28 @@ def h6(tool, inp, uses, text=""):
     return None
 
 
+EVENTS_TABLE = "kopo81BC6NG7pG17"  # swarm_events
+
+
+def h8(tool, inp, uses, text=""):
+    """H8 (SW-RERUN): a head run asks the code whether to run again, and queues that run, before it ends."""
+    if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
+        return None
+    key, _ = claim_of(uses, set(HEAD_DIRS) | set(EVENT_HEADS))
+    if not key or NOT_CLAIMED.search(text or ""):
+        return None
+    head = EVENT_HEADS.get(key, key)
+    ran = [i.get("command") or "" for n, i in uses if n == "Bash" and "sentinel.py rerun-check" in (i.get("command") or "")]
+    if not any(head in c for c in ran):
+        return (f"H8 (SW-RERUN): run `python3 <repo>/.claude/skills/house-rules/scripts/sentinel.py rerun-check {head} "
+                "<this run's verdict.json>` (add --prev \"<blocked>\" if a rerun event woke you). If it prints a row, add it to "
+                f"swarm_events ({EVENTS_TABLE}) with add_data_table_rows, then resolve.")
+    if '"signal": "rerun"' in (text or "") and not any(n.endswith("add_data_table_rows") and i.get("dataTableId") == EVENTS_TABLE
+                                                     and "rerun" in json.dumps(i) for n, i in uses):
+        return f"H8 (SW-RERUN): rerun-check printed a row; add it to swarm_events ({EVENTS_TABLE}) before resolving."
+    return None
+
+
 def k4(tool, inp, uses, text=""):
     """K4: a seat run reads its must-read Slite pages before it resolves."""
     if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
@@ -1346,7 +1373,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text) or k4(tool, inp, uses, text=text) or k5(tool, inp)
               or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
-              or h6(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
+              or h6(tool, inp, uses, text=text) or h8(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
               or ak1(tool, inp, said) or sc1(tool, inp, uses) or dc1(tool, inp) or tc1(tool, inp)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
