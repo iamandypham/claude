@@ -8,6 +8,8 @@ const path = require('path');
 let luxon = null;
 try { luxon = require(path.join(__dirname, 'node_modules', 'luxon')); } catch (e) { /* tests that need it skip */ }
 const RealDate = Date;
+// Code nodes may console.log; keep stdout for replies only.
+console.log = (...a) => process.stderr.write(a.join(' ') + '\n');
 // n8n Cloud Code nodes may require('crypto') (checked live 14 Dec 2026); nothing else is allowed here.
 const safeRequire = (m) => { if (m === 'crypto') return require('crypto'); throw new Error('require not allowed: ' + m); };
 function clock(nowMs) {
