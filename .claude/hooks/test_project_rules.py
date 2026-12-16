@@ -2,7 +2,7 @@
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, log_refusal
+from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, log_refusal, cl1
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -180,6 +180,21 @@ class P(unittest.TestCase):
         self.assertIsNone(self.blocked("mcp__n8n-aed53206__execute_workflow", {"workflowId": "other"}, uses=[made]))
         # pausing passes
         self.assertIsNone(self.blocked("mcp__Higgsfield__meta_ads_write", {"action": "pause ad set 5"}))
+
+    def test_cl1_share_updates_with_clone(self):
+        bg = 'Project: "BG Marketing"\n'
+        push = ("Bash", {"command": "git push -u origin claude/x"})
+        rule = ("mcp__Slite__append-blocks", {"noteId": "PffmHXaX1wLJeE", "sliteml": "G90 ..."})
+        mem = ("mcp__memory__memory_write", {"path": "/channel_private/x.md"})
+        sent = ("mcp__n8n__send_to_claude_project", {"to_project": "bg-clone", "task": "install"})
+        rep = ("mcp__hearthbot__message_coordinator", {"text": "Lessons: none Board: none"})
+        for u in (push, rule, mem):
+            self.assertIn("CL1", self.blocked(*RES, uses=[u, rep], text=bg))
+            self.assertIsNone(self.blocked(*RES, uses=[u, sent, rep, LOGROW], text=bg))
+        self.assertIsNone(cl1(*RES, [push], "other project"))  # the clone itself is not asked to sync to itself
+        self.assertIsNone(cl1(*RES, [mem], bg + ROUTINE))  # routine memory notes don't count
+        self.assertIn("CL1", cl1(*RES, [push], bg + ROUTINE))
+        self.assertIsNone(cl1(*RES, [("Bash", {"command": "git status"})], bg))
 
     def test_r1_never_grokbot_for_meta(self):
         ask = ("mcp__n8n__operate", {"task": "Swap the Dmytrii ad destination URL to /apply-now on Meta"})
