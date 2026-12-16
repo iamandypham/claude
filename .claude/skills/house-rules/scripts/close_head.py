@@ -77,7 +77,8 @@ OPERATOR_LEVER = "shown_agreement"  # only on $20K+/mo operator calls
 CARD_QUESTION = "[Close head] Approve these re-close drafts? (Andy or Louis)"
 # Fields the n8n builder owns in each call of the stamped close record (CH-TRUTH): a grade can never change these.
 BUILDER_CALL_KEYS = frozenset({"call_id", "call_date", "showed", "closer", "recorded", "callix_call_id", "cash",
-                               "payment_id", "payment_ids", "followup_recorded", "prospect_matched", "rubric_score"})
+                               "payment_id", "payment_ids", "followup_recorded", "prospect_matched", "rubric_score",
+                               "recorded_via", "fathom_recording_id"})  # CR-FATHOM (16 Dec): Fathom-only calls count
 
 
 def merge_judgment(inp):
