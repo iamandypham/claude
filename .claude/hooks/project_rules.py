@@ -178,6 +178,13 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       operate/ask job that changes Meta ads, ad sets, creatives or budgets is always blocked: use a guarded
       one-shot n8n workflow (allow-listed ids/values, credential + log table), then read the change back.
 
+  CL1 (Andy 16 Dec 2026, dreaming thread: "Share all memory and code with clone project too to install" /
+      "Always do that after updating" / "Add that to the code too") in the BG Marketing project,
+      set_thread_resolved after an update (repo push or merge, a write to Rules for every AI
+      PffmHXaX1wLJeE, a Mac Remote Control change, or a memory write outside a scheduled routine) needs a
+      send_to_claude_project to bg-clone in the same session: what changed, the memory text, the code to
+      pull and what to install.
+
 Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
 always explains itself. Tests: .claude/hooks/test_project_rules.py.
 """
@@ -1383,6 +1390,37 @@ def tc1(tool, inp, critic_dir=None):
             "exempt FILE --why \"...\".")
 
 
+BG_PROJECT = 'Project: "BG Marketing"'
+RULEBOOK = "PffmHXaX1wLJeE"
+MEMORY_WRITES = {"mcp__memory__memory_write", "mcp__memory__memory_str_replace", "mcp__memory__memory_append"}
+REPO_UPDATE = re.compile(r"\bgit\s+(-C\s+\S+\s+)?push\b|\bgh\s+api\b[^\n]*/pulls/\d+/merge\b|/pulls/\d+/merge\b[^\n]*\bgh\s+api\b")
+
+
+def cl1(tool, inp, uses, text):
+    """CL1: every update made in BG Marketing is shared with the clone (bg-clone) before the thread resolves."""
+    if tool != "mcp__hearthbot__set_thread_resolved" or inp.get("resolved") is not True or BG_PROJECT not in text:
+        return None
+    routine = ROUTINE_MARK in text
+    updated = []
+    for n, i in uses:
+        if n == "Bash" and REPO_UPDATE.search(i.get("command") or ""):
+            updated.append("repo push/merge")
+        elif n in SLITE_WRITES and i.get("noteId") == RULEBOOK:
+            updated.append("Rules for every AI")
+        elif n == "mcp__hearthbot__start_remote_control":
+            updated.append("Mac change")
+        elif n in MEMORY_WRITES and not routine:
+            updated.append("memory")
+    if not updated:
+        return None
+    if any(n == "mcp__n8n__send_to_claude_project" and i.get("to_project") == "bg-clone" for n, i in uses):
+        return None
+    return ("CL1: this session updated " + ", ".join(sorted(set(updated))) + ". Andy (16 Dec): share every "
+            "update with the clone to install. Call send_to_claude_project (from bg-marketing, to bg-clone) with "
+            "what changed, the memory text itself (the clone can't read our memory or /mnt/project-files), the "
+            "commit or PR to pull and the install steps, then resolve.")
+
+
 def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False):
     """Return a block reason, or None to allow."""
     routine = ROUTINE_MARK in text
@@ -1390,7 +1428,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text) or k4(tool, inp, uses, text=text) or k5(tool, inp)
               or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or h8(tool, inp, uses, text=text) or h9(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
-              or ak1(tool, inp, said) or sc1(tool, inp, uses) or dc1(tool, inp) or tc1(tool, inp)
+              or ak1(tool, inp, said) or sc1(tool, inp, uses) or cl1(tool, inp, uses, text) or dc1(tool, inp) or tc1(tool, inp)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason
