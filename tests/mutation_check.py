@@ -19,7 +19,9 @@ T = "tests.property."
 MUTATIONS = [
     (CARD, "Add Meta Ad Set", "const formDqSetter = !!card.formDq && !!(scheduledBy || setterKey);", "const formDqSetter = !!card.formDq && !!setterKey;", T + "test_n8n_fixes.NewCallsDqSetter"),
     (CARD, "Setter + STL Check", "const askTranscript = (blanks.length > 0 || askDq) && transcript.length > 200;", "const askTranscript = blanks.length > 0 && transcript.length > 200;", T + "test_n8n_fixes.NewCallsDqSetter"),
-    (CARD, "Fill Answers From Call", "(why || 'not covered on the call')", "why", T + "test_n8n_fixes.NewCallsDqSetter"),
+    (CARD, "Fill Answers From Call", "(why.slice(0, cap) || 'not covered on the call')", "why.slice(0, cap)", T + "test_n8n_fixes.NewCallsDqSetter"),
+    (CARD, "DQ Reasons Later", "if (!content.includes(WAIT) || !s.messageId) return [];", "if (!s.messageId) return [];", T + "test_n8n_fixes.NewCallsDqSetter"),
+    (CARD, "Setter + STL Check", "const dqLater = formDq && !askDq", "const dqLater = false && !askDq", T + "test_n8n_fixes.NewCallsDqSetter"),
     (CARD, "Add Business To Card", "'prop firm or trading platform',", "", T + "test_n8n_fixes.NewCallsDqFlag"),
     (CARD, "Add Business To Card", "else if (DQ_SITUATION.includes(norm(situation))) dqAnswer = situation;", "", T + "test_n8n_fixes.NewCallsDqFlag"),
     (CARD, "Add Business To Card", "const norm = (s) => String(s || '').trim().toLowerCase()", "const norm = (s) => String(s || '')", T + "test_n8n_fixes.NewCallsDqFlag"),

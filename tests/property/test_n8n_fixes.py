@@ -488,10 +488,55 @@ class NewCallsDqSetter(unittest.TestCase):
             self.assertIn("not covered on the call", head[1])
         self.assertEqual(f["content"].count("**Why booked anyway"), 1)
 
-    def test_no_transcript_says_so(self):
+    def test_no_transcript_yet_waits_then_rechecks(self):
+        """FORMDQ1c: transcripts are often not ready 8 min after booking; the card says it is waiting and the
+        later pass fills the reasons or says none was found."""
         s = self._stl(flagged(), [])
         self.assertFalse(s["askDq"])
-        self.assertIn("**Why booked anyway:** no setter call transcript found", s["content"].split("\n\n")[0])
+        self.assertTrue(s["dqLater"])
+        wait = "**Why booked anyway:** waiting for the setter call transcript"
+        self.assertIn(wait, s["content"].split("\n\n")[0])
+        call = {"to_number": "+15550100000", "answered_at": "2026-12-16T16:34:23Z", "ended_at": "2026-12-16T16:45:00Z",
+                "duration_seconds": 600, "transcript": "Prospect: I run a Discord with paying members. " * 10}
+        later = lambda calls: n8n_node.run(n8n_node.code(CARD, "DQ Reasons Later"), nodes={
+            "Setter + STL Check": [s], "Ad Names + Cost": [flagged()],
+            "PB Calls BG Line (DQ)": [calls], "PB Calls Reactivation Line (DQ)": [[]]}, input_items=[{}])
+        none = later([])[0]
+        self.assertFalse(none["ask"])
+        self.assertIn("no setter call transcript found", none["content"])
+        self.assertNotIn(wait, none["content"])
+        got = later([call])[0]
+        self.assertTrue(got["ask"])
+        self.assertIn("Prop firm or trading platform", got["openaiBody"]["messages"][0]["content"])
+        oai = {"choices": [{"message": {"content": json.dumps({"dq_reasons": "Runs a paid Discord"})}}]}
+        f = n8n_node.run(n8n_node.code(CARD, "DQ Reasons Fill"), nodes={"DQ Reasons Later": [got]}, input_items=[oai])[0]
+        self.assertIn("**Why booked anyway (from the setter call):** Runs a paid Discord", f["content"])
+        self.assertNotIn(wait, f["content"])
+        self.assertLessEqual(len(f["content"]), 2000)
+
+    def test_later_pass_silent_when_nothing_waits(self):
+        s = self._stl(card("Trading community or Discord owner", ""), [])
+        out = n8n_node.run(n8n_node.code(CARD, "DQ Reasons Later"), nodes={
+            "Setter + STL Check": [s], "Ad Names + Cost": [{}],
+            "PB Calls BG Line (DQ)": [[]], "PB Calls Reactivation Line (DQ)": [[]]}, input_items=[{}])
+        self.assertEqual(out, [])
+
+    @settings(max_examples=30, deadline=None)
+    @given(st.integers(1500, 1990))
+    def test_reasons_never_cost_filled_answers(self, filler):
+        """Review fix: the reasons line is added last and only if it fits."""
+        item = card("Prop firm or trading platform", "", filler)
+        call = {"to_number": "+15550100000", "answered_at": "2026-12-16T16:34:23Z", "ended_at": "2026-12-16T16:38:00Z",
+                "duration_seconds": 200, "transcript": "Prospect: I run a Discord with paying members. " * 10}
+        s = self._stl(item, [call])
+        oai = {"choices": [{"message": {"content": json.dumps({"what_they_are_now": "500 members",
+                                                                "dq_reasons": "r" * 300})}}]}
+        f = n8n_node.run(n8n_node.code(CARD, "Fill Answers From Call"), nodes={"Setter + STL Check": [s]},
+                         input_items=[oai])[0]
+        self.assertLessEqual(len(f["content"]), 2000)
+        no_dq = n8n_node.run(n8n_node.code(CARD, "Fill Answers From Call"),
+                             nodes={"Setter + STL Check": [dict(s, askDq=False)]}, input_items=[oai])[0]
+        self.assertEqual("500 members" in f["content"], "500 members" in no_dq["content"])
 
     @settings(max_examples=20, deadline=None)
     @given(st.sampled_from(OK_BIZ))
