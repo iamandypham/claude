@@ -2,7 +2,7 @@
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, log_refusal
+from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, log_refusal
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -440,6 +440,25 @@ class H8(unittest.TestCase):
         claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ads-head"})
         self.assertIsNone(h8(*self.RES, [claim], text='{"claimed": false}'))
         self.assertIsNone(h8("mcp__hearthbot__post_message", {"text": "x"}, [claim]))
+
+
+class H9(unittest.TestCase):
+    """HR-FOLLOW (Andy 16 Dec 2026: heads read each review and improve based on it)."""
+    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
+
+    def test_head_runs_pass_follow_check_before_resolving(self):
+        for key, head in (("ads-head", "ads-head"), ("close-head-event", "close-head"), ("show-head", "show-head")):
+            claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": key})
+            self.assertIn("follow-check", h9(*self.RES, [claim]))
+            self.assertIn("follow-check", h9(*self.RES, [claim], text="HR-FOLLOW: item 1 needs a note"))
+            self.assertIn("follow-check", h9(*self.RES, [claim], text="HR-FOLLOW ok data-head"))  # its own head only
+            self.assertIsNone(h9(*self.RES, [claim], text=f"HR-FOLLOW ok {head}"))
+
+    def test_other_sessions_and_unclaimed_untouched(self):
+        self.assertIsNone(h9(*self.RES, []))
+        claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ads-head"})
+        self.assertIsNone(h9(*self.RES, [claim], text='{"claimed": false}'))
+        self.assertIsNone(h9("mcp__hearthbot__post_message", {"text": "x"}, [claim]))
 
 
 class H2(unittest.TestCase):

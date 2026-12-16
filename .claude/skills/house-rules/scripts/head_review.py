@@ -27,11 +27,24 @@ improving? -> the coordinator, through this review; "yes lets do every monday, w
   HR-CARD    the scorecard (REVIEW_PATH) has SECTIONS, names the code's weakest head, and a "Change: apply|pr|propose"
              line that matches classify(); "apply" needs "Backup: <path>" that exists (hook H7 blocks finishing).
   HR-LOG     the hook appends every refusal in a head run to REFUSALS (jsonl: date, head, rule, tool).
+  HR-BRIEF   (Andy 16 Dec 2026: "whenever you do the review, open the heads and have them read the reviews, and also
+             have them improve based on it") after grading, `brief` writes BRIEFS_PATH: for every scored head the items
+             that cost it points, from its own files: each data gap on its latest verdict (truth-gate do_now steps and
+             VERIFY/UNKNOWN/CONFLICT/TRUTH flags), its own moves nobody acted on yet (chase or drop), hand-off cards
+             other heads sent it that are unanswered (answering them is the sender's "acted"), missed runs, the KPI gap,
+             and the review's playbook change when it targets this head. It prints one SW-RERUN row per head so the
+             review wakes each head next ET hour to work its brief (rows go to swarm_events like any rerun).
+  HR-FOLLOW  every head run (daily, rerun or event) while a brief is at most FOLLOW_DAYS old ends with
+             `follow-check <head> <verdict.json>`: the verdict carries hr_followup {review, items: {id: {status, note}}}
+             with every brief item for that head, status done (note = evidence: id, row, card, version), held or cant
+             (note = why and who it waits on). Hook H9 blocks resolving until it printed "HR-FOLLOW ok <head>".
 
 Usage: head_review.py sync <YYYY-MM-DD> [ledger.jsonl]            add new moves from verdicts to the ledger
        head_review.py grade <YYYY-MM-DD> <out.json> [ledger] [refusals] [extra.json]
        head_review.py classify <target_path> <change_text_file>
        head_review.py lint <scorecard.md> <scores.json>
+       head_review.py brief <YYYY-MM-DD> [scores.json] [ledger] [changes.jsonl]   per-head briefs + rerun rows
+       head_review.py follow-check <head> <verdict.json> [briefs.json] [today]      did this run work its brief?
 """
 import datetime as dt
 import hashlib
@@ -58,6 +71,11 @@ LEDGER = f"{HR_DIR}/moves-ledger.jsonl"
 REFUSALS = f"{PF}/swarm/hook-refusals.jsonl"
 REVIEW_PATH = HR_DIR + "/reviews/{date}.md"
 SCORES_PATH = HR_DIR + "/reviews/{date}.scores.json"
+BRIEFS_PATH = HR_DIR + "/reviews/{date}.briefs.json"
+CHANGES = f"{HR_DIR}/changes.jsonl"
+FOLLOW_DAYS = 3  # Fri -> Mon is the longest gap between reviews
+SHORT = {"data-head": "Data", "ads-head": "Ads", "show-head": "Show", "close-head": "Close", "creative": "Creative"}
+FOLLOW_STATUS = ("done", "held", "cant")
 WEIGHTS = {"kpi": 35, "moves": 30, "reliability": 20, "data": 15}
 WINDOW = 7
 MIN_JUDGED = 3
@@ -328,6 +346,97 @@ def lint(text, scores, exists=os.path.exists):
     return probs
 
 
+def item_id(head, date, kind, text):
+    return hashlib.sha1(f"{head}|{date}|{kind}|{text}".encode()).hexdigest()[:8]
+
+
+def gap_texts(verdict):
+    """The data gaps data_gaps() counts, as text (same sources, same order)."""
+    out = [str(t) for t in ((verdict.get("data_first") or {}).get("do_now")) or []]
+    out += [str(f) for f in verdict.get("flags") or [] if GAP.search(str(f))]
+    if verdict.get("head") == "data-head" and verdict.get("verified") is False:
+        out.append("Data head record not verified")
+    return out
+
+
+def brief(today, scores, runs_by_head, ledger_rows, changes=()):
+    """HR-BRIEF: {head: {score, parts, lowest, items: [{id, kind, text}]}} for every scored head."""
+    heads = (scores or {}).get("heads") or {}
+    end = dt.date.fromisoformat(today)
+    out = {}
+    for head, v in heads.items():
+        if v.get("score") is None:
+            continue
+        items = []
+
+        def add(kind, text):
+            text = str(text).strip()[:400]
+            if text and not any(i["text"] == text for i in items):
+                items.append({"id": item_id(head, today, kind, text), "kind": kind, "text": text})
+        runs = runs_by_head.get(head) or {}
+        latest = runs[max(runs)] if runs else {}
+        for t in gap_texts(latest):
+            add("data", t)
+        short = SHORT.get(head, head)
+        for r in ledger_rows:
+            age = (end - dt.date.fromisoformat(r["date"])).days
+            if age > WINDOW or r.get("acted") is True:
+                continue
+            mv = str(r.get("move") or "")
+            if r.get("head") == head and r.get("acted") is None and age >= 1:
+                add("chase", f"get an answer or drop it with a reason: {mv}")
+            if r.get("head") != head and re.search(rf"\[[A-Za-z]+\s*(?:→|->)\s*{short}\]", mv):
+                add("answer", f"answer this hand-off from the {SHORT.get(r['head'], r['head'])} head: {mv}")
+        for f in v.get("flags") or []:
+            if "missed run" in f or "hook refusal" in f:
+                add("reliability", f)
+        if v.get("kpi_latest") is not None and v.get("kpi", 1) < 1:
+            add("kpi", f"KPI {v['kpi_latest']} vs target {v.get('kpi_target')}: run the one move that closes the most "
+                       "of this gap today (doctrine: truth first, then the move)")
+        for c in changes or ():
+            if c.get("head") == head and c.get("date") == today:
+                add("change", f"new playbook step from today's review in {c.get('target')}: run it this run")
+        parts = {k: v.get(k) for k in WEIGHTS}
+        lowest = min((k for k in WEIGHTS if parts.get(k) is not None), key=lambda k: parts[k], default=None)
+        out[head] = {"score": v["score"], "parts": parts, "lowest": lowest, "items": items}
+    return out
+
+
+def follow_check(head, verdict, briefs, today=None):
+    """HR-FOLLOW problems ([] = ok). briefs: the newest briefs file ({date, heads}) or None."""
+    if not briefs or head not in (briefs.get("heads") or {}):
+        return []
+    if today and (dt.date.fromisoformat(today) - dt.date.fromisoformat(briefs["date"])).days > FOLLOW_DAYS:
+        return []
+    want = briefs["heads"][head]["items"]
+    if not want:
+        return []
+    fu = verdict.get("hr_followup") or {}
+    if fu.get("review") != briefs["date"]:
+        return [f"verdict needs hr_followup for review {briefs['date']} (swarm/hr/reviews/{briefs['date']}.briefs.json)"]
+    got = fu.get("items") or {}
+    probs = []
+    for it in want:
+        g = got.get(it["id"])
+        if not isinstance(g, dict) or g.get("status") not in FOLLOW_STATUS:
+            probs.append(f"item {it['id']} ({it['kind']}) needs status done|held|cant")
+        elif len(str(g.get("note") or "").strip()) < 8:
+            probs.append(f"item {it['id']} needs a note (evidence when done, why and who it waits on when not)")
+    return probs
+
+
+def newest_briefs(today, reviews_dir=None):
+    d = reviews_dir or os.path.dirname(BRIEFS_PATH)
+    try:
+        names = sorted(n for n in os.listdir(d) if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.briefs\.json", n) and n[:10] <= today)
+    except OSError:
+        return None
+    if not names:
+        return None
+    with open(os.path.join(d, names[-1])) as f:
+        return json.load(f)
+
+
 def read_jsonl(path):
     try:
         with open(path) as f:
@@ -362,6 +471,42 @@ def main(argv):
         with open(argv[3], "w") as f:
             json.dump(out, f, indent=1)
         print(json.dumps({h: v.get("score") for h, v in heads.items()}), "weakest:", p["weakest"])
+        return 0
+    if 3 <= len(argv) <= 6 and argv[1] == "brief":
+        today = argv[2]
+        scores = json.load(open(argv[3] if len(argv) > 3 else SCORES_PATH.format(date=today)))
+        ledger = read_jsonl(argv[4] if len(argv) > 4 else LEDGER)
+        changes = read_jsonl(argv[5] if len(argv) > 5 else CHANGES)
+        heads = brief(today, scores, all_runs(today), ledger, changes)
+        path = BRIEFS_PATH.format(date=today)
+        with open(path, "w") as f:
+            json.dump({"date": today, "heads": heads}, f, indent=1)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import sentinel
+        for head, b in heads.items():
+            print(f"{head}: {b['score']} lowest {b['lowest']}, {len(b['items'])} item(s)")
+            if head in sentinel.EVENT_KEYS.values() and b["items"]:
+                row = sentinel.rerun_event(head, f"HR review {today}: work your brief first ({path}); score {b['score']}, "
+                                                 f"lowest part {b['lowest']}", blocked="hr-brief")
+                if row:  # own key: the head may already have a rerun queued for that hour (dedupe would drop ours)
+                    row["event_key"] = row["event_key"].replace("rerun:", "hr-brief:", 1)
+                print(json.dumps(row) if row else f"  no rerun row (outside {sentinel.RERUN_FIRST_H}-{sentinel.RERUN_LAST_H} ET):"
+                      " the head works the brief on its next daily run")
+        print(f"briefs: {path}")
+        return 0
+    if 4 <= len(argv) <= 6 and argv[1] == "follow-check":
+        head, verdict = argv[2], json.load(open(argv[3]))
+        from zoneinfo import ZoneInfo
+        today = argv[5] if len(argv) > 5 else dt.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+        briefs = json.load(open(argv[4])) if len(argv) > 4 and argv[4] != "-" else newest_briefs(today)
+        probs = follow_check(head, verdict, briefs, today)
+        if probs:
+            print("HR-FOLLOW: " + "; ".join(probs))
+            if briefs and head in briefs.get("heads", {}):
+                for it in briefs["heads"][head]["items"]:
+                    print(f"  {it['id']} [{it['kind']}] {it['text']}")
+            return 1
+        print(f"HR-FOLLOW ok {head}")
         return 0
     if len(argv) == 4 and argv[1] == "classify":
         print(classify(argv[2], open(argv[3]).read()))
