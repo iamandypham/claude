@@ -340,6 +340,21 @@ class Builder(unittest.TestCase):
         self.assertEqual((cx["cash_7d"], cx["backend_cash_7d"]), (2200, 12400))
         self.assertFalse([i for i in out["data"]["issues"] if i["rule"] == "DH-CASH"])
 
+    def test_month_cash_7d_dated_at_deal_like_the_tracker(self):
+        """DH-CASH-DATE (Data head 16 Dec 2026): the 2nd $6K of a 2 Dec deal landed 15 Dec on a second Callix prospect
+        (payer's own email; the 1st was linked to the booker). It read as a new deal in the 7d window (Callix $8,500 vs
+        tracker $2,500, DH-CASH high) while the tracker keeps installments on the deal row at its first pay date.
+        Month-deal DFY cash is dated at the deal's first DFY payment (same prospect OR same payer email) for 7d."""
+        d = 86400000
+        pay = lambda i, amt, days, pid, email: {"_id": i, "amount": amt, "prospectId": pid, "occurredAt": NOW - days * d,
+                                                "status": "succeeded", "productName": "Done-For-You Setup", "processor": "whop",
+                                                "customerEmail": email}
+        pays = [pay("a1", 6000, 12, "pBooker", "zztest-payer@example.com"),   # 2 Dec, first payment, linked to the booker
+                pay("a2", 6000, 1, "pPayer", "ZZTEST-payer@example.com "),    # 13 Dec, 2nd payment on the payer's own prospect
+                pay("k1", 1000, 2, "pK", "zztest-k@example.com")]             # 12 Dec, new deal inside the window
+        cx = self.heads(pays=pays, cash7="$1000", cash_mtd="$13,000")["ads"]["callix"]
+        self.assertEqual((cx["cash_7d"], cx["cash_mtd"], cx["backend_cash_7d"]), (1000, 13000, 0))
+
     def test_throttled_reads_are_missing_not_zero(self):
         """DH-THROTTLE (14 Dec 04:02Z): Meta throttled the account; empty insights read as $0 spend and the Callix per-ad
         read as 0 bookings, which would have cleared DH-BOOK-ID. Empty/throttled reads must be missing."""
