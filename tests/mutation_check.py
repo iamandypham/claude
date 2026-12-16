@@ -15,8 +15,11 @@ FIX = os.path.join(ROOT, "tests", "fixtures", "n8n")
 B1, STL, CMT, WIN, CIO = "ekl0X6e0Y67H7bFn", "BbUcL7H2AYZJ4x4W", "Z5NleLuQPXqP7jm7", "3a440u77x6M5moZd", "4sFV0isV8GHMypzI"
 PV2 = "GzG0PLDi52ILc2r1"
 CARD = "5UPzP8bovSe1DceO"
+NEG = "v8NF6W3cxRZjKeHN"
 T = "tests.property."
 MUTATIONS = [
+    (NEG, "Normalize + classify", "const quietWhole = ['stop','unsubscribe','dnc'];\nconst quietHas", "const quietWhole = ['stop','unsubscribe','cancel','dnc','no','nah','nope'];\nconst quietHas", T + "test_n8n_fixes.NoReplyNotOptout"),
+    (NEG, "Normalize + classify", "if (isBookedOrClient) isHardNeg = false;", "", T + "test_n8n_fixes.NoReplyNotOptout"),
     (CARD, "Add Meta Ad Set", "const formDqSetter = !!card.formDq && !!(scheduledBy || setterKey);", "const formDqSetter = !!card.formDq && !!setterKey;", T + "test_n8n_fixes.NewCallsDqSetter"),
     (CARD, "Setter + STL Check", "const askTranscript = (blanks.length > 0 || askDq) && transcript.length > 200;", "const askTranscript = blanks.length > 0 && transcript.length > 200;", T + "test_n8n_fixes.NewCallsDqSetter"),
     (CARD, "Fill Answers From Call", "(why.slice(0, cap) || 'not covered on the call')", "why.slice(0, cap)", T + "test_n8n_fixes.NewCallsDqSetter"),
