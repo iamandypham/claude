@@ -7,6 +7,7 @@ numbers, the bot only judges ... one stamped inputs record per head").
   data_head.py / hook H4                         close is a stamped head; close-head runs are gated by H4
   unmatched payments (audit 14 Dec)              CR-PAYPX, CR-PAYCALL, CR-PRODUCT, CR-PRIOR (the 5 unmatched payments of
                                                  14 Dec, cases 1-5); CR-BOOKED-ONE; DH-RAISE + swarm.scale_step hold
+  CR-FATHOM / CR-FATHOM-NAME                     Fathom recordings by invitee email, full name, invitee name, first name in title
 """
 import hashlib
 import json
@@ -66,14 +67,15 @@ def close_nodes(rows, jay=(), louis=(), prospects=(), pays=(), base_pays=None, f
     return n
 
 
-def fmeet(rid, day, invitees=(), by="jay@businessgrowr.com", mins=40, title="DFY Guarantee Demo", hour_et=15):
+def fmeet(rid, day, invitees=(), by="jay@businessgrowr.com", mins=40, title="DFY Guarantee Demo", hour_et=15, names=()):
     """A Fathom meeting as GET /external/v1/meetings returns it (CR-FATHOM)."""
     import datetime as dt
     s = dt.datetime.fromtimestamp(ms(day, hour_et) / 1000, tz=dt.timezone.utc)
     return {"recording_id": rid, "title": title, "recording_start_time": s.isoformat().replace("+00:00", "Z"),
             "recording_end_time": (s + dt.timedelta(minutes=mins)).isoformat().replace("+00:00", "Z"),
             "recorded_by": {"email": by, "name": by.split("@")[0]},
-            "calendar_invitees": [{"email": e, "is_external": True} for e in invitees]}
+            "calendar_invitees": [{"email": e, "is_external": True} for e in invitees]
+            + [{"name": nm, "email": None, "is_external": True} for nm in names]}
 
 
 @needs_node
@@ -146,6 +148,91 @@ class CloseRecord(unittest.TestCase):
         by = {c["call_date"]: c for c in rec["calls"]}
         self.assertEqual(by["2026-12-10"]["fathom_recording_id"], "301")  # prospect alias email, 1 day off
         self.assertFalse(by["2026-12-09"]["recorded"])  # two recordings fit the name: not attached
+
+    def test_fathom_invitee_name_and_first_name_title(self):
+        """CR-FATHOM-NAME (Data head 16 Dec, Close card 1221523068094329): invitee name with no email, then first name in the title."""
+        n = close_nodes([trow("a@zz.test", "2026-12-07", name="Basem Romio"),
+                         trow("b@zz.test", "2026-12-02", name="Jonathan Zed"), trow("c@zz.test", "2026-12-02", name="Ace Yow"),
+                         trow("d@zz.test", "2026-12-03", name="Eric Vee")],
+                        fathom=[fmeet(501, "2026-12-07", [], by="louis@businessgrowr.com", title="Bassem's DFY Guarantee Demo Call With Louis Band",
+                                      names=["Basem Romio"]),
+                                fmeet(502, "2026-12-02", [], title="Jonathan and Ace: DFY Guarantee Demo Meeting | BG AAF"),
+                                fmeet(503, "2026-12-03", [], title="Eric: DFY Guarantee Demo Meeting | BG AAF")])
+        rec, _, _ = self.run_close(n)
+        by = {(c["call_date"], c["call_id"]): c for c in rec["calls"]}
+        got = {k[0]: [] for k in by}
+        for (d, _), c in by.items():
+            got[d].append((c["recorded_via"], c["fathom_recording_id"], c["closer"]))
+        self.assertEqual(got["2026-12-07"], [("fathom", "501", "Louis")])  # invitee name, title spelling differs
+        self.assertEqual(sorted(got["2026-12-02"]), [("fathom", "502", "Jay"), ("fathom", "502", "Jay")])  # joint demo
+        self.assertEqual(got["2026-12-03"], [("fathom", "503", "Jay")])
+        self.assertEqual((rec["counts"]["fathom_name"], rec["counts"]["fathom_first_name"]), (1, 3))
+
+    def test_fathom_first_name_refuses_ambiguity(self):
+        """CR-FATHOM-NAME: two recordings fit a first name, or two rows share it, or the name is a title word: no match."""
+        n = close_nodes([trow("a@zz.test", "2026-12-02", name="Eric Vee"),
+                         trow("b@zz.test", "2026-12-03", name="Sam Roe"), trow("c@zz.test", "2026-12-03", name="Sam Poe"),
+                         trow("d@zz.test", "2026-12-04", name="Demo Person")],
+                        fathom=[fmeet(601, "2026-12-02", [], title="Eric: DFY Demo"), fmeet(602, "2026-12-02", [], title="Eric call 2"),
+                                fmeet(603, "2026-12-03", [], title="Sam: DFY Demo"),
+                                fmeet(604, "2026-12-04", [], title="Pat: DFY Guarantee Demo Meeting")])
+        rec, _, _ = self.run_close(n)
+        self.assertFalse(any(c["recorded"] for c in rec["calls"]))
+        self.assertEqual(rec["counts"]["fathom_first_name"], 0)
+
+    def test_fathom_name_from_prospect_when_tracker_has_email_and_phone(self):
+        """CR-FATHOM-NAME v1.5.7: tracker col A is "email|phone", so the name comes from the Callix prospect (hashed words)."""
+        row = trow("a@zz.test", "2026-12-07")
+        row[0] = "a@zz.test|+1 555-000-0000"
+        n = close_nodes([row], jay=[call("cs", "pA", "2026-12-07", secs=100)], prospects=[("pA", "a@zz.test")],
+                        fathom=[fmeet(901, "2026-12-07", [], title="Jonathon: DFY Guarantee Demo Meeting | BG AAF"),
+                                fmeet(902, "2026-12-07", [], title="Jonathan: DFY Guarantee Demo Meeting | BG AAF")])
+        n["Close prospects"][0]["name"] = "Jonathan King"
+        rec, _, r = self.run_close(n)
+        c = rec["calls"][0]
+        self.assertEqual((c["recorded_via"], c["fathom_recording_id"]), ("fathom", "902"))
+        px = r["staticData"]["close_px"]["pA"]
+        self.assertEqual(len(px["n"]), 2)
+        self.assertNotIn("jonathan", json.dumps(r["staticData"]).lower())  # only hashes kept
+
+    def test_prospect_ids_refetch_entries_without_name_hashes(self):
+        """CR-FATHOM-NAME v1.5.7: a cached prospect with no n (cached before v1.5.7) is fetched again once."""
+        code = n8n_node.code(WF, "Close prospect ids")
+        n = {"Close calls Jay": [{"data": [call("c1", "pA", "2026-12-10"), call("c2", "pB", "2026-12-10")]}], "Close calls Louis": [{"data": []}]}
+        out = n8n_node.run(code, n, now_ms=NOW, static={"close_px": {"pA": {"h": [], "at": "2026-12-13"},
+                                                                      "pB": {"h": [], "n": [], "at": "2026-12-13"}}})
+        self.assertEqual([o["id"] for o in out], ["pA"])
+
+    def test_fathom_first_name_skips_a_recorded_namesake(self):
+        """CR-FATHOM-NAME: "Eric: DFY Demo" on a day when another Eric's row is already recorded in Callix is not taken."""
+        n = close_nodes([trow("a@zz.test", "2026-12-02", name="Eric Vee"), trow("b@zz.test", "2026-12-02", name="Eric Wu")],
+                        jay=[call("c1", "pA", "2026-12-02")], prospects=[("pA", "a@zz.test")],
+                        fathom=[fmeet(801, "2026-12-02", [], title="Eric: DFY Guarantee Demo Meeting")])
+        rec, _, _ = self.run_close(n)
+        self.assertEqual(sorted(c["recorded_via"] or "" for c in rec["calls"]), ["", "callix"])
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.lists(st.sampled_from(["Ann Lee", "Bob Ray", "Cy Dunn", "Ann Moe"]), min_size=1, max_size=4),
+           st.lists(st.sampled_from(["Ann: DFY Demo", "Bob and Cy: Demo", "Ann call", "Cy: Demo", "Zed: Demo"]), max_size=4))
+    def test_fathom_first_name_each_recording_names_distinct_rows(self, names, titles):
+        """CR-FATHOM-NAME property: a recording only goes to rows whose first names are in its title, never two rows with one first name."""
+        rows = [trow(f"r{i}@zz.test", "2026-12-05", name=nm) for i, nm in enumerate(names)]
+        fm = [fmeet(700 + i, "2026-12-05", [], title=t) for i, t in enumerate(titles)]
+        rec, _, _ = self.run_close(close_nodes(rows, fathom=fm))
+        title_of = {str(700 + i): t.lower() for i, t in enumerate(titles)}
+        firsts = {}
+        by_id = {}
+        for i, nm in enumerate(names):
+            cid = sha(f"r{i}@zz.test|2026-12-05")[:12]
+            by_id[cid] = nm
+        for c in rec["calls"]:
+            if c["fathom_recording_id"] is None:
+                continue
+            first = by_id[c["call_id"]].split()[0].lower()
+            self.assertIn(first, title_of[c["fathom_recording_id"]])
+            firsts.setdefault(c["fathom_recording_id"], []).append(first)
+        for fs in firsts.values():
+            self.assertEqual(len(fs), len(set(fs)))
 
     def test_fathom_read_failure_changes_no_row_and_flags(self):
         n = close_nodes([trow("a@zz.test", "2026-12-10")], fathom=[fmeet(401, "2026-12-10", ["a@zz.test"])])
@@ -257,12 +344,12 @@ class CloseRecord(unittest.TestCase):
         code = n8n_node.code(WF, "Close prospect ids")
         n = {"Close calls Jay": [{"data": [call("c1", "pA", "2026-12-10"), call("c2", "pB", "2026-12-10"),
                                             call("c3", "pC", "2026-12-10", secs=100)]}], "Close calls Louis": [{"data": []}]}
-        out = n8n_node.run(code, n, now_ms=NOW, static={"close_px": {"pA": {"h": [], "at": "2026-12-13"},
-                                                                      "pB": {"h": [], "at": "2026-12-01"}}})
+        out = n8n_node.run(code, n, now_ms=NOW, static={"close_px": {"pA": {"h": [], "n": [], "at": "2026-12-13"},
+                                                                      "pB": {"h": [], "n": [], "at": "2026-12-01"}}})
         self.assertEqual([o["id"] for o in out], ["pB", "pC"])  # pA cached 1 day ago, pB 13 days (refresh), pC short call (CR-SHORTPX)
-        out = n8n_node.run(code, n, now_ms=NOW, static={"close_px": {"pA": {"h": [], "at": "2026-12-14"},
-                                                                      "pB": {"h": [], "at": "2026-12-14"},
-                                                                      "pC": {"h": [], "at": "2026-12-14"}}})
+        out = n8n_node.run(code, n, now_ms=NOW, static={"close_px": {"pA": {"h": [], "n": [], "at": "2026-12-14"},
+                                                                      "pB": {"h": [], "n": [], "at": "2026-12-14"},
+                                                                      "pC": {"h": [], "n": [], "at": "2026-12-14"}}})
         self.assertEqual(out, [{"id": "none"}])
 
 
@@ -291,7 +378,7 @@ class CloseRecord(unittest.TestCase):
         n = {"Close calls Jay": [{"data": [call("c1", "pA", "2026-12-10")]}], "Close calls Louis": [{"data": []}],
              "Close payments 75d": [{"data": [pay("pPay", 12000, "2026-11-30"), pay("pRef", 3000, "2026-12-01", refunded=3000),
                                               pay("pDone", 2000, "2026-12-01")]}]}
-        out = n8n_node.run(code, n, now_ms=NOW, static={"close_px": {"pDone": {"h": [], "at": "2026-12-13"}}})
+        out = n8n_node.run(code, n, now_ms=NOW, static={"close_px": {"pDone": {"h": [], "n": [], "at": "2026-12-13"}}})
         self.assertEqual(sorted(o["id"] for o in out), ["pA", "pPay"])  # fully refunded and cached payers skipped
 
     def test_paypx_payer_alias_matches_booker_row(self):
