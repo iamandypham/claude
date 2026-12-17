@@ -997,3 +997,38 @@ class TypedMoneyAmount(unittest.TestCase):
         self.assertIn("Typed cash: $15,000", m["adsLines"])
         self.assertIn("Why us: Saw the case studies", m["adsLines"])
         self.assertIn("About them: " + "y" * 600, m["adsLines"])  # capped so the card stays under Discord's 2,000
+
+
+# ---------- FORM-FRICTION-1217: daily DQ report reads the typed money amount ----------
+DQWF = "Y5lc6thpMizdypyX"
+SIT_OK = "I run a trading community that's already generating revenue"
+
+
+def dq_item(sit, money=None, band=None, ad=None, at="2026-12-16T15:00:00Z"):
+    ans = [{"type": "choice", "choice": {"label": sit}, "field": {"id": "8B8gfFXNgV4N"}}]
+    if money is not None:
+        ans.append({"type": "number", "number": money, "field": {"id": "UZUKUVABRaaZ", "ref": "invest_amount"}})
+    if band is not None:
+        ans.append({"type": "choice", "choice": {"label": band}, "field": {"id": "q38RpQuP1ia2"}})
+    return {"submitted_at": at, "answers": ans, "hidden": {"ad_id": ad} if ad else {}}
+
+
+@needs_luxon
+class DqReportTypedMoney(unittest.TestCase):
+    def report(self, items):
+        return n8n_node.run(n8n_node.code(DQWF, "Build DQ Report"), {"Build Dates": [{"yesterdayIso": "2026-12-16"}]},
+                            input_items=[{"items": items}], static={}, execution={"id": "t", "mode": "manual"})[0]
+
+    def test_typed_amounts_counted_not_mid_form(self):
+        r = self.report([dq_item(SIT_OK, money=3000), dq_item(SIT_OK, money=15000), dq_item("None of these apply to me"),
+                         dq_item(SIT_OK, band="$5,000 to $10,000"), dq_item(SIT_OK, band="Less Than $5k")])
+        self.assertEqual(r["day"], {"applicants": 5, "dq1": 1, "dq2": 2, "qualified": 2, "inflight": 0})
+        self.assertFalse(r["post"])  # manual run never posts
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.lists(st.integers(min_value=0, max_value=200000), min_size=1, max_size=8))
+    def test_property_gate2_dq_iff_under_5000(self, amounts):
+        r = self.report([dq_item(SIT_OK, money=n) for n in amounts])
+        self.assertEqual(r["day"]["dq2"], sum(1 for n in amounts if n < 5000))
+        self.assertEqual(r["day"]["qualified"], sum(1 for n in amounts if n >= 5000))
+        self.assertEqual(r["day"]["inflight"], 0)
