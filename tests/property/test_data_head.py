@@ -216,7 +216,7 @@ class Builder(unittest.TestCase):
         nd = nodes(cx14=5, rows=[["zztest-a@example.com|1", "2026-12-10", "Meta direct", "", "1", "", "2026-12-10", "2026-12-11", "", "showed"],
                                  ["zztest-b@example.com|2", "2026-12-10", "Meta direct", "", "", "", "2026-12-10", "2026-12-11", "", "showed"]])
         ev = lambda pid, days: {"eventType": "call_booked", "eventTypeId": "x", "prospectId": pid, "occurredAt": NOW - days * 86400000}
-        nd["Callix booked 14d"] = [{"data": [ev("pA", 3), ev("pA", 1), ev("pB", 2), ev("pC", 2), {"eventType": "call_booked", "prospectId": None, "occurredAt": NOW},
+        nd["Callix booked 14d"] = [{"data": [ev("pA", 3), ev("pA", 1), ev("pB", 2), ev("pC", 2), {"eventType": "call_booked", "prospectId": None, "occurredAt": NOW - 3600000},
                                              ev("pOld", 20), {"eventType": "lead_created", "prospectId": "pL", "occurredAt": NOW}]}]
         nd["Booker prospects"] = [{"data": {"_id": "pA", "email": "ZZTEST-A@example.com", "lastAdId": "1", "lastAdIdSource": "click"}},
                                   {"_id": "pB", "email": "zztest-b@example.com", "lastAdId": "1"},
@@ -239,13 +239,28 @@ class Builder(unittest.TestCase):
         self.assertEqual(out["data"]["booker_match"]["basis"], "events")
         self.assertFalse(out["ads"]["sources"]["callix_bookers"]["ok"])
         nd = nodes(cx14=5)
-        nd["Callix booked 14d"] = [{"data": [{"eventType": "call_booked", "prospectId": f"p{i}", "occurredAt": NOW} for i in range(10)]}]
+        nd["Callix booked 14d"] = [{"data": [{"eventType": "call_booked", "prospectId": f"p{i}", "occurredAt": NOW - 3600000} for i in range(10)]}]
         nd["Booker prospects"] = [{"_id": f"p{i}", "email": f"zztest{i}@example.com", "lastAdId": "1"} for i in range(8)]
         out = {o["head"]: json.loads(o["numbers_json"]) for o in n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)["out"]}
         self.assertEqual(out["ads"]["sets"][0]["callix_bookings_14d"], 5)
         nd["Booker prospects"] += [{"_id": "p8", "email": "zztest8@example.com", "lastAdId": "1"}]
         out = {o["head"]: json.loads(o["numbers_json"]) for o in n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)["out"]}
         self.assertEqual(out["ads"]["sets"][0]["callix_bookings_14d"], 9)
+
+    def test_book_uniq_stops_at_tracker_sync(self):
+        """DH-BOOK-SYNC (Data head 17 Dec 2026, SCALE 23 vs 27): 2 of the 4 extra Callix bookers booked after the tracker's last
+        sync, so the tracker could not have them yet. Callix bookings after the sync time are not counted; before it they are."""
+        nd = nodes(cx14=5)  # tracker synced 11:30 AM ET, NOW 12:11 PM ET
+        ev = lambda pid, ms: {"eventType": "call_booked", "prospectId": pid, "occurredAt": ms}
+        nd["Callix booked 14d"] = [{"data": [ev("pA", NOW - 2 * 86400000), ev("pB", NOW - 3600000), ev("pC", NOW - 60000), ev("pD", NOW - 30 * 60000)]}]
+        nd["Booker prospects"] = [{"_id": p, "email": f"zztest-{p}@example.com", "lastAdId": "1"} for p in ("pA", "pB", "pC", "pD")]
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)["out"]}
+        self.assertEqual(out["ads"]["sets"][0]["callix_bookings_14d"], 2)
+        self.assertEqual(out["data"]["booker_match"]["bookers"], 2)
+        nd2 = nodes(cx14=5, sync="no sync text")
+        nd2["Callix booked 14d"], nd2["Booker prospects"] = nd["Callix booked 14d"], nd["Booker prospects"]
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in n8n_node.run(n8n_node.code(WF, "Build inputs"), nd2, now_ms=NOW, static={}, full=True)["out"]}
+        self.assertEqual(out["ads"]["sets"][0]["callix_bookings_14d"], 4)  # unknown sync time: no cut
 
     def test_book_after_click_not_credited(self):
         """DH-BOOK-AFTER (Data head catch-up 14 Dec 12:41 PM ET): Callix lastAdId is the latest click, which can come after
