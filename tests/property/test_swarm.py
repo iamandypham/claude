@@ -60,6 +60,17 @@ class Stuck(unittest.TestCase):
         r = swarm.stuck("show-head", [], [c], DAY.isoformat())
         self.assertEqual(bool(r), age >= 7 and not after > before)
 
+    @given(st.lists(st.floats(min_value=0, max_value=1000), max_size=6), st.floats(min_value=0, max_value=1000))
+    def test_current_run_counts_as_newest(self, hist, now):
+        # SW-STUCK-NOW: this run's KPI is the newest of the last 3 runs.
+        allv = hist + [now]
+        missed = len(allv) >= 3 and all(v > 250 for v in allv[-3:])
+        self.assertEqual(bool(swarm.stuck("ads-head", hist, current=now)), missed)
+
+    def test_17_dec_ads_cpbc_met_today(self):
+        self.assertFalse(swarm.stuck("ads-head", [292.63, 271.71, 273.55], current=233.79))
+        self.assertTrue(swarm.stuck("ads-head", [292.63, 271.71, 273.55]))
+
     def test_no_move(self):
         self.assertTrue(swarm.stuck("show-head", [], has_move=False))
 

@@ -438,7 +438,8 @@ def decide(inp):
             flags.append(f"AH-CASH-RECONCILE: {cash['source']} shows ${cash['gap']:,.0f} more cash than the tracker MTD")
         elif cash["reconcile"]:
             flags.append("AH-CASH-RECONCILE: another source shows 10%+ less cash than the tracker MTD")
-    research = swarm.stuck("ads-head", inp.get("kpi_history", []), inp.get("changes", []), inp["date"])
+    research = swarm.stuck("ads-head", inp.get("kpi_history", []), inp.get("changes", []), inp["date"],
+                           current=None if math.isinf(account) else account)  # SW-STUCK-NOW
     actions = ["read", "handoff", "scoreboard"] + (["card", "pause_on_tap"] if card_allowed else []) + (["alarm_card"] if alarm_card else [])
     return {
         "date": inp["date"], "weekday": day.strftime("%a"), "change_day": change_day, "r10_window": r10,

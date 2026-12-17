@@ -251,11 +251,14 @@ def cash_mtd(tracker, callix=None, other=None, tol=0.10):
             "reconcile": higher or lower}
 
 
-def stuck(head, history, changes=(), today=None, has_move=True):
-    """history: main-KPI values of earlier runs, oldest first. changes: [{date, before, after}] approved moves."""
+def stuck(head, history, changes=(), today=None, has_move=True, current=None):
+    """history: main-KPI values of earlier runs, oldest first. changes: [{date, before, after}] approved moves.
+    current: this run's own KPI value. SW-STUCK-NOW (17 Dec 2026): it counts as the newest of the last STUCK_RUNS
+    runs, so a KPI that meets its goal today clears the flag (Ads 17 Dec: CPBC $234 vs history 292/272/274 kept
+    research_required set and requeued a rerun every 2 h)."""
     kpi, (target, up) = next(iter(KPIS[head].items()))
     reasons = []
-    recent = list(history)[-STUCK_RUNS:]
+    recent = (list(history) + ([] if current is None else [current]))[-STUCK_RUNS:]
     if len(recent) == STUCK_RUNS and not any(meets(v, target, up) for v in recent):
         reasons.append(f"{kpi} missed {target} on the last {STUCK_RUNS} runs")
     for c in changes:
