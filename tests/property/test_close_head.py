@@ -1,6 +1,6 @@
 """Property tests for the Close head (house-rules/scripts/close_head.py; swarm build 14 Dec 2026).
 Rule ids: CH-PAID, CH-RATE, CH-GRADE, CH-COVER, CH-NEAR, CH-LEVERS, CH-RUBRIC, CH-DECIDER, CH-FIT, CH-DECIDE, CH-SEND,
-CH-ANDY.
+CH-ANDY, CH-REPRATE.
 """
 import datetime as dt
 import os
@@ -214,3 +214,37 @@ class Closable(unittest.TestCase):
         later = dict(c, wants_now=False)
         self.assertEqual(ch.closable(later), ch.closable(dict(c, wants_now=True)))
         self.assertEqual(ch.closable(c), bool(c["showed"] is True and c["fit"] and c["money_stated"]))
+
+
+class RepRates(unittest.TestCase):
+    """CH-REPRATE (dreaming 246): per-closer rates use every held call by unique person and state the denominator."""
+    person_call = st.fixed_dictionaries({
+        "closer": st.sampled_from(["Jay", "Louis", "Andy"]), "person_id": st.sampled_from(list("abcdefgh")),
+        "showed": st.booleans(), "cash": st.one_of(st.none(), st.sampled_from([0.0, 2000.0, 12000.0])),
+        "pif": st.booleans(), "graded": st.booleans(), "rubric_score": st.one_of(st.none(), st.integers(0, 100)),
+    })
+
+    @given(st.lists(person_call, max_size=30))
+    def test_grading_never_changes_rates(self, calls):
+        stripped = [{k: v for k, v in c.items() if k not in ("graded", "rubric_score")} for c in calls]
+        self.assertEqual(ch.rep_rates(calls), ch.rep_rates(stripped))
+
+    @given(st.lists(person_call, max_size=30))
+    def test_denominator_is_unique_held_people(self, calls):
+        r = ch.rep_rates(calls)
+        for closer, v in r.items():
+            people = {c["person_id"] for c in calls if c["showed"] is True and c["closer"] == closer}
+            self.assertEqual(v["held_people"], len(people))
+            self.assertIn(f"of {len(people)} people, all held calls", v["text"])
+            self.assertLessEqual(v["pif"], v["closed"])
+            self.assertLessEqual(v["closed"], v["held_people"])
+
+    @given(st.lists(person_call, max_size=30))
+    def test_repeat_calls_never_inflate(self, calls):
+        self.assertEqual(ch.rep_rates(calls), ch.rep_rates(calls + calls))
+
+    def test_jay_case(self):
+        """16 Dec: 64 graded of 146 people showed Jay at 20%; on all held calls it is 11%."""
+        calls = [{"closer": "Jay", "person_id": i, "showed": True, "cash": 12000.0 if i < 16 else 0.0,
+                  "graded": i < 64} for i in range(146)]
+        self.assertEqual(ch.rep_rates(calls)["Jay"]["text"], "11% (16 of 146 people, all held calls)")

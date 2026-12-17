@@ -35,6 +35,8 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
               keys} and "rubric_score" {call_id: 0-100} are merged into the calls here; a grade for a call_id not in
               the record is skipped, and builder fields (BUILDER_CALL_KEYS) in a grade are ignored, so the builder
               always wins (only a builder closer of "unknown" may be named by the head, from the calendar host).
+  CH-REPRATE  (dreaming 246, 17 Dec) rep_rates(): per-closer close/PIF rate over every held call by unique person,
+              never a graded subset; text always states "x of N people".
   CH-MATCH    (AH-TRUTH, 14 Dec) a held call whose payment lookup is missing (cash None) or whose prospect didn't
               match Callix (prospect_matched false) is UNKNOWN, not unpaid: it is left out of the close rate and the
               near-miss list (a payer must never get a re-close draft). Over UNMATCHED_MAX of 30d held calls unknown,
@@ -139,6 +141,34 @@ def held(calls):
 def rate(calls):
     h = [c for c in held(calls) if matched(c)]
     return None if not h else round(sum(is_paid(c) for c in h) / len(h), 4)
+
+
+def rep_rates(calls):
+    """CH-REPRATE (dreaming 246; Andy 16 Dec: "I don't think Jay's close rate is higher than mine and Louis's."):
+    close and PIF rate per closer over EVERY held call, counted by unique person (person_id, else prospect_id, else
+    call_id), never a graded or rubric subset. A person counts once per closer; closed = any held call of theirs paid
+    ($2K+); pif = any paid call marked pif. unknown = people whose every held call has no payment lookup (CH-MATCH);
+    they stay in the denominator and are named in text, so a rate never hides its base."""
+    people = {}
+    for c in held(calls):
+        who = c.get("person_id") or c.get("prospect_id") or c.get("call_id")
+        p = people.setdefault(c.get("closer") or "unknown", {}).setdefault(who, {"paid": False, "pif": False,
+                                                                                 "known": False})
+        p["paid"] |= is_paid(c)
+        p["pif"] |= bool(is_paid(c) and c.get("pif"))
+        p["known"] |= matched(c)
+    out = {}
+    for closer, ps in sorted(people.items()):
+        n = len(ps)
+        closed = sum(p["paid"] for p in ps.values())
+        pif = sum(p["pif"] for p in ps.values())
+        unknown = sum(not p["known"] and not p["paid"] for p in ps.values())
+        text = f"{round(100 * closed / n)}% ({closed} of {n} people, all held calls)"
+        if unknown:
+            text += f"; {unknown} with no payment lookup"
+        out[closer] = {"held_people": n, "closed": closed, "pif": pif, "unknown": unknown,
+                       "close_rate": round(closed / n, 4), "pif_rate": round(pif / n, 4), "text": text}
+    return out
 
 
 def tier(c):
