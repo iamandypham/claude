@@ -948,3 +948,87 @@ class WhopPhoneMatch(unittest.TestCase):
         self.assertEqual(whop_phone({"customer_phone": "14802620343", "user": {"email": "zztest@example.com"}}),
                          [{"phone": "+14802620343", "last10": "4802620343"}])
         self.assertEqual(phone_matches("4802620343", []), set())
+
+
+# ---------- Typeform -> GHL contact: typed money amount (FORM-FRICTION-1217, Andy 17 Dec) ----------
+LIQUID_BUCKETS = [(0, 5000, "Less Than $5k"), (5000, 10000, "$5,000 to $10,000"), (10000, 20000, "$10,000 to $20,000"),
+                  (20000, 50000, "$20,000 to $50,000"), (50000, 10**9, "$50,000+")]
+
+
+def tf_typed(amount, extra=()):
+    p = tf_payload("vo5b0ncp", DFY_SITUATIONS[0], LIQUID[0], extra=extra)
+    ans = p["body"]["form_response"]["answers"]
+    ans[:] = [a for a in ans if a["field"]["ref"] != LIQUID_REF]
+    ans.append({"type": "number", "number": amount, "field": {"id": "nX", "ref": "invest_amount"}})
+    return p
+
+
+@needs_node
+class TypedMoneyAmount(unittest.TestCase):
+    @settings(max_examples=80, deadline=None)
+    @given(st.integers(min_value=0, max_value=5_000_000))
+    def test_typed_amount_buckets_into_old_labels(self, amount):
+        o = tf_map(tf_typed(amount))
+        want = next(lbl for lo, hi, lbl in LIQUID_BUCKETS if lo <= amount < hi)
+        self.assertEqual(o["liquid"], want)  # DQ card, lt5k tag and GHL field keep reading the old labels
+        self.assertIn(want, [c["field_value"] for c in o["upsertBody"]["customFields"]])
+        self.assertEqual(o["liquidTyped"], str(amount))
+
+    def test_boundaries(self):
+        for amount, want in [(4999, "Less Than $5k"), (5000, "$5,000 to $10,000"), (49999, "$20,000 to $50,000"),
+                             (50000, "$50,000+")]:
+            self.assertEqual(tf_map(tf_typed(amount))["liquid"], want)
+
+    @settings(max_examples=20, deadline=None)
+    @given(st.sampled_from(LIQUID))
+    def test_old_choice_answers_unchanged(self, liquid):
+        o = tf_map(tf_payload("vo5b0ncp", DFY_SITUATIONS[0], liquid))
+        self.assertEqual(o["liquid"], liquid)
+        self.assertEqual(o["liquidTyped"], "")
+
+    def test_new_text_answers_passed_on(self):
+        o = tf_map(tf_typed(15000, extra=[("why_us", "Saw the case studies"), ("about_you", "x" * 120)]))
+        self.assertEqual(o["whyUs"], "Saw the case studies")
+        self.assertEqual(o["aboutYou"], "x" * 120)
+
+    def test_card_lines_for_new_answers(self):
+        m = tf_map(tf_typed(15000, extra=[("why_us", "Saw the case studies"), ("about_you", "y" * 900)]))
+        self.assertEqual(m["adsLabel"], "")  # DFY card keeps its DFY title
+        self.assertIn("Typed cash: $15,000", m["adsLines"])
+        self.assertIn("Why us: Saw the case studies", m["adsLines"])
+        self.assertIn("About them: " + "y" * 600, m["adsLines"])  # capped so the card stays under Discord's 2,000
+
+
+# ---------- FORM-FRICTION-1217: daily DQ report reads the typed money amount ----------
+DQWF = "Y5lc6thpMizdypyX"
+SIT_OK = "I run a trading community that's already generating revenue"
+
+
+def dq_item(sit, money=None, band=None, ad=None, at="2026-12-16T15:00:00Z"):
+    ans = [{"type": "choice", "choice": {"label": sit}, "field": {"id": "8B8gfFXNgV4N"}}]
+    if money is not None:
+        ans.append({"type": "number", "number": money, "field": {"id": "UZUKUVABRaaZ", "ref": "invest_amount"}})
+    if band is not None:
+        ans.append({"type": "choice", "choice": {"label": band}, "field": {"id": "q38RpQuP1ia2"}})
+    return {"submitted_at": at, "answers": ans, "hidden": {"ad_id": ad} if ad else {}}
+
+
+@needs_luxon
+class DqReportTypedMoney(unittest.TestCase):
+    def report(self, items):
+        return n8n_node.run(n8n_node.code(DQWF, "Build DQ Report"), {"Build Dates": [{"yesterdayIso": "2026-12-16"}]},
+                            input_items=[{"items": items}], static={}, execution={"id": "t", "mode": "manual"})[0]
+
+    def test_typed_amounts_counted_not_mid_form(self):
+        r = self.report([dq_item(SIT_OK, money=3000), dq_item(SIT_OK, money=15000), dq_item("None of these apply to me"),
+                         dq_item(SIT_OK, band="$5,000 to $10,000"), dq_item(SIT_OK, band="Less Than $5k")])
+        self.assertEqual(r["day"], {"applicants": 5, "dq1": 1, "dq2": 2, "qualified": 2, "inflight": 0})
+        self.assertFalse(r["post"])  # manual run never posts
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.lists(st.integers(min_value=0, max_value=200000), min_size=1, max_size=8))
+    def test_property_gate2_dq_iff_under_5000(self, amounts):
+        r = self.report([dq_item(SIT_OK, money=n) for n in amounts])
+        self.assertEqual(r["day"]["dq2"], sum(1 for n in amounts if n < 5000))
+        self.assertEqual(r["day"]["qualified"], sum(1 for n in amounts if n >= 5000))
+        self.assertEqual(r["day"]["inflight"], 0)

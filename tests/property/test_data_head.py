@@ -492,3 +492,38 @@ class ColQFill(unittest.TestCase):
             i = int(d["range"].split("!Q")[1]) - 27
             self.assertEqual(rows[i][16], "")
             self.assertIn(d["values"][0][0], ("Y", "N"))
+
+
+def tf_typed_item(emails, amount, at):
+    ans = [{"type": "email", "email": e, "field": {"id": "e%d" % i}} for i, e in enumerate(emails)]
+    ans.append({"type": "number", "number": amount, "field": {"id": "UZUKUVABRaaZ", "ref": "invest_amount"}})
+    return {"submitted_at": at, "answers": ans}
+
+
+@needs_node
+class ColQFillTyped(unittest.TestCase):
+    """FORM-FRICTION-1217: the DFY money question became a typed number on 17 Dec."""
+    def plan(self, tf, rows):
+        return n8n_node.run(n8n_node.code(QWF, "Plan Q writes"),
+                            {"Typeform responses": [{"items": tf}], "Tracker rows": [{"values": rows}]})
+
+    def test_typed_amount_boundary(self):
+        tf = [tf_typed_item(["a@x.test"], 4999, "2026-12-17T00:00:00Z"), tf_typed_item(["b@x.test"], 5000, "2026-12-17T00:00:00Z")]
+        out = self.plan(tf, [["a@x.test"], ["b@x.test"]])
+        got = {d["range"]: d["values"][0][0] for d in out[0]["body"]["data"]}
+        self.assertEqual(got, {"'Tracker (per booking)'!Q27": "N", "'Tracker (per booking)'!Q28": "Y"})
+
+    def test_booker_email_not_decision_maker(self):
+        tf = [tf_typed_item(["booker@x.test", "dm1@x.test", "dm2@x.test"], 20000, "2026-12-17T00:00:00Z")]
+        out = self.plan(tf, [["booker@x.test"], ["dm1@x.test"]])
+        self.assertEqual([d["range"] for d in out[0]["body"]["data"]], ["'Tracker (per booking)'!Q27"])
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.integers(min_value=0, max_value=2_000_000))
+    def test_property_typed_amount_y_iff_5000_plus(self, n):
+        out = self.plan([tf_typed_item(["a@x.test"], n, "2026-12-17T00:00:00Z")], [["a@x.test"]])
+        self.assertEqual(out[0]["body"]["data"][0]["values"], [["Y" if n >= 5000 else "N"]])
+
+    def test_old_band_answers_still_mapped(self):
+        out = self.plan([tf_item("a@x.test", LIQ_BANDS[3], "2026-12-01T00:00:00Z")], [["a@x.test"]])
+        self.assertEqual(out[0]["body"]["data"][0]["values"], [["Y"]])
