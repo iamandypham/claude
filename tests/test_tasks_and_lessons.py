@@ -109,6 +109,20 @@ class Lessons(unittest.TestCase):
         self.assertNotIn("grep q", tasks)
 
 
+    def test_model_check_fw_model(self):
+        p = os.path.join(tempfile.mkdtemp(), "models.md")
+        self.assertEqual(lessons.model_check(p, "claude-opus-5-5", "2026-12-19")[0], 3)
+        self.assertEqual(lessons.model_check(p, "claude-opus-5-5", "2026-12-20")[0], 0)
+        self.assertEqual(lessons.model_check(p, "claude-opus-5-5", "2027-01-02")[0], 0)
+        self.assertEqual(lessons.model_check(p, "claude-opus-5-5", "2027-01-03")[0], 4)
+        self.assertEqual(lessons.model_check(p, "x", "2027-01-04", done=True)[0], 0)
+        self.assertEqual(lessons.model_check(p, "claude-opus-5-5", "2027-02-01")[0], 0)
+        code, msg = lessons.model_check(p, "claude-fable-5-2", "2027-02-02")
+        self.assertEqual(code, 3)
+        self.assertIn("2027-02-16", msg)
+        self.assertEqual(len(lessons.model_rows(open(p).read())), 2)
+
+
 class Repo(unittest.TestCase):
     def test_repo_lint_clean(self):
         r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lint_repo.py")], capture_output=True, text=True)
