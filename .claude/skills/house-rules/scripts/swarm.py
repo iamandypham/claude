@@ -54,6 +54,14 @@
               close rate 0%-30%; 30 calls narrows show to about +/-17 points, 20 closer calls narrows close to about
               +/-15. Ads keep the existing test rule ($1,500 or 5 bookings, $700/0 kill: a $250-CPBC set hits $700/0
               only 6% of the time). Report: /mnt/project-files/swarm/min-sample-2026-12-19/audit.md.
+              Jeremy AI 19 Dec 5:33 PM ET (conv ea21ed18, checked against the audit and kept where it fits): two tiers,
+              a READ (may propose) and a VERDICT (may call a change worked or failed). Show: read 30 decided calls,
+              verdict 60 + 14-day floor. Close coaching per closer: read 30, verdict 60 (was 20); decider 30; fit 30.
+              Ads: $700/0 stays the kill; $1,500 or 5 bookings is a read; a scale step needs 10 bookings in 14d (+7
+              days live when the builder sends age_days). Change floors CHANGE_FLOOR_DAYS: ads 7, show 14, close 14.
+              Cash (SW-CASH2): a change is never called better or worse on one cash window; cash decides only when
+              two consecutive windows move the same way (cash and cash_2 in volume_before/after), else showed calls
+              (the leading indicator) decide.
   SW-STUCK    a head must research before proposing when its KPI missed target on the last 3 runs, or a change
               made 7+ days ago did not move its KPI the right way, or it has no move: identify the exact constraint,
               then ask Jeremy AI and study at least one outside source that fits our business type (DFY growth
@@ -126,8 +134,11 @@ BOOKED_GOAL_DAY = 12  # Ads head booked_per_day goal
 SHOWED_GOAL_7D = round(BOOKED_GOAL_DAY * 7 * SHOW_GOAL)
 CASH_GOAL_7D = round(CASH_GOAL * 7 / 30, 2)  # weekly pace of the $250K month
 # SW-SAMPLE: minimum calls before a head may propose a move (audit 19 Dec; Jeremy AI asked, see audit.md)
-MIN_SAMPLE = {"show_decided_7d": 30, "show_set_decided_14d": 30, "close_closer_calls": 20, "close_fit_held": 30,
-              "close_decider_lost": 20, "ads_test_spend": 1500.0, "ads_test_bookings": 5}
+MIN_SAMPLE = {"show_decided_7d": 30, "show_set_decided_14d": 30, "show_verdict_decided": 60,
+              "close_closer_calls": 30, "close_verdict_held": 60, "close_fit_held": 30, "close_decider_lost": 30,
+              "ads_test_spend": 1500.0, "ads_test_bookings": 5, "ads_scale_bookings": 10, "ads_scale_days": 7}
+CHANGE_FLOOR_DAYS = {"ads-head": 7, "show-head": 14, "close-head": 14}  # Jeremy 19 Dec: time floors per head
+VERDICT_MIN = {"show-head": "show_verdict_decided", "close-head": "close_verdict_held"}
 # A change the builder logs with only before/after carries the old rate KPI (CPBC, show %, close %): judge it in that
 # rate's direction and say so; volume_before/volume_after win when given (SW-VOLUME).
 LEGACY_CHANGE_KPI = {"ads-head": ("cpbc", False), "show-head": ("show_rate", True), "close-head": ("close_rate_held", True)}
@@ -325,10 +336,15 @@ def volume_problem(text):
 def volume_verdict(before, after):
     """SW-VOLUME: 'better'/'worse'/'same' comparing two periods on cash, then showed calls, then bookings.
     Rates in the dicts (show_rate, close_rate, cpbc, ...) are ignored on purpose."""
+    before, after = before or {}, after or {}
     for key in ("cash", "showed", "bookings"):
-        a, b = (before or {}).get(key), (after or {}).get(key)
+        a, b = before.get(key), after.get(key)
         if a is None or b is None:
             continue
+        if key == "cash":  # SW-CASH2: one window never decides; two consecutive windows must move the same way
+            a2, b2 = before.get("cash_2"), after.get("cash_2")
+            if a2 is None or b2 is None or (b > a) != (b2 > a2) or b == a or b2 == a2:
+                continue
         if b > a:
             return "better"
         if b < a:
@@ -368,7 +384,10 @@ def stuck(head, history, changes=(), today=None, has_move=True, current=None):
     if len(recent) == STUCK_RUNS and not any(meets(v, target, up) for v in recent):
         reasons.append(f"{kpi} missed {target} on the last {STUCK_RUNS} runs")
     for c in changes:
-        wait = max(CHANGE_DAYS, int(c.get("horizon_days") or 0))  # SW-PROJECT: judge a move on its own horizon
+        wait = max(CHANGE_DAYS, CHANGE_FLOOR_DAYS.get(head, 0), int(c.get("horizon_days") or 0))  # SW-PROJECT
+        need = MIN_SAMPLE.get(VERDICT_MIN.get(head, ""), 0)
+        if need and c.get("n_after") is not None and c["n_after"] < need:  # SW-SAMPLE verdict tier
+            continue
         if today and (dt.date.fromisoformat(today) - dt.date.fromisoformat(c["date"])).days >= wait:
             if c.get("volume_before") and c.get("volume_after"):  # SW-VOLUME: totals win over the rate
                 if volume_verdict(c["volume_before"], c["volume_after"]) != "better":
@@ -443,7 +462,9 @@ def scale_step(row, today, budget=None):
     c14 = (row.get("spend_14d") or 0.0) / b14 if b14 else math.inf
     five_k = row.get("five_k_shows_14d", row.get("five_k_shows", 0)) or 0
     c3 = row.get("cpbc_3d")
-    if b14 < 5 or c14 > CPBC_GOAL or five_k < 1 or (c3 is not None and c3 > CPBC_GOAL):
+    age = row.get("age_days")  # SW-SAMPLE (Jeremy 19 Dec): a scale verdict needs 10 bookings and 7+ days live
+    if b14 < MIN_SAMPLE["ads_scale_bookings"] or (age is not None and age < MIN_SAMPLE["ads_scale_days"]) \
+            or c14 > CPBC_GOAL or five_k < 1 or (c3 is not None and c3 > CPBC_GOAL):
         return None
     out = {"step": SCALE_STEP, "because": f"14d CPBC ${c14:,.0f} on {b14} bookings with a $5K+ show"
            + (f", 3-day CPBC ${c3:,.0f} still holds" if c3 is not None else "") + "; repeat daily while it holds"}
