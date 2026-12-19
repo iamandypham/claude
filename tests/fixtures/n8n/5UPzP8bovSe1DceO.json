@@ -1,7 +1,7 @@
 {
  "id": "5UPzP8bovSe1DceO",
  "name": "BG — Booked Call Discord",
- "versionId": "PENDING",
+ "versionId": "f42770dd-b7ba-472c-955f-71fc7025162a",
  "copied": "2026-12-19",
  "note": "Code nodes copied from live n8n by script, then redacted for this public repo: full-line comments removed, emails, phone numbers and ids replaced with placeholders. sha256_live is the hash of the live source at versionId.",
  "codeNodes": {
@@ -14,7 +14,7 @@
  },
  "sha256_live": {
   "Add Business To Card": "4ceb2b5ae4d5b69a9b08831575784c39b7600bea227915cac0d6356354835e4d",
-  "Add Meta Ad Set": "8c887bbc6f378e5b0b200df6c1aca25cf0b1c7678e5abc6c860a25bdfbefaef7",
+  "Add Meta Ad Set": "f71252dc408092eb23087625ba6defeb36998bb02ab5034ed0a3472d5fa1253d",
   "Setter + STL Check": "acd65e209c8d23a73e853a67debe9b1a79b43baa996bef55e22c94c8f8f6b837",
   "Fill Answers From Call": "7d834b6129b3efe21e7a7df47610ac59e0d86f94655664ae5b327066319977eb",
   "DQ Reasons Later": "3531df256b26b96d9d49003674c03c3298acc6881c03d0ea272d634dfc367bf9",
