@@ -2,8 +2,8 @@
 """Agent swarm rules shared by every head (Andy 14 Dec 2026: heads "should be able to assign each other tasks";
 "get cost per booked call under 250 while keeping show rate above 60%"; work visible live).
 
-  SW-JOINT    joint goal: account CPBC at or under $250 AND show rate at or over 60%. If either misses (or show rate
-              is unknown), Ads + Show get ONE joint audit card per ISO week in Swarm HQ "Joint audits": is it the ads,
+  SW-JOINT    joint goal (SW-VOLKPI, 19 Dec; was CPBC <= $250 AND show >= 60%, superseded): showed calls in 7 days
+              at or over SHOWED_GOAL_7D. If it misses (or is unknown), Ads + Show get ONE joint audit card per ISO week in Swarm HQ "Joint audits": is it the ads,
               the messaging or the backend?
   SW-CARD     a hand-off card is named "[From→To] <key>: <ask>". One open card per key: never post a key that is
               already open.
@@ -41,7 +41,13 @@
               Show = showed calls in the last 7 days (showed_7d, goal SHOWED_GOAL_7D) then cash; Close = cash collected
               from held calls in its 30-day window (cash_30d, goal CASH_GOAL) then showed (held) calls. Each verdict
               carries showed_* and cash_* (VOLUME_FIELDS); show/close rates stay in the verdict as explanation only.
-              head_review grades on these totals and sentinel's behind-goal reruns use them.
+              Ads = cash collected in the last 7 days (volume.cash_7d: tracker H/M house rule = DFY deals closed + ad
+              first purchases; goal CASH_GOAL x 7/30), then showed calls, then bookings (volume.*). Data head is
+              unchanged (data health is its product). Cash lag: every cash total is cash that has LANDED in the
+              window, so no head is graded on cash that could not have arrived yet; a 30-day window (Close) smooths
+              the 1-3 week booking-to-pay lag. joint_ok / joint_card: the Ads+Show joint goal is showed calls on pace
+              (SHOWED_GOAL_7D); CPBC and show rate are printed as context. head_review grades on these totals and
+              sentinel's behind-goal reruns use them. Volume targets are ESTIMATES (Suggested, Andy to set).
   SW-STUCK    a head must research before proposing when its KPI missed target on the last 3 runs, or a change
               made 7+ days ago did not move its KPI the right way, or it has no move: identify the exact constraint,
               then ask Jeremy AI and study at least one outside source that fits our business type (DFY growth
@@ -91,7 +97,7 @@
                  is not sending it.
 
 Usage: swarm.py mustread <seat>
-       swarm.py joint <cpbc> <show_rate|none> <YYYY-MM-DD>
+       swarm.py joint <showed_7d|none> <YYYY-MM-DD>
        swarm.py mood <cash_roas> <kpis_hit> <kpis_total>
        swarm.py lint onboarding|letter <file.md> [mood]
 """
@@ -112,7 +118,12 @@ CASH_GOAL = 250000.0  # Goals Board: $250K cash a month
 BOOKED_GOAL_DAY = 12  # Ads head booked_per_day goal
 # SW-VOLKPI: showed calls a 7-day window needs = booked goal x 7 x show goal (ESTIMATE derived 19 Dec; Andy to set)
 SHOWED_GOAL_7D = round(BOOKED_GOAL_DAY * 7 * SHOW_GOAL)
-VOLUME_FIELDS = {"show-head": ("showed_7d", "cash_7d"), "close-head": ("cash_30d", "showed_30d")}
+CASH_GOAL_7D = round(CASH_GOAL * 7 / 30, 2)  # weekly pace of the $250K month
+# A change the builder logs with only before/after carries the old rate KPI (CPBC, show %, close %): judge it in that
+# rate's direction and say so; volume_before/volume_after win when given (SW-VOLUME).
+LEGACY_CHANGE_KPI = {"ads-head": ("cpbc", False), "show-head": ("show_rate", True), "close-head": ("close_rate_held", True)}
+VOLUME_FIELDS = {"ads-head": ("volume.cash_7d", "volume.showed_7d", "volume.bookings_7d"),
+                 "show-head": ("showed_7d", "cash_7d"), "close-head": ("cash_30d", "showed_30d")}
 STUCK_RUNS = 3
 CHANGE_DAYS = 7
 MEMORY = {"shared": "hcWGSitznQNPoD", "ads-head": "2v3nJ6s1wr1y_U", "show-head": "2jcdqkQ8I8U4qm", "close-head": "ccZE_1IDPt1Z5B",
@@ -155,7 +166,8 @@ def slite_use_score(read_ids, seat, moves, cited, refailed, kb_logged):
 
 # kpi: (target, higher_is_better); main KPI first. Goals Board values unless noted.
 KPIS = {
-    "ads-head": {"cpbc": (250.0, False), "booked_per_day": (BOOKED_GOAL_DAY, True), "cost_per_lead": (100.0, False),
+    "ads-head": {"cash_7d": (CASH_GOAL_7D, True), "showed_7d": (SHOWED_GOAL_7D, True),
+                 "bookings_7d": (BOOKED_GOAL_DAY * 7, True), "cpbc": (250.0, False), "booked_per_day": (BOOKED_GOAL_DAY, True), "cost_per_lead": (100.0, False),
                  "leads_per_day": (30, True), "cash_roas_mtd": (ROAS_GOAL, True)},
     # SW-VOLKPI: totals first; the rates after them are explanation, never the grade.
     "show-head": {"showed_7d": (SHOWED_GOAL_7D, True), "show_rate": (SHOW_GOAL, True), "cancel_rate": (0.15, False),
@@ -168,11 +180,10 @@ KPIS = {
 }
 
 
-def joint_ok(cpbc, show):
-    """True only when both numbers are known and both meet the goal."""
-    if cpbc is None or show is None or (isinstance(cpbc, float) and math.isinf(cpbc)):
-        return False
-    return cpbc <= CPBC_GOAL and show >= SHOW_GOAL
+def joint_ok(showed_7d):
+    """SW-VOLKPI: the Ads+Show joint goal is met when showed calls in 7 days are known and on pace. CPBC and show rate
+    are context only (Andy 19 Dec: total output volume, not % vanity metrics)."""
+    return isinstance(showed_7d, (int, float)) and not isinstance(showed_7d, bool) and showed_7d >= SHOWED_GOAL_7D
 
 
 def week_key(date):
@@ -203,14 +214,27 @@ def new_cards(wanted, open_cards):
     return out
 
 
-def joint_card(date, cpbc, show):
-    if joint_ok(cpbc, show):
+def joint_card(date, showed_7d, cpbc=None, show=None):
+    if joint_ok(showed_7d):
         return None
+    n = "unknown" if showed_7d is None else f"{showed_7d:.0f}"
     c = "unknown" if cpbc is None or math.isinf(cpbc) else f"${cpbc:,.0f}"
     s = "unknown" if show is None else f"{show:.0%}"
     return {"key": f"joint-{week_key(date)}", "section": "joint", "from": "show-head", "to": "ads-head",
             "name": card_name("show-head", "ads-head", f"joint-{week_key(date)}",
-                              f"CPBC {c} (goal ≤$250), show {s} (goal ≥60%): ads, messaging or backend?")}
+                              f"{n} showed calls in 7d (goal ≥{SHOWED_GOAL_7D}); context CPBC {c}, show {s}: more "
+                              "bookings, messaging or backend?")}
+
+
+def volume_history(runs_dir, today, get, n=2):
+    """SW-VOLKPI: the main total from this head's own earlier runs (newest n before today, oldest first). get(run_dir)
+    returns the value or None. Used by SW-STUCK when the builder's kpi_history is still a rate."""
+    try:
+        names = sorted(x for x in os.listdir(runs_dir) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", x) and x < today)
+    except OSError:
+        return []
+    vals = [get(os.path.join(runs_dir, x)) for x in names]
+    return [v for v in vals if v is not None][-n:]
 
 
 def meets(value, target, higher_is_better):
@@ -342,9 +366,10 @@ def stuck(head, history, changes=(), today=None, has_move=True, current=None):
                     reasons.append(f"change of {c['date']} did not raise cash or showed calls")
                 continue
             before, after = c.get("before"), c.get("after")
-            if before is not None and after is not None and not (after > before if up else after < before):
-                reasons.append(f"change of {c['date']} did not move {kpi} (judged on before/after only: "
-                               "add volume_before/volume_after, SW-VOLUME)")
+            ckpi, cup = LEGACY_CHANGE_KPI.get(head, (kpi, up))
+            if before is not None and after is not None and not (after > before if cup else after < before):
+                reasons.append(f"change of {c['date']} did not move {ckpi} (rate only: add volume_before/volume_after, "
+                               "SW-VOLUME)")
     if not has_move:
         reasons.append("no move found")
     return reasons
@@ -527,9 +552,9 @@ def main(argv):
     if len(argv) == 3 and argv[1] == "mustread":
         print(" ".join(must_read(argv[2])) or "unknown seat")
         return 0 if must_read(argv[2]) else 1
-    if len(argv) == 5 and argv[1] == "joint":
-        show = None if argv[3] == "none" else float(argv[3])
-        print(joint_card(argv[4], float(argv[2]), show) or "joint goal met")
+    if len(argv) == 4 and argv[1] == "joint":
+        showed = None if argv[2] == "none" else float(argv[2])
+        print(joint_card(argv[3], showed) or "joint goal met")
         return 0
     if len(argv) == 5 and argv[1] == "mood":
         print(mood(float(argv[2]), int(argv[3]), int(argv[4])))

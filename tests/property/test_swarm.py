@@ -22,11 +22,12 @@ call = st.fixed_dictionaries({"call_date": st.integers(1, 20).map(lambda d: (DAY
 
 
 class Joint(unittest.TestCase):
-    @given(cpbc, rate)
-    def test_joint_ok_only_when_both_met(self, c, r):
-        ok = c is not None and r is not None and c <= 250 and r >= 0.60
-        self.assertEqual(swarm.joint_ok(c, r), ok)
-        self.assertEqual(swarm.joint_card("2026-12-15", c, r) is None, ok)
+    @given(st.one_of(st.none(), st.integers(0, 120)), cpbc, rate)
+    def test_joint_ok_on_showed_calls_whatever_the_rates(self, n, c, r):
+        """SW-VOLKPI (Andy 19 Dec): the joint goal is showed calls; CPBC and show rate are context only."""
+        ok = n is not None and n >= swarm.SHOWED_GOAL_7D
+        self.assertEqual(swarm.joint_ok(n), ok)
+        self.assertEqual(swarm.joint_card("2026-12-15", n, c, r) is None, ok)
 
     @given(st.lists(st.sampled_from(["a", "b", "c"]), max_size=6), st.lists(st.sampled_from(["a", "b", "c"]), max_size=3))
     def test_one_open_card_per_key(self, wanted, open_):
@@ -51,7 +52,8 @@ class Roas(unittest.TestCase):
 class Stuck(unittest.TestCase):
     @given(st.lists(st.floats(min_value=0, max_value=1000), max_size=6))
     def test_three_misses_means_research(self, hist):
-        missed = len(hist) >= 3 and all(v > 250 for v in hist[-3:])
+        # SW-VOLKPI: the Ads main KPI is cash in 7 days (more is better), goal CASH_GOAL_7D.
+        missed = len(hist) >= 3 and all(v < swarm.CASH_GOAL_7D for v in hist[-3:])
         self.assertEqual(bool(swarm.stuck("ads-head", hist)), missed)
 
     @given(st.floats(0, 1), st.floats(0, 1), st.integers(0, 20))
@@ -64,12 +66,13 @@ class Stuck(unittest.TestCase):
     def test_current_run_counts_as_newest(self, hist, now):
         # SW-STUCK-NOW: this run's KPI is the newest of the last 3 runs.
         allv = hist + [now]
-        missed = len(allv) >= 3 and all(v > 250 for v in allv[-3:])
+        missed = len(allv) >= 3 and all(v < swarm.CASH_GOAL_7D for v in allv[-3:])
         self.assertEqual(bool(swarm.stuck("ads-head", hist, current=now)), missed)
 
     def test_17_dec_ads_cpbc_met_today(self):
-        self.assertFalse(swarm.stuck("ads-head", [292.63, 271.71, 273.55], current=233.79))
-        self.assertTrue(swarm.stuck("ads-head", [292.63, 271.71, 273.55]))
+        # SW-VOLKPI (19 Dec): CPBC under goal no longer clears the flag; cash on pace does.
+        self.assertTrue(swarm.stuck("ads-head", [14500.0, 9000.0], current=12000.0))
+        self.assertFalse(swarm.stuck("ads-head", [14500.0, 9000.0], current=swarm.CASH_GOAL_7D))
 
     def test_no_move(self):
         self.assertTrue(swarm.stuck("show-head", [], has_move=False))
@@ -84,10 +87,12 @@ class Stuck(unittest.TestCase):
         """SW-VOLKPI (Andy 19 Dec): the main (first) KPI of Show and Close is a count or cash, never a rate."""
         self.assertEqual(next(iter(swarm.KPIS["show-head"])), "showed_7d")
         self.assertEqual(next(iter(swarm.KPIS["close-head"])), "cash_30d")
-        for head, (main, second) in swarm.VOLUME_FIELDS.items():
-            self.assertEqual(next(iter(swarm.KPIS[head])), main)
-            self.assertNotIn("rate", main)
-            self.assertNotIn("rate", second)
+        self.assertEqual(next(iter(swarm.KPIS["ads-head"])), "cash_7d")
+        for head, fields in swarm.VOLUME_FIELDS.items():
+            self.assertEqual(next(iter(swarm.KPIS[head])), fields[0].split(".")[-1])
+            for f in fields:
+                self.assertNotIn("rate", f)
+                self.assertNotIn("cpbc", f)
 
 
 class ShowHead(unittest.TestCase):
@@ -104,7 +109,7 @@ class ShowHead(unittest.TestCase):
         self.assertEqual(v["card_allowed"], v["show_rate_7d"] is not None and s / (s + n) < 0.60 and s + n >= 10
                          and not pending and v["unknown_share_14d"] <= 0.20)  # SH-TRUTH
         self.assertEqual(any(k["key"].startswith("joint-") for k in v["hq_cards"]),
-                         not swarm.joint_ok(c, None if s + n == 0 else s / (s + n))
+                         not swarm.joint_ok(v["showed_7d"])
                          and v["unknown_share_14d"] <= 0.20)  # review 14 Dec: the joint card is held on untrusted data
         for k in v["hq_cards"]:
             if k["key"].startswith("show-"):

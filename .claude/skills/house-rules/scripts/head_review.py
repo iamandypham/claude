@@ -11,7 +11,9 @@ improving? -> the coordinator, through this review; "yes lets do every monday, w
   HR-VOLUME  (SW-VOLKPI, Andy 19 Dec 2026: "always optimize for total output volume, not % vanity metrics") the Show head
              is graded on showed calls (showed_7d), the Close head on cash collected (cash_30d), never on show or
              close rate. A verdict from before 19 Dec without those fields is read by LEGACY (showed = round(show rate x
-             decided calls); cash = grade.cash_window). The rate is kept per head as "context" (explanation only).
+             decided calls); cash = grade.cash_window). The Ads head is graded on cash collected in 7 days
+             (volume.cash_7d; old runs: tracker.cash_7d of the same run's stamped inputs), CPBC kept as context.
+             The rate is kept per head as "context" (explanation only).
   HR-MOVES   moves part = 0.5 x acted share + 0.5 x worked share of the judged moves. With fewer than MIN_JUDGED
              rows a half counts 0.5 and is flagged "too early" (a new head is not punished for having no history).
              A move is judged worked/not only after its horizon_days (SW-PROJECT); before that it stays open.
@@ -63,17 +65,18 @@ import swarm  # noqa: E402
 PF = "/mnt/project-files"
 HEADS = {  # head: (runs dir, KPI path in verdict, target, higher_is_better, cadence)
     "data-head": (f"{PF}/swarm/data-head/runs", "health", 90.0, True, "daily"),
-    "ads-head": (f"{PF}/ads/ads-head/runs", "account.cpbc_7d", 250.0, False, "daily"),
+    "ads-head": (f"{PF}/ads/ads-head/runs", "volume.cash_7d", swarm.CASH_GOAL_7D, True, "daily"),
     "show-head": (f"{PF}/swarm/show-head/runs", "showed_7d", float(swarm.SHOWED_GOAL_7D), True, "daily"),
     "close-head": (f"{PF}/swarm/close-head/runs", "cash_30d", swarm.CASH_GOAL, True, "daily"),
     "creative": (f"{PF}/ads/creative-head/runs", "concepts_queued", 10.0, True, "weekly"),
 }
-CONTEXT = {"show-head": "show_rate_7d", "close-head": "close_rate_30d"}  # HR-VOLUME: shown, never graded
+CONTEXT = {"ads-head": "account.cpbc_7d", "show-head": "show_rate_7d", "close-head": "close_rate_30d"}  # HR-VOLUME: shown, never graded
 LEGACY = {  # HR-VOLUME: verdicts written before the volume fields existed
     "showed_7d": lambda v: (round(v["show_rate_7d"] * v["decided_7d"])
                             if isinstance(v.get("show_rate_7d"), (int, float)) and isinstance(v.get("decided_7d"), int)
                             else None),
     "cash_30d": lambda v: kpi_value(v, "grade.cash_window"),
+    "volume.cash_7d": lambda v: kpi_value(v, "_legacy_inputs.tracker.cash_7d"),
 }
 PROMPTS = {"data-head": f"{PF}/swarm/data-head/data-head-prompt.md", "ads-head": f"{PF}/ads/ads-head/ads-head-prompt.md",
            "show-head": f"{PF}/swarm/show-head/show-head-prompt.md",
@@ -111,7 +114,7 @@ def kpi_value(verdict, path):
         cur = cur.get(part) if isinstance(cur, dict) else None
     if isinstance(cur, (int, float)) and not isinstance(cur, bool):
         return float(cur)
-    if path in LEGACY and isinstance(verdict, dict) and path not in verdict:
+    if path in LEGACY and isinstance(verdict, dict) and path.split(".")[0] not in verdict:
         old = LEGACY[path](verdict)
         return None if old is None else float(old)
     return None
@@ -138,6 +141,12 @@ def load_runs(runs_dir, today, window=WINDOW):
             except (OSError, ValueError):
                 continue
             if isinstance(v, dict):
+                if "volume" not in v and v.get("head") == "ads-head":  # HR-VOLUME LEGACY: cash from stamped inputs
+                    try:
+                        with open(os.path.join(runs_dir, name, "inputs.json")) as f:
+                            v["_legacy_inputs"] = {"tracker": (json.load(f).get("tracker") or {})}
+                    except (OSError, ValueError, AttributeError):
+                        pass
                 out[name] = v
                 break
     return out

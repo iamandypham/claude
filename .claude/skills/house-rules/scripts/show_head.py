@@ -179,7 +179,7 @@ def decide(inp):
                      + (f"; reasons partial, {bk['ghl_pending']} cancels' GHL texts not read yet" if bk.get("ghl_pending") else ""))
 
     cpbc = inp.get("ads_cpbc_7d")
-    joint = swarm.joint_card(inp["date"], cpbc, rate)
+    joint = swarm.joint_card(inp["date"], showed_7d, cpbc, rate)
     if joint and hold:
         # Review 14 Dec: the joint card reads tracker CPBC; on untrusted data it is held like every other move.
         held.append({"rule": "SW-JOINT", "key": joint["key"], "held_because": hold})
@@ -202,7 +202,7 @@ def decide(inp):
         "show_rate_prior_7d": None if prior is None else round(prior, 4),
         "cancel_rate_7d": None if cancel is None else round(cancel, 4),
         "backed_out_rate_4w": bk["rate"] if bk["ok"] else None, "backed_out": bk,
-        "joint_ok": swarm.joint_ok(cpbc, rate), "ads_cpbc_7d": cpbc,
+        "joint_ok": swarm.joint_ok(showed_7d), "ads_cpbc_7d": cpbc,
         "per_set_14d": {k: {"decided": len(decided([{"outcome": o} for o in v])),
                             "show_rate": ads_math.show_rate(v)} for k, v in sorted(per_set.items())},
         "truth_gate": tg, "held": held, "data_first": truth_gate.data_first("show-head", hold, held),

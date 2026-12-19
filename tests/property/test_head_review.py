@@ -94,7 +94,7 @@ class Data(unittest.TestCase):
 
 
 def verdicts(spec):
-    return {h: {f"2026-12-{d}": {"head": h, "health": k, "account": {"cpbc_7d": k}, "showed_7d": k,
+    return {h: {f"2026-12-{d}": {"head": h, "health": k, "account": {"cpbc_7d": k}, "volume": {"cash_7d": k}, "showed_7d": k,
                                  "cash_30d": k} for d, k in days} for h, days in spec.items()}
 
 
@@ -107,6 +107,8 @@ class Volume(unittest.TestCase):
         self.assertEqual(hr.HEADS["close-head"][1], "cash_30d")
         for head in ("show-head", "close-head"):
             self.assertNotIn("rate", hr.HEADS[head][1])
+        self.assertEqual(hr.HEADS["ads-head"][1], "volume.cash_7d")
+        self.assertTrue(hr.HEADS["ads-head"][3])  # more cash is better
 
     @given(st.floats(0.0, 1.0), st.floats(0.0, 1.0))
     def test_rate_never_changes_the_kpi_part(self, r1, r2):
@@ -125,6 +127,18 @@ class Volume(unittest.TestCase):
         fewer = {"show-head": {"2026-12-18": {"showed_7d": 15, "show_rate_7d": 0.80}}}
         self.assertGreater(hr.grade(TODAY, more, [], [])["show-head"]["kpi"],
                            hr.grade(TODAY, fewer, [], [])["show-head"]["kpi"])
+
+    def test_legacy_ads_reads_stamped_inputs(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "2026-12-18"))
+            json.dump({"head": "ads-head", "account": {"cpbc_7d": 200}},
+                      open(os.path.join(d, "2026-12-18", "verdict.json"), "w"))
+            json.dump({"tracker": {"cash_7d": 14500}}, open(os.path.join(d, "2026-12-18", "inputs.json"), "w"))
+            runs = hr.load_runs(d, TODAY)
+            self.assertEqual(hr.kpi_value(runs["2026-12-18"], "volume.cash_7d"), 14500.0)
+        self.assertEqual(hr.kpi_value({"volume": {"cash_7d": 3}, "_legacy_inputs": {"tracker": {"cash_7d": 9}}},
+                                      "volume.cash_7d"), 3.0)
 
     def test_legacy_verdicts_still_read(self):
         self.assertEqual(hr.kpi_value({"show_rate_7d": 0.5, "decided_7d": 30}, "showed_7d"), 15.0)
@@ -153,11 +167,12 @@ class Pick(unittest.TestCase):
         self.assertNotEqual(hr.pick(heads)["weakest"], "creative")
 
     def test_recent_change_gets_time_unless_worse(self):
-        heads = {"ads-head": {"score": 10, "kpi": 0.1, "runs": 3, "kpi_latest": 300},
-                 "show-head": {"score": 50, "kpi": 0.5, "runs": 3, "kpi_latest": 0.5}}
-        lc = {"head": "ads-head", "date": "2026-12-16", "horizon_days": 7, "kpi_at_review": 320}
+        # HR-VOLUME: the Ads KPI is cash in 7 days, more is better.
+        heads = {"ads-head": {"score": 10, "kpi": 0.1, "runs": 3, "kpi_latest": 14500},
+                 "show-head": {"score": 50, "kpi": 0.5, "runs": 3, "kpi_latest": 20}}
+        lc = {"head": "ads-head", "date": "2026-12-16", "horizon_days": 7, "kpi_at_review": 9000}
         self.assertEqual(hr.pick(heads, lc, TODAY)["weakest"], "show-head")
-        lc["kpi_at_review"] = 280  # CPBC got worse since the change
+        lc["kpi_at_review"] = 20000  # cash fell since the change
         self.assertEqual(hr.pick(heads, lc, TODAY)["weakest"], "ads-head")
 
 

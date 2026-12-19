@@ -67,6 +67,10 @@ it into code so that it actually has to follow it."). Ad Rules v1 (binding, Andy
   AH-ONECARD     at most one card a day, only for a pause breach, never while a card is pending; the card text
                  and its pause targets come from here, and a pause runs only for those ids after Andy's tap.
 
+  AH-VOLUME   (SW-VOLKPI, Andy 19 Dec: "always optimize for total output volume, not % vanity metrics") the verdict's
+              "volume" block is what the head is graded on: cash_7d (tracker, house cash rule), then showed_7d
+              (builder input "showed_7d"; missing = None + flag for the Data head), then bookings_7d (tracker).
+              CPBC stays in "account" as context. SW-STUCK judges cash_7d on this head's earlier runs' inputs.
 Usage:
   ads_head.py check <inputs.json> [verdict.json]   print (and write) the verdict
   ads_head.py gate <verdict.json> card|pause|alarm|budget [target_id ...]   exit 0 only if allowed
@@ -81,6 +85,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import swarm  # noqa: E402
 import truth_gate  # noqa: E402
 
+RUNS_DIR = "/mnt/project-files/ads/ads-head/runs"
 KILL_ZERO = 700.0
 APPROACH_FROM = 450.0
 TEST_JUDGE_SPEND = 1500.0
@@ -438,8 +443,19 @@ def decide(inp):
             flags.append(f"AH-CASH-RECONCILE: {cash['source']} shows ${cash['gap']:,.0f} more cash than the tracker MTD")
         elif cash["reconcile"]:
             flags.append("AH-CASH-RECONCILE: another source shows 10%+ less cash than the tracker MTD")
-    research = swarm.stuck("ads-head", inp.get("kpi_history", []), inp.get("changes", []), inp["date"],
-                           current=None if math.isinf(account) else account)  # SW-STUCK-NOW
+    tr = inp.get("tracker") or {}
+    volume = {"cash_7d": tr.get("cash_7d"), "showed_7d": inp.get("showed_7d"), "bookings_7d": tr.get("bookings_7d"),
+              "window": tr.get("window"), "source": "tracker (cash: DFY closes + ad first purchases)"}
+    for k in ("cash_7d", "showed_7d", "bookings_7d"):
+        if volume[k] is None:
+            flags.append(f"AH-VOLUME: no {k} in the ads inputs; the builder adds it (Data head), no guess")
+    if volume["cash_7d"] is not None and volume["cash_7d"] < swarm.CASH_GOAL_7D:
+        flags.append(f"AH-VOLUME: ${volume['cash_7d']:,.0f} cash in 7d vs ${swarm.CASH_GOAL_7D:,.0f} weekly pace")
+    hist = inp.get("volume_history")
+    if hist is None:  # live builder inputs only (they carry _head); tests pass volume_history
+        hist = swarm.volume_history(RUNS_DIR, inp["date"], _run_cash) if inp.get("_head") in ("ads", "ads-head") else []
+    research = swarm.stuck("ads-head", hist, inp.get("changes", []), inp["date"],
+                           current=volume["cash_7d"])  # SW-STUCK-NOW on cash (AH-VOLUME)
     actions = ["read", "handoff", "scoreboard"] + (["card", "pause_on_tap"] if card_allowed else []) + (["alarm_card"] if alarm_card else [])
     return {
         "date": inp["date"], "weekday": day.strftime("%a"), "change_day": change_day, "r10_window": r10,
@@ -451,10 +467,25 @@ def decide(inp):
         "truth_gate": tg, "held": held, "hq_cards": hq_cards,
         "data_first": truth_gate.data_first("ads-head", tg["reasons"], held),
         "breaches": breaches, "book_conflicts": conflicts, "auto_pause": auto, "handoff": handoff, "ranking": ranking, "approaching": approaching, "flags": flags,
+        "volume": volume,
         "account": {"cpbc_7d": None if math.isinf(account) else round(account, 2), "band": band(account),
                     "headline_source": "tracker",
                     "callix_cpbc_7d": None if c_cpbc is None or math.isinf(c_cpbc) else round(c_cpbc, 2)},
     }
+
+
+def _run_cash(run_dir):
+    """AH-VOLUME: cash_7d of an earlier run, from its verdict volume block, else its stamped inputs' tracker."""
+    for name, get in (("verdict.json", lambda v: (v.get("volume") or {}).get("cash_7d")),
+                      ("inputs.json", lambda v: (v.get("tracker") or {}).get("cash_7d"))):
+        try:
+            with open(os.path.join(run_dir, name)) as f:
+                val = get(json.load(f))
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+    return None
 
 
 def gate(verdict, action, targets):
