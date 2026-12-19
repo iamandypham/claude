@@ -51,8 +51,9 @@ CONTEXT = {
     "show": {"open_cards", "pending_card", "inbound", "changes"},
     "data": {"open_cards", "inbound", "changes", "callix_health", "traced", "fixed"},
     # Close head judgment only (CH-TRUTH): ledger grades + rubric keyed by call_id; calls/cash/recorded come from n8n.
+    # "rules" = the Sales rules in force list (CH-RULES, rules.json), never a builder number.
     "close": {"grades", "rubric_score", "open_decisions", "inbound", "open_cards", "pending_card", "kpi_history",
-              "changes", "show_rate_30d", "cpbc_30d", "cash_per_deal_fallback"},
+              "changes", "show_rate_30d", "cpbc_30d", "cash_per_deal_fallback", "rules"},
 }
 FRESH_KEYS = ("spend", "bookings", "cash", "meta_status")
 PENALTY = {"high": 15, "medium": 5, "low": 2}
