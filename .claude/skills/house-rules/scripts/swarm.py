@@ -47,7 +47,13 @@
               window, so no head is graded on cash that could not have arrived yet; a 30-day window (Close) smooths
               the 1-3 week booking-to-pay lag. joint_ok / joint_card: the Ads+Show joint goal is showed calls on pace
               (SHOWED_GOAL_7D); CPBC and show rate are printed as context. head_review grades on these totals and
-              sentinel's behind-goal reruns use them. Volume targets are ESTIMATES (Suggested, Andy to set).
+              sentinel's behind-goal reruns use them. Targets 50 showed calls and $58,333 cash a week: Andy yes 19 Dec.
+  SW-SAMPLE   (Andy 19 Dec 2026, decision sheet item 19: "ask Jeremy what the minimum sample should be. And audit it
+              yourself") minimum sample before a head may propose a move, MIN_SAMPLE. Audit 19 Dec on our own calls
+              (show 71/180 = 39%, close 17/132 = 13%): a 10-call show rate swings 20%-60% by chance alone and a 10-call
+              close rate 0%-30%; 30 calls narrows show to about +/-17 points, 20 closer calls narrows close to about
+              +/-15. Ads keep the existing test rule ($1,500 or 5 bookings, $700/0 kill: a $250-CPBC set hits $700/0
+              only 6% of the time). Report: /mnt/project-files/swarm/min-sample-2026-12-19/audit.md.
   SW-STUCK    a head must research before proposing when its KPI missed target on the last 3 runs, or a change
               made 7+ days ago did not move its KPI the right way, or it has no move: identify the exact constraint,
               then ask Jeremy AI and study at least one outside source that fits our business type (DFY growth
@@ -116,9 +122,12 @@ SHOW_GOAL = 0.60
 ROAS_GOAL = 3.0
 CASH_GOAL = 250000.0  # Goals Board: $250K cash a month
 BOOKED_GOAL_DAY = 12  # Ads head booked_per_day goal
-# SW-VOLKPI: showed calls a 7-day window needs = booked goal x 7 x show goal (ESTIMATE derived 19 Dec; Andy to set)
+# SW-VOLKPI: showed calls a 7-day window needs = booked goal x 7 x show goal (50; Andy confirmed 19 Dec, item 19)
 SHOWED_GOAL_7D = round(BOOKED_GOAL_DAY * 7 * SHOW_GOAL)
 CASH_GOAL_7D = round(CASH_GOAL * 7 / 30, 2)  # weekly pace of the $250K month
+# SW-SAMPLE: minimum calls before a head may propose a move (audit 19 Dec; Jeremy AI asked, see audit.md)
+MIN_SAMPLE = {"show_decided_7d": 30, "show_set_decided_14d": 30, "close_closer_calls": 20, "close_fit_held": 30,
+              "close_decider_lost": 20, "ads_test_spend": 1500.0, "ads_test_bookings": 5}
 # A change the builder logs with only before/after carries the old rate KPI (CPBC, show %, close %): judge it in that
 # rate's direction and say so; volume_before/volume_after win when given (SW-VOLUME).
 LEGACY_CHANGE_KPI = {"ads-head": ("cpbc", False), "show-head": ("show_rate", True), "close-head": ("close_rate_held", True)}
