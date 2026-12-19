@@ -228,7 +228,7 @@ class Builder(unittest.TestCase):
         self.assertEqual(ad["callix_bookings_14d"], 3)
         self.assertEqual(out["data"]["booker_match"], {"basis": "unique_prospects", "events": 5, "events_no_prospect": 1, "bookers": 3,
                                                        "prospect_read": 3, "with_ad": 3, "same_ad": 1, "other_ad": 0, "tracker_no_ad": 1, "not_in_tracker": 1,
-                                                       "after_booking": 0})
+                                                       "after_booking": 0, "first_ad": 0})
         self.assertEqual(sorted(res["staticData"]["book_px"]["pA"]["h"]), [h("zztest-a@example.com")])
         self.assertNotIn("zztest", json.dumps(out))  # counts only: the record is served on a public URL
 
@@ -281,7 +281,30 @@ class Builder(unittest.TestCase):
         ads = {str(a["id"]): a for a in out["ads"]["ads"]}
         self.assertEqual(ads["1"]["callix_bookings_14d"], 2)
         self.assertEqual(out["data"]["booker_match"]["after_booking"], 3)
-        self.assertEqual(res["staticData"]["book_px"]["pA"]["v"], 2)
+        self.assertEqual(res["staticData"]["book_px"]["pA"]["v"], 3)
+
+    def test_book_after_credits_first_ad_as_of_booking(self):
+        """DH-BOOK-FIRST (Data head event run 19 Dec 2026, card [Ads->Data] reconcile-ads-2026-W51, tracker row 654): a lead
+        booked 19 Nov on USPLQ-A L-FPV3 and clicked NOFILM-T1 (created 25 Nov) on 29 Nov; DH-BOOK-AFTER dropped him from
+        every ad, so USPLQ-A read tracker 13 vs Callix 11 (30d). Same campaign at booking and now, last ad created after the
+        booking: credit the first ad when it existed on the booking day. A changed or missing campaign credits no ad."""
+        nd = nodes(cx14=5)
+        mk = lambda i, created: {"id": i, "name": "ad " + i, "adset_id": "9", "effective_status": "ACTIVE", "created_time": created + "T00:00:00+0000"}
+        nd["Meta ads"] = [{"data": [mk("1", "2026-12-01"), mk("2", "2026-12-12"), mk("3", "2026-12-13")]}]
+        ev = lambda pid, days, cmp: {"eventType": "call_booked", "prospectId": pid, "occurredAt": NOW - days * 86400000, "lastUtmCampaign": cmp}
+        nd["Callix booked 14d"] = [{"data": [ev("pA", 5, "C1"), ev("pB", 5, "C0"), ev("pC", 5, None), ev("pD", 5, "C1"), ev("pE", 5, "C1")]}]
+        px = lambda pid, ad, first, cmp="C1": {"_id": pid, "email": f"zztest-{pid}@example.com", "lastAdId": ad, "firstAdId": first, "lastUtmCampaign": cmp}
+        # pA: last ad 2 after booking, first ad 1 before it -> ad 1. pB campaign changed -> none. pC no paid touch at booking
+        # -> none. pD first ad 3 also created after booking -> none. pE no first ad -> none.
+        nd["Booker prospects"] = [px("pA", "2", "1"), px("pB", "2", "1"), px("pC", "2", "1"), px("pD", "2", "3"), px("pE", "2", "")]
+        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        ads = {str(a["id"]): a for a in out["ads"]["ads"]}
+        self.assertEqual((ads["1"]["callix_bookings_14d"], ads["1"]["callix_bookings_30d"]), (1, 1))
+        self.assertEqual((ads["2"]["callix_bookings_14d"], ads["3"]["callix_bookings_14d"]), (0, 0))
+        self.assertEqual((out["data"]["booker_match"]["after_booking"], out["data"]["booker_match"]["first_ad"]), (5, 1))
+        self.assertEqual(res["staticData"]["book_px"]["pA"]["first"], "1")
+        self.assertNotIn("zztest", json.dumps(out))
 
     def test_life_and_30d_are_unique_bookers(self):
         """DH-BOOK-LIFE (Data head event run 15 Dec 2026, card [Ads->Data] reconcile-ads-2026-W51): callix_bookings_life
@@ -308,17 +331,18 @@ class Builder(unittest.TestCase):
         self.assertEqual(out["data"]["booker_match"]["events"], 3)  # 14d events only, as before
 
     def test_booker_ids_rereads_old_cache(self):
-        """DH-BOOK-AFTER: cache rows written before the campaign field (no v 2) are read again once."""
-        nd = {"Callix booked 14d": [{"data": [{"eventType": "call_booked", "prospectId": "pA"}, {"eventType": "call_booked", "prospectId": "pB"}]}]}
-        out = n8n_node.run(n8n_node.code(WF, "Booker ids"), nd, now_ms=NOW, static={"book_px": {"pA": {"at": "2026-12-14", "v": 2}, "pB": {"at": "2026-12-14"}}})
-        self.assertEqual(out, [{"id": "pB"}])
+        """DH-BOOK-AFTER / DH-BOOK-FIRST: cache rows written before the campaign and first-ad fields (v under 3) are read again once."""
+        nd = {"Callix booked 14d": [{"data": [{"eventType": "call_booked", "prospectId": "pA"}, {"eventType": "call_booked", "prospectId": "pB"}, {"eventType": "call_booked", "prospectId": "pC"}]}]}
+        out = n8n_node.run(n8n_node.code(WF, "Booker ids"), nd, now_ms=NOW, static={"book_px": {"pA": {"at": "2026-12-14", "v": 3}, "pB": {"at": "2026-12-14"},
+                                                                                         "pC": {"at": "2026-12-14", "v": 2}}})
+        self.assertEqual(out, [{"id": "pB"}, {"id": "pC"}])
 
     def test_booker_ids_skips_cached_today(self):
         """DH-BOOK-UNIQ: only bookers not cached today are read again; never an empty item list."""
         today = "2026-12-14"
         nd = {"Callix booked 14d": [{"data": [{"eventType": "call_booked", "prospectId": "pA"}, {"eventType": "call_booked", "prospectId": "pB"},
                                               {"eventType": "lead_created", "prospectId": "pL"}]}]}
-        out = n8n_node.run(n8n_node.code(WF, "Booker ids"), nd, now_ms=NOW, static={"book_px": {"pA": {"at": today, "v": 2}}})
+        out = n8n_node.run(n8n_node.code(WF, "Booker ids"), nd, now_ms=NOW, static={"book_px": {"pA": {"at": today, "v": 3}}})
         self.assertEqual(out, [{"id": "pB"}])
         self.assertEqual(n8n_node.run(n8n_node.code(WF, "Booker ids"), {}, now_ms=NOW, static={}), [{"id": "none"}])
 
