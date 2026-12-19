@@ -527,7 +527,12 @@ BAN_WRITE = re.compile(r"\b(do not|don'?t|never)\s+(say|write|mention|use (the|t
                        r"|\bbanned\b|superseded,?\s*do not", re.I)
 BAN_SAID = re.compile(r"\b(ban|banned|never say|don'?t say|do not say|stop saying|never mention|don'?t mention"
                       r"|do not mention|can'?t say|cannot say|never use (that|this|the) (line|word|phrase))\b", re.I)
-PRINCIPAL_MSG = re.compile(r'trust="principal"[^>]*>(.*?)</message>|<cited author="user">(.*?)</cited>', re.S)
+# AK1-SPAWN (Andy 19 Dec card "Apply it and fix the check"): only a real <message ...> tag counts, never one from="system"
+# (the thread-spawn note "You are a Thread Session created by ..." is trust="principal" but is not Andy's words) and never
+# escaped relay text (&lt;message ...). Andy's relayed words count through <cited ... author="user" ...> (real cited tags
+# carry id/name attributes, which the old literal '<cited author="user">' never matched).
+PRINCIPAL_MSG = re.compile(r'<message(?![^>]*\bfrom="system")[^>]*\btrust="principal"[^>]*>(.*?)</message>'
+                           r'|<cited\b[^>]*\bauthor="user"[^>]*>(.*?)</cited>', re.S)
 CITED_BAN = re.compile(r"(Andy|Louis)[^.\n]{0,40}\b(\d{1,2} \w{3}|said|typed|banned)\b[^.\n]{0,40}[\"\u201c']", re.I)
 W3_EXEMPT = ("/.claude/hooks/", "/tests/", "lessons.md", "/evals/", "lessons-archive")
 

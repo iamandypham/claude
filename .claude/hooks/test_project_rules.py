@@ -1063,6 +1063,20 @@ class PrincipalInfo(unittest.TestCase):
             g.write(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": ex}]}}) + "\n")
         self.assertEqual(principal_info(f.name), ("Apply it all.", True))
 
+    def test_spawn_note_is_not_andy(self):
+        # AK1-SPAWN (Andy 19 Dec): a spawned thread's first wake has Andy's cited answer and the system spawn note
+        # (trust="principal", from="system"), raw and escaped. Only Andy's words count.
+        from project_rules import principal_info
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        text = ('<coordinator-relay>&lt;message trigger="true" from="system" trust="principal" role="initiator"&gt;'
+                'You are a Thread Session created by this project&lt;/message&gt;'
+                '<cited id="c1" author="user" name="Andy" at="x">One, yes. Two, yes.</cited></coordinator-relay>'
+                '<wake reason="project-activity"><message trigger="true" from="system" trust="principal" '
+                'role="initiator">You are a Thread Session created by this project</message></wake>')
+        f.write(json.dumps({"type": "user", "message": {"content": [{"type": "text", "text": text}]}}) + "\n")
+        f.close()
+        self.assertEqual(principal_info(f.name), ("One, yes. Two, yes.", False))
+
 
 
 class LogFallback(unittest.TestCase):
