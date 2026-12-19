@@ -26,8 +26,10 @@ spaced = lambda s: st.sampled_from([" ", "  ", "\n"]).map(lambda sep: sep.join(s
 
 # ---------- copy ----------
 class OfferFacts(unittest.TestCase):
-    BAD = ["you film", "you trade and film", "we script", "we script every recording", "write your ads", "run your ads",
-           "we run ads", "we write your ads", "you'll film"]
+    BAD = ["you film", "you trade and film", "we script", "we script every recording", "write your ads",
+           "we write your ads", "you'll film"]
+    ADS_DENIALS = ["we don't run ads", "we do not run ads", "we never run paid ads", "we don't write or run your ads",
+                   "we don't write ads, and we don't run ads", "we won't run your ads", "it runs on organic. no ad budget.", "no ad spend needed"]
 
     @settings(max_examples=300)
     @given(filler, filler, st.sampled_from(BAD), case, st.sampled_from(["text", "image"]))
@@ -37,11 +39,26 @@ class OfferFacts(unittest.TestCase):
         self.assertTrue(any(p.startswith("OFFER-FACT") for p in copy_rules.ad_problems(t, field)), t)
 
     @settings(max_examples=200)
-    @given(filler, st.sampled_from(["we don't run ads", "we do not write your ads", "we never script", "we don't write or run your ads"]), case)
+    @given(filler, st.sampled_from(["we do not write your ads", "we never script", "we don't write your ads"]), case)
     def test_negated_offer_facts_allowed(self, pre, good, c):
         """The true statement of the offer must stay usable."""
         t = (pre + " " + c(good)).strip()
         self.assertFalse([p for p in copy_rules.ad_problems(t, "image") if p.startswith("OFFER-FACT")], t)
+
+    @settings(max_examples=300)
+    @given(filler, filler, st.sampled_from(ADS_DENIALS), case, st.sampled_from(["text", "image"]))
+    def test_ads_denial_flagged(self, pre, post, bad, c, field):
+        """OFFER-ADS (Andy 19 Dec: "yes, we do run ads"): denying it is wrong, in ads and in lead texts."""
+        t = " ".join(x for x in (pre, c(bad), post) if x)
+        self.assertTrue(any(p.startswith("OFFER-ADS") for p in copy_rules.ad_problems(t, field)), t)
+        self.assertTrue(any(p.startswith("OFFER-ADS") for p in copy_rules.lead_followup_problems(t.lower())), t)
+
+    @settings(max_examples=200)
+    @given(filler, st.sampled_from(["we run ads", "we run your ads", "we run paid ads too", "run your ads"]), case)
+    def test_running_ads_allowed(self, pre, good, c):
+        """OFFER-ADS: saying we run ads is true now, so it passes."""
+        t = (pre + " " + c(good)).strip()
+        self.assertFalse([p for p in copy_rules.ad_problems(t, "text") if p.startswith(("OFFER-FACT", "OFFER-ADS"))], t)
 
     @settings(max_examples=200)
     @given(filler)
@@ -70,7 +87,7 @@ class LeadVoice(unittest.TestCase):
     @settings(max_examples=300)
     @given(filler, filler, st.sampled_from(["sorry", "apologies", "that's on us", "the call should have gone better", "my bad",
                                             "you were going to pay", "send the wire", "the contract", "attorney",
-                                            "$10k per month", "15k a month", "20k/mo", "guaranteed", "we run ads",
+                                            "$10k per month", "15k a month", "20k/mo", "guaranteed", "we don't run ads",
                                             "this one guy we worked with", "[CHECK amount]"]))
     def test_banned_lead_lines(self, pre, post, bad):
         t = " ".join(x for x in (pre, bad, post) if x).lower()
