@@ -29,6 +29,14 @@
               Slite run line must hold "projection: short ... long ... because ..." or "no move" (hook H2). A move is
               judged on its own horizon: SW-STUCK only counts a change as failed after its horizon_days. Plans for raises/new ads are discounted by CALIBRATION (they ran ~25% worse CPBC
               than projected, ads/projection-accuracy-2026-12-10). The CEO letter grades projections vs actuals.
+  SW-VOLUME   (Andy 19 Dec 2026: "always optimize for total output volume, not % vanity metrics" ... "less calls at
+              higher close rate does not always equal higher cash") every head is judged and every move is projected
+              on totals: cash collected first, then showed (held) calls, then bookings. A rate (show %, close %, cancel
+              %, CPBC) is context, never the goal: a projection that moves a rate must also say what happens to
+              showed calls and cash (volume_problem, hook H2/H6), and a move that cuts the count of calls (releasing,
+              cancelling or filtering bookers) can't claim a rate lift as a win (cause: 18 Dec Show head projected
+              confirm-or-release as 36% -> 45-55% show; released bookers are misses either way). volume_verdict()
+              compares two periods on cash, then showed calls, and ignores rates.
   SW-STUCK    a head must research before proposing when its KPI missed target on the last 3 runs, or a change
               made 7+ days ago did not move its KPI the right way, or it has no move: identify the exact constraint,
               then ask Jeremy AI and study at least one outside source that fits our business type (DFY growth
@@ -230,6 +238,58 @@ def projection(kind, row=None, **kw):
             "because": kw.get("because", "")}
 
 
+RATE_TALK = re.compile(r"\b(show|close|cancel|no-?show|book(?:ing)?|apply|opt-?in|fit)(?:\s*|-)rate\b|\d\s*%\s*(?:->|→|to)\s*\d|\bCPBC\b", re.I)
+VOLUME_TALK = (re.compile(r"\d[\d,.]*\s*(?:/\s*(?:day|week|wk|month))?\s*(?:more\s+|fewer\s+|extra\s+)?(?:showed|held|shows\b|calls?\s+(?:held|showed))"
+                          r"|(?:showed|held)\s+calls?\D{0,25}\d", re.I),
+               re.compile(r"\bcash\b[^.\n]{0,40}\$\s?\d|\$\s?\d[\d,.]*\s*[kK]?\b[^.\n]{0,25}\bcash\b", re.I))
+SHRINK_MOVE = re.compile(r"\brelease|\bconfirm[- ]or[- ]release|\bcancel (?:the |silent |unconfirmed )|\bfilter(?:ing)? out|"
+                         r"\bdisqualif|\bfewer (?:calls|bookings)", re.I)
+LIFT_CLAIM = re.compile(r"(?:show|close)(?:\s*|-)rate[^.\n]{0,40}(?:\d+\s*%?\s*(?:->|→|to)\s*\d+|\b(?:up|lift|rise|raise))", re.I)
+MORE_SHOWED = re.compile(r"\+\s?\d[\d.]*\s*(?:/\s*\w+\s*)?(?:showed|held|shows\b)|\b\d[\d.]*\s*more\s+(?:showed|held)"
+                         r"|(?:showed|held)\s+calls?\s*\+\s?\d", re.I)
+CASH_MOVE = re.compile(r"\bcash\b\D{0,15}\$\s?([\d,.]+)\s*([kK]?)\s*(?:->|→|to)\s*\$\s?([\d,.]+)\s*([kK]?)", re.I)
+
+
+def _cash_up(text):
+    for a, ka, b, kb in CASH_MOVE.findall(text):
+        try:
+            x = float(a.replace(",", "").rstrip(".")) * (1000 if ka else 1)
+            y = float(b.replace(",", "").rstrip(".")) * (1000 if kb else 1)
+        except ValueError:
+            continue
+        if y > x:
+            return True
+    return False
+
+
+def volume_problem(text):
+    """SW-VOLUME on a projection / move line: None when it is judged on totals, else what is missing."""
+    text = text or ""
+    if not RATE_TALK.search(text) or not re.search(r"projection:", text, re.I):
+        return None
+    if not all(r.search(text) for r in VOLUME_TALK):
+        return ("a rate move must also project the totals: showed calls (number) and cash ($) on the same line "
+                "(SW-VOLUME, Andy 19 Dec: total output volume, not % vanity metrics)")
+    if SHRINK_MOVE.search(text) and LIFT_CLAIM.search(text) and not (MORE_SHOWED.search(text) or _cash_up(text)):
+        return ("releasing, cancelling or filtering bookers is not a show/close-rate win: it only counts if showed calls "
+                "go up (+N showed) or cash goes up (SW-VOLUME)")
+    return None
+
+
+def volume_verdict(before, after):
+    """SW-VOLUME: 'better'/'worse'/'same' comparing two periods on cash, then showed calls, then bookings.
+    Rates in the dicts (show_rate, close_rate, cpbc, ...) are ignored on purpose."""
+    for key in ("cash", "showed", "bookings"):
+        a, b = (before or {}).get(key), (after or {}).get(key)
+        if a is None or b is None:
+            continue
+        if b > a:
+            return "better"
+        if b < a:
+            return "worse"
+    return "same"
+
+
 def move_line_ok(text):
     return bool(MOVE_LINE.search(text or ""))
 
@@ -264,6 +324,10 @@ def stuck(head, history, changes=(), today=None, has_move=True, current=None):
     for c in changes:
         wait = max(CHANGE_DAYS, int(c.get("horizon_days") or 0))  # SW-PROJECT: judge a move on its own horizon
         if today and (dt.date.fromisoformat(today) - dt.date.fromisoformat(c["date"])).days >= wait:
+            if c.get("volume_before") and c.get("volume_after"):  # SW-VOLUME: totals win over the rate
+                if volume_verdict(c["volume_before"], c["volume_after"]) != "better":
+                    reasons.append(f"change of {c['date']} did not raise cash or showed calls")
+                continue
             before, after = c.get("before"), c.get("after")
             if before is not None and after is not None and not (after > before if up else after < before):
                 reasons.append(f"change of {c['date']} did not move {kpi}")

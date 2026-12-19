@@ -916,6 +916,10 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
     elif pages and not any(MOVE_LINE.search(t) for t in lines):
         missing.append("give every move a projection with reasoning in the Slite line (SW-PROJECT: 'projection: <metric> short "
                        "<7-day number> long <30-day number> because <why>', or 'data fix: <what>'; never 'no move')")
+    elif pages:
+        vol = next((p for p in map(_swarm().volume_problem, lines) if p), None)
+        if vol:
+            missing.append("in the Slite line, " + vol)
     if v.get("postmortem_required"):  # SH-PM (Andy 15 Dec: showed vs no-show, why, by ad set, every day)
         problem = postmortem_problems(v.get("postmortem_path", ""), v.get("postmortem_day"))
         if problem:
@@ -1234,6 +1238,9 @@ def h6(tool, inp, uses, text=""):
     if not any(MOVE_LINE.search(t) for t in lines):
         return (f"H6: append this event run's line to Slite {own} with 'projection: <metric> short <7-day number> long "
                 "<30-day number> because <why>' or 'data fix: <what>' (SW-PROJECT; never 'no move', SW-ACT-NONE).")
+    vol = next((p for p in map(_swarm().volume_problem, lines) if p), None)
+    if vol:
+        return "H6: in the Slite line, " + vol
     return None
 
 
