@@ -30,7 +30,7 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
   CH-DECIDER  decider absent on 30%+ of closable unpaid calls (20+) = a [Close→Show] card: confirm the decider
               attends at confirmation (Show owns pre-call messages).
   CH-FIT      qualified share (held calls with no red flag) under the 70% KPI on 30+ held calls = a [Close→Ads] card.
-  CH-DECIDE   open decisions (e.g. $1K refundable deposit, open since 4 Dec) 7+ days old = MORNING ASK lines.
+  CH-DECIDE   open decisions 7+ days old = MORNING ASK lines (the $1K deposit was decided 19 Dec: rule RIF-DEPOSIT).
   CH-INPUT    every call must say showed (true/false) and every call with cash of $2K+ must carry a payment_id
               (Callix / Whop / Stripe); otherwise check() refuses the input (audit 14 Dec: a missing field inflated
               held calls; a hand-typed cash number is not a payment). Kept with the stamped inputs as a second check.
@@ -53,8 +53,9 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
               from /mnt/project-files/sales/rules-in-force/rules.json) is checked on every held call dated on or after
               its start. Per closer: checked (held calls with a grade for the rule), ungraded, applied (trigger quoted),
               run (closer did it, quoted), missed (applied, not run; listed with quote + [mm:ss]), deposits_taken and
-              deposit_dollars (ONLY with a payment id: the builder's own record of a $1-$1,999 payment on the call, else the
-              grade's deposit_payment_id; a transcript claim with no id is claimed_no_record),
+              deposit_dollars (ONLY when the grade says money went on a card AND the builder record holds a payment for
+              that call, each payment id once; a transcript claim with no record is claimed_no_record), malformed
+              (a grade the code can't read: counted, never a crash), applied_calls in date order (kill number),
               money_call_booked, cash_from_applied (volume first). A trigger or run with no quote does not count
               (unquoted). Counts are facts, never coaching and never a rate grade (SW-SAMPLE untouched).
   CH-RULES-AUDIENCE  rules_in_force is dry_run and audience "andy-only" in code: per-closer counts never go to
@@ -239,8 +240,8 @@ def cash_history(calls, day, back=(2, 1)):
 
 
 RULES_AUDIENCE = "andy-only"  # CH-RULES-AUDIENCE: change only on Andy's or Louis's typed go
-RULE_COUNTS = ("checked", "ungraded", "applied", "run", "missed", "unquoted", "deposits_taken", "deposit_dollars",
-               "claimed_no_record", "money_call_booked", "cash_from_applied")
+RULE_COUNTS = ("checked", "ungraded", "malformed", "applied", "run", "missed", "unquoted", "deposits_taken",
+               "deposit_dollars", "claimed_no_record", "money_call_booked", "cash_from_applied")
 
 
 def _quoted(g, key):
@@ -248,20 +249,42 @@ def _quoted(g, key):
     return isinstance(q, str) and bool(q.strip())
 
 
+def _num(x):
+    """A grade number or 0.0; anything that is not a plain number (e.g. "$1,000") is 0.0, never a crash."""
+    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else 0.0
+
+
+def _rule_ok(r):
+    try:
+        d(r["start"])
+        return isinstance(r.get("id"), str) and bool(r["id"])
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def rule_checks(calls, rules, day):
-    """CH-RULES: per rule, per closer counts on held calls dated start..day (inclusive), plus the misses list."""
-    out = {}
+    """CH-RULES: per rule, per closer counts on held calls dated start..day (inclusive), plus the misses list and the
+    applied calls in date order (the kill number reads the first N). A deposit is TAKEN only when the grade says money
+    went on a card on the call AND the builder's record holds a payment for that call (payment_ids, truth layer); the
+    amount is the transcript's, each payment id counts once. A grade the code can't read is "malformed", never a crash."""
+    out, bad_rules = {}, []
     for r in rules or []:
+        if not isinstance(r, dict) or not _rule_ok(r):
+            bad_rules.append(str(r.get("id") if isinstance(r, dict) else r)[:40])
+            continue
         rid, start = r["id"], d(r["start"])
-        per, misses = {}, []
-        for c in held(calls):
+        per, misses, applied_calls, used_pay = {}, [], [], set()
+        for c in sorted(held(calls), key=lambda x: (x["call_date"], str(x.get("call_id")))):
             cd = d(c["call_date"])
             if cd < start or cd > day:
                 continue
             row = per.setdefault(c.get("closer") or "unknown", {k: 0 for k in RULE_COUNTS})
             g = ((c.get("rules") or {}).get(rid)) if isinstance(c.get("rules"), dict) else None
-            if not isinstance(g, dict) or not isinstance(g.get("triggered"), bool):
+            if g is None:
                 row["ungraded"] += 1
+                continue
+            if not isinstance(g, dict) or not isinstance(g.get("triggered"), bool):
+                row["malformed"] += 1
                 continue
             row["checked"] += 1
             if not g["triggered"]:
@@ -270,7 +293,7 @@ def rule_checks(calls, rules, day):
                 row["unquoted"] += 1
                 continue
             row["applied"] += 1
-            row["cash_from_applied"] += float(c.get("cash") or 0.0)
+            row["cash_from_applied"] += _num(c.get("cash"))
             did = g.get("run") is True and _quoted(g, "run_quote")
             if g.get("run") is True and not did:
                 row["unquoted"] += 1
@@ -281,29 +304,32 @@ def rule_checks(calls, rules, day):
                 misses.append({"rule": rid, "call_id": c.get("call_id"), "call_date": c["call_date"],
                                "closer": c.get("closer") or "unknown", "trigger_quote": g.get("trigger_quote"),
                                "trigger_ts": g.get("trigger_ts"), "what_happened": g.get("note")})
-            amt = float(g.get("deposit_cash") or 0.0)
-            rec_amt = float(c.get("cash") or 0.0)
-            if 0 < rec_amt < PAID_MIN and c.get("payment_id"):  # the builder's own payment record on this call
+            claimed = g.get("deposit_claimed") is True or _num(g.get("deposit_cash")) > 0
+            pays = [p for p in (c.get("payment_ids") or ([c["payment_id"]] if c.get("payment_id") else []))
+                    if isinstance(p, str) and p not in used_pay]
+            took = claimed and bool(pays)
+            if took:
+                used_pay.add(pays[0])
                 row["deposits_taken"] += 1
-                row["deposit_dollars"] += rec_amt
-            elif amt > 0 and g.get("deposit_payment_id"):
-                row["deposits_taken"] += 1
-                row["deposit_dollars"] += amt
-            elif amt > 0 or g.get("deposit_claimed") is True:
+                row["deposit_dollars"] += _num(g.get("deposit_cash"))
+            elif claimed:
                 row["claimed_no_record"] += 1
             if g.get("money_call") is True:
                 row["money_call_booked"] += 1
+            applied_calls.append({"call_date": c["call_date"], "call_id": c.get("call_id"), "run": did, "deposit": took})
         total = {k: sum(v[k] for v in per.values()) for k in RULE_COUNTS}
         for v in list(per.values()) + [total]:
             v["deposit_dollars"] = round(v["deposit_dollars"], 2)
             v["cash_from_applied"] = round(v["cash_from_applied"], 2)
-        review = (r.get("review") or {})
-        due = bool(review.get("date")) and day >= d(review["date"])
+        review = r.get("review") if isinstance(r.get("review"), dict) else {}
+        try:
+            due = bool(review.get("date")) and day >= d(review["date"])
+        except (TypeError, ValueError):
+            due = False
         misses.sort(key=lambda m: m["call_date"], reverse=True)
         out[rid] = {"name": r.get("name"), "start": r["start"], "per_closer": dict(sorted(per.items())), "total": total,
-                    "misses": misses, "review_due": due, "review": review}
-    return {"dry_run": True, "audience": RULES_AUDIENCE, "rules": out}
-
+                    "misses": misses, "applied_calls": applied_calls, "review_due": due, "review": review}
+    return {"dry_run": True, "audience": RULES_AUDIENCE, "rules": out, "bad_rules": bad_rules}
 
 def decide(inp):
     day = d(inp["date"])
@@ -431,6 +457,8 @@ def decide(inp):
 
     # CH-RULES (dry run, Andy only)
     rif = rule_checks(calls, inp.get("rules"), day)
+    if rif["bad_rules"]:
+        flags.append(f"CH-RULES: rules skipped, unreadable id/start: {', '.join(rif['bad_rules'])}")
     for rid, rr in rif["rules"].items():
         if rr["review_due"]:
             asks.append(f"Rule review due ({rid}, since {rr['start']}): kill number {rr['review'].get('kill_number')}; "

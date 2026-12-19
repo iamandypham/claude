@@ -293,7 +293,7 @@ class Rules(unittest.TestCase):
         r = v["rules_in_force"]["rules"]["RIF-DEPOSIT"]
         t = r["total"]
         scope = [c for c in calls if c["showed"] and "2026-12-10" <= c["call_date"] <= DAY.isoformat()]
-        self.assertEqual(t["checked"] + t["ungraded"], len(scope))
+        self.assertEqual(t["checked"] + t["ungraded"] + t["malformed"], len(scope))
         self.assertEqual(t["run"] + t["missed"], t["applied"])
         self.assertEqual(len(r["misses"]), t["missed"])
         self.assertLessEqual(t["applied"], t["checked"])
@@ -304,17 +304,39 @@ class Rules(unittest.TestCase):
             self.assertLessEqual(row["run"], row["applied"])
 
     @given(st.lists(rcall, max_size=30))
-    def test_deposit_counts_only_with_a_payment_id(self, calls):
+    def test_deposit_needs_a_claim_and_a_builder_payment_each_id_once(self, calls):
         v = run(calls, rules=[RULE])
+        r = v["rules_in_force"]["rules"]["RIF-DEPOSIT"]
+        t = r["total"]
+        self.assertEqual(t["deposits_taken"], sum(a["deposit"] for a in r["applied_calls"]))
+        self.assertEqual(len(r["applied_calls"]), t["applied"])
+        self.assertLessEqual(t["deposits_taken"] + t["claimed_no_record"], t["applied"])
+
+    def test_same_payment_counts_once_and_bad_grades_never_crash(self):
+        g = {"triggered": True, "trigger_quote": "[1:00] money is in savings", "deposit_claimed": True,
+             "deposit_cash": 1000}
+        a = {"call_id": "a", "call_date": "2026-12-11", "closer": "Jay", "showed": True, "cash": 0.0,
+             "payment_ids": ["pay_1"], "rules": {"RIF-DEPOSIT": g}}
+        b = dict(a, call_id="b", call_date="2026-12-12")
+        bad = dict(a, call_id="c", rules={"RIF-DEPOSIT": {"triggered": True, "trigger_quote": "x", "deposit_cash": "$1,000"}})
+        worse = dict(a, call_id="e", rules={"RIF-DEPOSIT": ["x"]})
+        nopay = dict(a, call_id="f", payment_ids=[])
+        v = run([a, b, bad, worse, nopay], rules=[RULE, {"id": "RIF-X", "start": "soon"}])
         t = v["rules_in_force"]["rules"]["RIF-DEPOSIT"]["total"]
-        want = sum(1 for c in calls if c["showed"] and c["call_date"] >= "2026-12-10"
-                   and isinstance((c.get("rules") or {}).get("RIF-DEPOSIT"), dict)
-                   and (c["rules"]["RIF-DEPOSIT"].get("triggered") is True)
-                   and c["rules"]["RIF-DEPOSIT"].get("trigger_quote")
-                   and (0 < (c.get("cash") or 0) < 2000 and c.get("payment_id")
-                        or (c["rules"]["RIF-DEPOSIT"].get("deposit_cash") or 0) > 0
-                        and c["rules"]["RIF-DEPOSIT"].get("deposit_payment_id")))
-        self.assertEqual(t["deposits_taken"], want)
+        self.assertEqual((t["deposits_taken"], t["deposit_dollars"], t["malformed"]), (1, 1000.0, 1))
+        self.assertEqual(t["claimed_no_record"], 2)  # b reuses pay_1, f has no record; c ("$1,000") is no claim
+        self.assertEqual(v["rules_in_force"]["bad_rules"], ["RIF-X"])
+
+    def test_future_calls_are_not_checked(self):
+        c = {"call_date": "2026-12-20", "closer": "Jay", "showed": True, "cash": 0.0,
+             "rules": {"RIF-DEPOSIT": {"triggered": True, "trigger_quote": "q"}}}
+        self.assertEqual(run([c], rules=[RULE])["rules_in_force"]["rules"]["RIF-DEPOSIT"]["total"]["applied"], 0)
+
+    def test_grades_merge_from_the_ledger(self):
+        c = {"call_id": "z", "call_date": "2026-12-12", "closer": "Louis", "showed": True, "cash": 0.0}
+        g = {"z": {"rules": {"RIF-DEPOSIT": {"triggered": True, "trigger_quote": "q", "run": True, "run_quote": "r"}}}}
+        t = run([c], rules=[RULE], grades=g)["rules_in_force"]["rules"]["RIF-DEPOSIT"]["total"]
+        self.assertEqual((t["applied"], t["run"]), (1, 1))
 
     @given(st.lists(rcall, max_size=30))
     def test_dry_run_andy_only_never_coaching_or_send(self, calls):
