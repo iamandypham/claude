@@ -209,7 +209,7 @@ class Offense(unittest.TestCase):
     """AH-SCALE-UP, AH-RANK, AH-TEST-VELOCITY, AH-R7-5K (independent review 14 Dec: the head must scale winners and
     keep tests moving, not only kill)."""
 
-    @given(days, st.floats(min_value=0, max_value=250), st.integers(5, 40), st.integers(1, 5))
+    @given(days, st.floats(min_value=0, max_value=250), st.integers(10, 40), st.integers(1, 5))
     def test_winner_gets_scale_up_never_pause(self, d, c, bk, shows):
         r = {"id": "7", "spend_14d": c * bk, "bookings_14d": bk, "spend_life": c * bk, "bookings_life": bk,
              "five_k_shows_14d": shows, "role": "scale"}
@@ -394,7 +394,7 @@ class MassiveActionScale(unittest.TestCase):
         self.assertFalse([h for h in v["handoff"] if h.get("action") == "raise_30"])
 
     def test_blocked_without_5k_source(self):
-        r = {"id": "9", "spend_14d": 1600.0, "bookings_14d": 8, "spend_life": 1600.0, "bookings_life": 8, "role": "scale"}
+        r = {"id": "9", "spend_14d": 2000.0, "bookings_14d": 10, "spend_life": 2000.0, "bookings_life": 10, "role": "scale"}
         v = run(dt.date(2026, 12, 15), sets=[r])
         self.assertTrue(any(f.startswith("AH-SCALE-BLOCKED-5K") for f in v["flags"]))
         self.assertFalse([h for h in v["handoff"] if h.get("action") == "raise_30"])

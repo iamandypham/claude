@@ -576,7 +576,7 @@ class CloseRecord(unittest.TestCase):
         s = ads["sets"][0]
         self.assertEqual((s["last_raise_date"], s["last_raise_read"]), (None, False))
         self.assertFalse(data["sources"]["meta_budget_changes"]["ok"])
-        proven = dict(s, bookings_14d=9, spend_14d=900.0, five_k_shows_14d=1)
+        proven = dict(s, bookings_14d=10, spend_14d=1000.0, five_k_shows_14d=1)
         self.assertIsNone(swarm.scale_step(proven, "2026-12-15"))
         self.assertIsNotNone(swarm.scale_step(dict(proven, last_raise_read=True), "2026-12-15"))
 

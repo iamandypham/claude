@@ -60,7 +60,7 @@ class Stuck(unittest.TestCase):
     def test_change_that_did_not_work(self, before, after, age):
         c = {"date": (DAY - dt.timedelta(days=age)).isoformat(), "before": before, "after": after}
         r = swarm.stuck("show-head", [], [c], DAY.isoformat())
-        self.assertEqual(bool(r), age >= 7 and not after > before)
+        self.assertEqual(bool(r), age >= swarm.CHANGE_FLOOR_DAYS["show-head"] and not after > before)
 
     @given(st.lists(st.floats(min_value=0, max_value=1000), max_size=6), st.floats(min_value=0, max_value=1000))
     def test_current_run_counts_as_newest(self, hist, now):
@@ -152,6 +152,22 @@ class ShowHead(unittest.TestCase):
             v = show_head.decide(dict(base, calls=calls))
             self.assertEqual(v["card_allowed"], allowed)
             self.assertEqual(any(k["key"].startswith("show-SCALE") for k in v["hq_cards"]), allowed)
+
+    def test_change_verdict_floors(self):
+        """SW-SAMPLE verdict tier (Jeremy 19 Dec): a show/close change is not judged before 14 days or under 60 calls."""
+        ch = [{"date": "2026-12-01", "before": 0.5, "after": 0.4}]
+        self.assertFalse(swarm.stuck("show-head", [], ch, "2026-12-10"))  # 9 days: under the 14-day floor
+        self.assertTrue(swarm.stuck("show-head", [], ch, "2026-12-15"))
+        self.assertFalse(swarm.stuck("show-head", [], [dict(ch[0], n_after=59)], "2026-12-15"))
+        self.assertTrue(swarm.stuck("close-head", [], [dict(ch[0], n_after=60)], "2026-12-15"))
+        self.assertEqual(swarm.MIN_SAMPLE["close_closer_calls"], 30)
+        self.assertEqual(swarm.MIN_SAMPLE["close_decider_lost"], 30)
+
+    def test_scale_needs_ten_bookings_and_seven_days(self):
+        row = {"bookings_14d": 9, "spend_14d": 1800.0, "five_k_shows_14d": 1}
+        self.assertIsNone(swarm.scale_step(row, "2026-12-15"))
+        self.assertIsNotNone(swarm.scale_step(dict(row, bookings_14d=10, spend_14d=2000.0), "2026-12-15"))
+        self.assertIsNone(swarm.scale_step(dict(row, bookings_14d=10, spend_14d=2000.0, age_days=6), "2026-12-15"))
 
     def test_unknown_never_noshow(self):
         calls = [{"call_date": "2026-12-14", "outcome": "", "set": "SCALE"}] * 5
@@ -326,9 +342,16 @@ class Volume(unittest.TestCase):
         self.assertEqual(swarm.volume_verdict({**a, **ra}, {**b, **rb}), swarm.volume_verdict(a, b))
 
     @given(vol, vol)
-    def test_cash_decides_first(self, a, b):
+    def test_one_cash_window_never_decides(self, a, b):
+        """SW-CASH2 (Jeremy 19 Dec): with one cash window, showed calls (the leading indicator) decide."""
         v = swarm.volume_verdict(a, b)
-        if b["cash"] != a["cash"]:
+        if b["showed"] != a["showed"]:
+            self.assertEqual(v, "better" if b["showed"] > a["showed"] else "worse")
+
+    @given(vol, vol, st.integers(0, 100000), st.integers(0, 100000))
+    def test_cash_decides_when_two_windows_agree(self, a, b, a2, b2):
+        v = swarm.volume_verdict(dict(a, cash_2=a2), dict(b, cash_2=b2))
+        if b["cash"] != a["cash"] and b2 != a2 and (b["cash"] > a["cash"]) == (b2 > a2):
             self.assertEqual(v, "better" if b["cash"] > a["cash"] else "worse")
         elif b["showed"] != a["showed"]:
             self.assertEqual(v, "better" if b["showed"] > a["showed"] else "worse")
@@ -357,7 +380,9 @@ class Volume(unittest.TestCase):
         ch = [{"date": "2026-12-01", "before": 0.40, "after": 0.55,
                "volume_before": {"cash": 20000, "showed": 30}, "volume_after": {"cash": 15000, "showed": 22}}]
         self.assertTrue(any("cash or showed" in r for r in swarm.stuck("show-head", [], ch, today="2026-12-19")))
-        ch[0]["volume_after"] = {"cash": 26000, "showed": 30}
+        ch[0]["volume_after"] = {"cash": 26000, "showed": 30}  # one cash window up, calls flat: not proven (SW-CASH2)
+        self.assertTrue(swarm.stuck("show-head", [], ch, today="2026-12-19"))
+        ch[0]["volume_before"]["cash_2"], ch[0]["volume_after"]["cash_2"] = 18000, 25000  # two windows agree
         self.assertFalse(swarm.stuck("show-head", [], ch, today="2026-12-19"))
 
 
@@ -386,7 +411,7 @@ class MassiveAction(unittest.TestCase):
         self.assertIsNone(swarm.moves_problem("ads-head", "Next moves:\n1. Re-pull Callix spend for 13 Dec",
                                               {"data_first": {"do_now": ["re-pull Callix spend"]}}))
 
-    @given(st.integers(5, 60), st.floats(0, 250), st.integers(1, 5), st.one_of(st.none(), st.floats(0, 2000)),
+    @given(st.integers(10, 60), st.floats(0, 250), st.integers(1, 5), st.one_of(st.none(), st.floats(0, 2000)),
            st.dates(min_value=dt.date(2026, 12, 1), max_value=dt.date(2027, 1, 31)))
     def test_scale_step(self, bk, c14, shows, c3, day):
         step = swarm.scale_step({"bookings_14d": bk, "spend_14d": c14 * bk, "five_k_shows_14d": shows, "cpbc_3d": c3},
@@ -398,7 +423,7 @@ class MassiveAction(unittest.TestCase):
             self.assertEqual(step["step"], 0.30)
             self.assertLessEqual(step["new_budget"], 1000.0 * 1.3 + 1e-6)  # never over the house cap
 
-    @given(st.integers(0, 4), st.floats(251, 3000))
+    @given(st.integers(0, 9), st.floats(251, 3000))
     def test_no_step_for_unproven(self, bk, c14):
         self.assertIsNone(swarm.scale_step({"bookings_14d": bk, "spend_14d": 100.0 * bk, "five_k_shows_14d": 1}, DAY))
         self.assertIsNone(swarm.scale_step({"bookings_14d": 9, "spend_14d": c14 * 9, "five_k_shows_14d": 1}, DAY))
@@ -419,7 +444,7 @@ class MassiveAction(unittest.TestCase):
 
     def test_no_stacked_raises(self):
         """Audit 14 Dec: one +30% step per 24h from the last applied raise (two hand-offs can't stack to +69%)."""
-        row = {"bookings_14d": 8, "spend_14d": 1600.0, "five_k_shows_14d": 1}
+        row = {"bookings_14d": 10, "spend_14d": 2000.0, "five_k_shows_14d": 1}
         self.assertIsNotNone(swarm.scale_step(row, DAY))
         self.assertIsNone(swarm.scale_step(dict(row, last_raise_date=DAY.isoformat()), DAY))
         self.assertIsNotNone(swarm.scale_step(dict(row, last_raise_date=(DAY - dt.timedelta(days=1)).isoformat()), DAY))
