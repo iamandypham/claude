@@ -8,6 +8,10 @@ improving? -> the coordinator, through this review; "yes lets do every monday, w
              session only fills the ledger's acted/worked columns from evidence (HQ card answers, Slite logs).
   HR-KPI     KPI part = 0.7 x attainment (value vs target, capped at 1) + 0.3 x trend over the window (better 1,
              flat 0.5, worse 0). No KPI value in the window scores 0 and flags "no KPI read".
+  HR-VOLUME  (SW-VOLKPI, Andy 19 Dec 2026: "always optimize for total output volume, not % vanity metrics") the Show head
+             is graded on showed calls (showed_7d), the Close head on cash collected (cash_30d), never on show or
+             close rate. A verdict from before 19 Dec without those fields is read by LEGACY (showed = round(show rate x
+             decided calls); cash = grade.cash_window). The rate is kept per head as "context" (explanation only).
   HR-MOVES   moves part = 0.5 x acted share + 0.5 x worked share of the judged moves. With fewer than MIN_JUDGED
              rows a half counts 0.5 and is flagged "too early" (a new head is not punished for having no history).
              A move is judged worked/not only after its horizon_days (SW-PROJECT); before that it stays open.
@@ -53,13 +57,23 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import swarm  # noqa: E402
+
 PF = "/mnt/project-files"
 HEADS = {  # head: (runs dir, KPI path in verdict, target, higher_is_better, cadence)
     "data-head": (f"{PF}/swarm/data-head/runs", "health", 90.0, True, "daily"),
     "ads-head": (f"{PF}/ads/ads-head/runs", "account.cpbc_7d", 250.0, False, "daily"),
-    "show-head": (f"{PF}/swarm/show-head/runs", "show_rate_7d", 0.60, True, "daily"),
-    "close-head": (f"{PF}/swarm/close-head/runs", "close_rate_30d", 0.20, True, "daily"),
+    "show-head": (f"{PF}/swarm/show-head/runs", "showed_7d", float(swarm.SHOWED_GOAL_7D), True, "daily"),
+    "close-head": (f"{PF}/swarm/close-head/runs", "cash_30d", swarm.CASH_GOAL, True, "daily"),
     "creative": (f"{PF}/ads/creative-head/runs", "concepts_queued", 10.0, True, "weekly"),
+}
+CONTEXT = {"show-head": "show_rate_7d", "close-head": "close_rate_30d"}  # HR-VOLUME: shown, never graded
+LEGACY = {  # HR-VOLUME: verdicts written before the volume fields existed
+    "showed_7d": lambda v: (round(v["show_rate_7d"] * v["decided_7d"])
+                            if isinstance(v.get("show_rate_7d"), (int, float)) and isinstance(v.get("decided_7d"), int)
+                            else None),
+    "cash_30d": lambda v: kpi_value(v, "grade.cash_window"),
 }
 PROMPTS = {"data-head": f"{PF}/swarm/data-head/data-head-prompt.md", "ads-head": f"{PF}/ads/ads-head/ads-head-prompt.md",
            "show-head": f"{PF}/swarm/show-head/show-head-prompt.md",
@@ -95,7 +109,12 @@ def kpi_value(verdict, path):
     cur = verdict
     for part in path.split("."):
         cur = cur.get(part) if isinstance(cur, dict) else None
-    return float(cur) if isinstance(cur, (int, float)) and not isinstance(cur, bool) else None
+    if isinstance(cur, (int, float)) and not isinstance(cur, bool):
+        return float(cur)
+    if path in LEGACY and isinstance(verdict, dict) and path not in verdict:
+        old = LEGACY[path](verdict)
+        return None if old is None else float(old)
+    return None
 
 
 def load_runs(runs_dir, today, window=WINDOW):
@@ -262,6 +281,8 @@ def grade(today, runs_by_head, ledger_rows, refusal_rows, extra=None):
         total = round(k * WEIGHTS["kpi"] + m * WEIGHTS["moves"] + r * WEIGHTS["reliability"] + dpart * WEIGHTS["data"], 1)
         heads[head] = {"score": total, "kpi": k, "moves": m, "reliability": r, "data": round(dpart, 4),
                        "kpi_latest": next((v for v in reversed(vals) if v is not None), None), "kpi_target": target,
+                       "kpi_name": path,
+                       "context": ({CONTEXT[head]: kpi_value(latest, CONTEXT[head])} if head in CONTEXT else None),
                        "runs": len(dates), "data_gaps": gaps, "flags": kf + mf + rf}
     return heads
 

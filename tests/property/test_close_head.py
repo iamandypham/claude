@@ -47,6 +47,22 @@ class Paid(unittest.TestCase):
         self.assertEqual(v["close_rate_30d"], want)
         self.assertEqual(v["held_30d"], len(win))
 
+    @given(st.lists(call, max_size=30))
+    def test_volume_fields(self, calls):
+        """CH-VOLUME (Andy 19 Dec): cash_30d = cash from held calls in the window, showed_30d = those held calls."""
+        v = run(calls)
+        win = [c for c in calls if 0 < (DAY - dt.date.fromisoformat(c["call_date"])).days <= 30 and c["showed"]]
+        self.assertAlmostEqual(v["cash_30d"], round(sum(c["cash"] or 0.0 for c in win), 2))
+        self.assertEqual(v["showed_30d"], len(win))
+        self.assertEqual(v["cash_30d"], v["grade"]["cash_window"])
+
+    def test_higher_rate_on_less_cash_is_still_stuck(self):
+        """One $2K close on one held call is a 100% close rate and still far under the cash goal."""
+        c = {"call_date": "2026-12-10", "closer": "Jay", "showed": True, "cash": 2000.0}
+        v = run([c])
+        self.assertEqual(v["close_rate_30d"], 1.0)
+        self.assertTrue(any("cash_30d missed" in r for r in v["research_required"]))
+
     def test_stage_never_counts(self):
         c = {"call_date": "2026-12-10", "closer": "Jay", "showed": True, "cash": 0.0, "stage": "closed"}
         self.assertEqual(run([c])["close_rate_30d"], 0.0)

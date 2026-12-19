@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scrip
 sys.path.insert(0, HERE)
 import n8n_node  # noqa: E402
 import sentinel  # noqa: E402
+import swarm  # noqa: E402
 
 needs_luxon = unittest.skipUnless(n8n_node.node_available() and n8n_node.luxon_available(),
                                   "luxon missing: npm install --prefix tests")
@@ -168,7 +169,7 @@ class Rerun(unittest.TestCase):
         self.assertEqual(row["created_at"], "2026-12-15T16:01:00+00:00")  # 11:01 AM ET, after the asking run's hour
 
     def test_behind_goal_only_reruns_later(self):
-        row = sentinel.rerun_check("show-head", {"show_rate_7d": 0.31}, self.AT)
+        row = sentinel.rerun_check("show-head", {"showed_7d": 12, "show_rate_7d": 0.31}, self.AT)
         self.assertEqual(row["event_key"], "rerun:show-head:2026-12-15T12")
 
     def test_same_blocks_back_off(self):
@@ -180,9 +181,16 @@ class Rerun(unittest.TestCase):
 
     @given(st.sampled_from(HEADS))
     def test_on_goal_and_nothing_blocked_never_reruns(self, head):
-        good = {"account": {"cpbc_7d": 240}, "roas": {"behind": False}, "show_rate_7d": 0.65, "close_rate_30d": 0.22,
-                "health": 95, "held": [], "fixes": []}
+        good = {"account": {"cpbc_7d": 240}, "roas": {"behind": False}, "showed_7d": swarm.SHOWED_GOAL_7D,
+                "cash_30d": swarm.CASH_GOAL, "health": 95, "held": [], "fixes": []}
         self.assertIsNone(sentinel.rerun_check(head, good, self.AT))
+
+    @given(st.floats(0.61, 1.0), st.floats(0.21, 1.0))
+    def test_volume_behind_reruns_whatever_the_rate(self, show, close):
+        """SW-VOLKPI (Andy 19 Dec: total output volume, not % vanity metrics): a high rate on few calls / little cash
+        is still behind goal."""
+        self.assertIsNotNone(sentinel.rerun_check("show-head", {"showed_7d": 5, "show_rate_7d": show}, self.AT))
+        self.assertIsNotNone(sentinel.rerun_check("close-head", {"cash_30d": 9000.0, "close_rate_30d": close}, self.AT))
 
     @given(st.sampled_from(HEADS), st.integers(0, 23), st.integers(0, 59))
     def test_never_outside_hours_or_tomorrow(self, head, h, m):

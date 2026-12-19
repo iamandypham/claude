@@ -37,6 +37,11 @@
               cancelling or filtering bookers) can't claim a rate lift as a win (cause: 18 Dec Show head projected
               confirm-or-release as 36% -> 45-55% show; released bookers are misses either way). volume_verdict()
               compares two periods on cash, then showed calls, and ignores rates.
+  SW-VOLKPI   (scorecard follow-up to SW-VOLUME, 19 Dec) the Show and Close heads' main KPIs are totals, not rates:
+              Show = showed calls in the last 7 days (showed_7d, goal SHOWED_GOAL_7D) then cash; Close = cash collected
+              from held calls in its 30-day window (cash_30d, goal CASH_GOAL) then showed (held) calls. Each verdict
+              carries showed_* and cash_* (VOLUME_FIELDS); show/close rates stay in the verdict as explanation only.
+              head_review grades on these totals and sentinel's behind-goal reruns use them.
   SW-STUCK    a head must research before proposing when its KPI missed target on the last 3 runs, or a change
               made 7+ days ago did not move its KPI the right way, or it has no move: identify the exact constraint,
               then ask Jeremy AI and study at least one outside source that fits our business type (DFY growth
@@ -103,6 +108,11 @@ LABEL = {"ads-head": "Ads", "show-head": "Show", "close-head": "Close", "cash-he
 CPBC_GOAL = 250.0
 SHOW_GOAL = 0.60
 ROAS_GOAL = 3.0
+CASH_GOAL = 250000.0  # Goals Board: $250K cash a month
+BOOKED_GOAL_DAY = 12  # Ads head booked_per_day goal
+# SW-VOLKPI: showed calls a 7-day window needs = booked goal x 7 x show goal (ESTIMATE derived 19 Dec; Andy to set)
+SHOWED_GOAL_7D = round(BOOKED_GOAL_DAY * 7 * SHOW_GOAL)
+VOLUME_FIELDS = {"show-head": ("showed_7d", "cash_7d"), "close-head": ("cash_30d", "showed_30d")}
 STUCK_RUNS = 3
 CHANGE_DAYS = 7
 MEMORY = {"shared": "hcWGSitznQNPoD", "ads-head": "2v3nJ6s1wr1y_U", "show-head": "2jcdqkQ8I8U4qm", "close-head": "ccZE_1IDPt1Z5B",
@@ -145,11 +155,14 @@ def slite_use_score(read_ids, seat, moves, cited, refailed, kb_logged):
 
 # kpi: (target, higher_is_better); main KPI first. Goals Board values unless noted.
 KPIS = {
-    "ads-head": {"cpbc": (250.0, False), "booked_per_day": (12, True), "cost_per_lead": (100.0, False),
+    "ads-head": {"cpbc": (250.0, False), "booked_per_day": (BOOKED_GOAL_DAY, True), "cost_per_lead": (100.0, False),
                  "leads_per_day": (30, True), "cash_roas_mtd": (ROAS_GOAL, True)},
-    "show-head": {"show_rate": (SHOW_GOAL, True), "cancel_rate": (0.15, False), "past_calls_pending": (0, False)},
-    "close-head": {"close_rate_held": (0.20, True), "cash_per_deal": (9000.0, True), "qualified_share": (0.70, True)},
-    "cash-head": {"cash_month": (250000.0, True), "cash_roas_mtd": (ROAS_GOAL, True)},
+    # SW-VOLKPI: totals first; the rates after them are explanation, never the grade.
+    "show-head": {"showed_7d": (SHOWED_GOAL_7D, True), "show_rate": (SHOW_GOAL, True), "cancel_rate": (0.15, False),
+                  "past_calls_pending": (0, False)},
+    "close-head": {"cash_30d": (CASH_GOAL, True), "showed_30d": (SHOWED_GOAL_7D * 30 / 7, True),
+                   "close_rate_held": (0.20, True), "cash_per_deal": (9000.0, True), "qualified_share": (0.70, True)},
+    "cash-head": {"cash_month": (CASH_GOAL, True), "cash_roas_mtd": (ROAS_GOAL, True)},
     "data-head": {"data_health": (90, True), "unlinked_payments": (0, False)},
     "hr": {"run_card_days": (7, True), "unanswered_cards": (0, False)},
 }
@@ -330,7 +343,8 @@ def stuck(head, history, changes=(), today=None, has_move=True, current=None):
                 continue
             before, after = c.get("before"), c.get("after")
             if before is not None and after is not None and not (after > before if up else after < before):
-                reasons.append(f"change of {c['date']} did not move {kpi}")
+                reasons.append(f"change of {c['date']} did not move {kpi} (judged on before/after only: "
+                               "add volume_before/volume_after, SW-VOLUME)")
     if not has_move:
         reasons.append("no move found")
     return reasons

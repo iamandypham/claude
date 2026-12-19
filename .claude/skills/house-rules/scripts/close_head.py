@@ -12,6 +12,10 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
   CH-GRADE    shared grade (review 14 Dec): cash per booked call (cash from calls in the window / booked calls in the
               window) and cash per held call; implied cash ROAS = show x close x cash per deal / CPBC, now and at the
               14% and 20% marks.
+  CH-VOLUME   (SW-VOLKPI, Andy 19 Dec: "less calls at higher close rate does not always equal higher cash") the main
+              KPI is cash_30d = cash from held calls dated in the WINDOW (goal swarm.CASH_GOAL), then showed_30d = held
+              calls in the window. close_rate_30d stays as explanation. SW-STUCK judges cash_30d on the windows ending
+              2 and 1 days ago plus today's.
   CH-COVER    recorded share of held calls per closer (14 days). A closer under COVER_MIN with 3+ held calls = a
               [Close→Data] card: those calls are invisible to grading (Jay's notetaker missed 83 meetings).
   CH-NEAR     near-miss = closable (showed, trading fit, money stated before price; timing is an objection, CH-CLOSABLE), unpaid, call within
@@ -212,6 +216,16 @@ def projection_coach(closer, lever, now, held_30d):
             "because": f"{lever} separated buyers from non-buyers in the 9 Dec deep dive and 10 Dec read"}
 
 
+def cash_of(calls):
+    return round(sum(float(c.get("cash") or 0.0) for c in held(calls)), 2)
+
+
+def cash_history(calls, day, back=(2, 1)):
+    """CH-VOLUME: cash from held calls in the WINDOW-day windows ending `k` days before `day`, oldest first."""
+    return [cash_of([c for c in calls if in_window(c, day - dt.timedelta(days=WINDOW + k), day - dt.timedelta(days=k))])
+            for k in back]
+
+
 def decide(inp):
     day = d(inp["date"])
     calls = merge_judgment(inp)
@@ -336,10 +350,13 @@ def decide(inp):
         if (day - d(od["since"])).days >= DECIDE_DAYS:
             asks.append(f"Decision open since {od['since']}: {od['what']} (owner {od.get('owner', 'Andy+Louis')})")
 
+    cash_30d = cash_of(win)
+    if cash_30d < swarm.CASH_GOAL:
+        flags.append(f"CH-VOLUME: ${cash_30d:,.0f} cash from {len(hw)} held calls in {WINDOW}d, goal ${swarm.CASH_GOAL:,.0f}")
     if close is None:
         flags.append("CH-RATE: no held calls in the window")
     elif close < swarm.KPIS["close-head"]["close_rate_held"][0]:
-        flags.append(f"CH-RATE: {WINDOW}d close rate {close:.1%} by payments, under 20% (next mark 14%)")
+        flags.append(f"CH-RATE: {WINDOW}d close rate {close:.1%} by payments, under 20% (explanation only; graded on cash)")
     unknown_pay = [c for c in hw if c.get("cash") is None]
     if unknown_pay:
         flags.append(f"CH-PAID: {len(unknown_pay)} held calls have no payment lookup; check list_payments before trusting the rate")
@@ -368,6 +385,7 @@ def decide(inp):
         flags.append(f"CH-TRUTH: {len(held_moves)} move(s) held until the data is verified; handed to the Data head")
     return {
         "date": inp["date"], "head": "close-head", "inputs_stamp": inp.get("_stamp"),
+        "cash_30d": cash_30d, "cash_prior_30d": cash_of(prev), "showed_30d": len(hw), "showed_prior_30d": len(held(prev)),
         "close_rate_30d": close, "close_rate_prior_30d": rate(prev), "held_30d": len(hw),
         "close_by_closer": {k: {"held": len(held(v)), "close": rate(v)} for k, v in by(win, lambda c: c.get("closer") or "unknown").items()},
         "close_by_tier": {k: {"held": len(held(v)), "close": rate(v)} for k, v in by(win, tier).items()},
@@ -377,8 +395,8 @@ def decide(inp):
         "near_misses": near, "moves": moves, "morning_asks": asks, "sends_allowed": False,
         "hq_cards": cards, "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "run_card": f"[Close run {inp['date']}]", "flags": flags,
-        "research_required": swarm.stuck("close-head", inp.get("kpi_history", []), inp.get("changes", []), inp["date"],
-                                         has_move=bool(moves)),
+        "research_required": swarm.stuck("close-head", cash_history(calls, day), inp.get("changes", []), inp["date"],
+                                         has_move=bool(moves), current=cash_30d),
         "memory_pages": [swarm.MEMORY["close-head"], swarm.MEMORY["shared"]],
         **swarm.onboarding("close-head"),
         "card_allowed": allowed, "card_question": CARD_QUESTION if allowed else None,

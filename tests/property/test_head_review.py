@@ -94,8 +94,47 @@ class Data(unittest.TestCase):
 
 
 def verdicts(spec):
-    return {h: {f"2026-12-{d}": {"head": h, "health": k, "account": {"cpbc_7d": k}, "show_rate_7d": k,
-                                 "close_rate_30d": k} for d, k in days} for h, days in spec.items()}
+    return {h: {f"2026-12-{d}": {"head": h, "health": k, "account": {"cpbc_7d": k}, "showed_7d": k,
+                                 "cash_30d": k} for d, k in days} for h, days in spec.items()}
+
+
+class Volume(unittest.TestCase):
+    """HR-VOLUME (Andy 19 Dec 2026: "always optimize for total output volume, not % vanity metrics" ... "less calls at
+    higher close rate does not always equal higher cash")."""
+
+    def test_graded_on_totals(self):
+        self.assertEqual(hr.HEADS["show-head"][1], "showed_7d")
+        self.assertEqual(hr.HEADS["close-head"][1], "cash_30d")
+        for head in ("show-head", "close-head"):
+            self.assertNotIn("rate", hr.HEADS[head][1])
+
+    @given(st.floats(0.0, 1.0), st.floats(0.0, 1.0))
+    def test_rate_never_changes_the_kpi_part(self, r1, r2):
+        """Same showed calls and cash, any show/close rate: same KPI part."""
+        def runs(r):
+            return {"show-head": {"2026-12-17": {"head": "show-head", "showed_7d": 20, "show_rate_7d": r},
+                                  "2026-12-18": {"head": "show-head", "showed_7d": 25, "show_rate_7d": r}},
+                    "close-head": {"2026-12-17": {"head": "close-head", "cash_30d": 40000, "close_rate_30d": r},
+                                   "2026-12-18": {"head": "close-head", "cash_30d": 50000, "close_rate_30d": r}}}
+        a, b = hr.grade(TODAY, runs(r1), [], []), hr.grade(TODAY, runs(r2), [], [])
+        for head in ("show-head", "close-head"):
+            self.assertEqual(a[head]["kpi"], b[head]["kpi"])
+
+    def test_fewer_calls_at_higher_rate_scores_lower(self):
+        more = {"show-head": {"2026-12-18": {"showed_7d": 30, "show_rate_7d": 0.40}}}
+        fewer = {"show-head": {"2026-12-18": {"showed_7d": 15, "show_rate_7d": 0.80}}}
+        self.assertGreater(hr.grade(TODAY, more, [], [])["show-head"]["kpi"],
+                           hr.grade(TODAY, fewer, [], [])["show-head"]["kpi"])
+
+    def test_legacy_verdicts_still_read(self):
+        self.assertEqual(hr.kpi_value({"show_rate_7d": 0.5, "decided_7d": 30}, "showed_7d"), 15.0)
+        self.assertEqual(hr.kpi_value({"grade": {"cash_window": 57000.0}}, "cash_30d"), 57000.0)
+        self.assertIsNone(hr.kpi_value({"show_rate_7d": None, "decided_7d": 0}, "showed_7d"))
+        self.assertEqual(hr.kpi_value({"showed_7d": 9, "show_rate_7d": 0.5, "decided_7d": 30}, "showed_7d"), 9.0)
+
+    def test_rate_kept_as_context(self):
+        g = hr.grade(TODAY, {"close-head": {"2026-12-18": {"cash_30d": 1000, "close_rate_30d": 0.3}}}, [], [])
+        self.assertEqual(g["close-head"]["context"], {"close_rate_30d": 0.3})
 
 
 class Pick(unittest.TestCase):

@@ -80,6 +80,15 @@ class Stuck(unittest.TestCase):
         self.assertEqual(swarm.KPIS["ads-head"]["cpbc"], (250.0, False))
         self.assertEqual(swarm.KPIS["show-head"]["show_rate"], (0.60, True))
 
+    def test_show_and_close_main_kpis_are_totals(self):
+        """SW-VOLKPI (Andy 19 Dec): the main (first) KPI of Show and Close is a count or cash, never a rate."""
+        self.assertEqual(next(iter(swarm.KPIS["show-head"])), "showed_7d")
+        self.assertEqual(next(iter(swarm.KPIS["close-head"])), "cash_30d")
+        for head, (main, second) in swarm.VOLUME_FIELDS.items():
+            self.assertEqual(next(iter(swarm.KPIS[head])), main)
+            self.assertNotIn("rate", main)
+            self.assertNotIn("rate", second)
+
 
 class ShowHead(unittest.TestCase):
     @settings(max_examples=150)
@@ -101,6 +110,29 @@ class ShowHead(unittest.TestCase):
             if k["key"].startswith("show-"):
                 st_ = v["per_set_14d"][k["key"].split("-", 1)[1].rsplit("-2026", 1)[0]]
                 self.assertTrue(st_["decided"] >= 5 and st_["show_rate"] < 0.5)
+
+    @settings(max_examples=150)
+    @given(st.lists(call, max_size=40), st.one_of(st.none(), st.floats(0, 50000)))
+    def test_volume_fields(self, calls, cash):
+        """SH-VOLUME: showed_7d counts showed calls in the 7 days, cash_7d passes through, missing cash is flagged."""
+        inp = {"date": DAY.isoformat(), "calls": calls}
+        if cash is not None:
+            inp["cash_7d"] = cash
+        v = show_head.decide(inp)
+        last7 = [x for x in calls if DAY - dt.timedelta(days=7) <= dt.date.fromisoformat(x["call_date"]) < DAY]
+        self.assertEqual(v["showed_7d"], sum(x["outcome"] in ("showed", "closer_miss") for x in last7))
+        self.assertEqual(v["cash_7d"], cash)
+        self.assertEqual(any("no cash_7d" in f for f in v["flags"]), cash is None)
+        self.assertEqual(any(f.startswith("SH-VOLUME:") and "goal" in f for f in v["flags"]),
+                         v["showed_7d"] < swarm.SHOWED_GOAL_7D)
+
+    def test_stuck_judges_showed_calls_not_rate(self):
+        """Show rate 100% on 3 calls is still stuck: the goal is showed calls."""
+        calls = [{"call_date": (DAY - dt.timedelta(days=k)).isoformat(), "outcome": "showed", "set": "SCALE"}
+                 for k in (1, 2, 3)]
+        v = show_head.decide({"date": DAY.isoformat(), "calls": calls})
+        self.assertEqual(v["show_rate_7d"], 1.0)
+        self.assertTrue(any("showed_7d missed" in r for r in v["research_required"]))
 
     def test_unknown_never_noshow(self):
         calls = [{"call_date": "2026-12-14", "outcome": "", "set": "SCALE"}] * 5
