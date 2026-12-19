@@ -142,6 +142,9 @@ class Send(unittest.TestCase):
         self.assertTrue(any("deposit" in a for a in v["morning_asks"]))
 
 
+N = ch.LEVER_N  # SW-SAMPLE minimum closer calls (Andy 19 Dec, item 19)
+
+
 class Levers(unittest.TestCase):
     def closable(self, n, **kw):
         return [dict({"call_date": "2026-12-10", "closer": "Jay", "showed": True, "cash": 0.0, "fit": True, "money_stated": True,
@@ -149,33 +152,38 @@ class Levers(unittest.TestCase):
 
     def test_partial_recording_holds_coaching(self):
         """CH-PARTIAL: a closer with under 90% of held calls recorded gets no coaching draft (partial sample)."""
-        v = run(self.closable(6, link_live=False) + self.closable(4, recorded=False))
+        v = run(self.closable(N + 1, link_live=False) + self.closable(N, recorded=False))
         self.assertFalse(any("link_live" in a for a in v["morning_asks"]))
         self.assertTrue(any(h["rule"] == "CH-PARTIAL" for h in v["held"]))
 
     def test_link_lever_coaching_is_a_draft(self):
-        v = run(self.closable(6, link_live=False))
+        v = run(self.closable(N, link_live=False))
         self.assertTrue(any("Jay" in a and "link_live" in a for a in v["morning_asks"]))
-        self.assertFalse(run(self.closable(4, link_live=False))["morning_asks"])  # under 5 calls: no claim
+        self.assertFalse(run(self.closable(N - 1, link_live=False))["morning_asks"])  # SW-SAMPLE: under N calls, no claim
 
     def test_operator_agreement(self):
-        v = run(self.closable(1, operator_20k=True, shown_agreement=False))
+        v = run(self.closable(N, operator_20k=True, shown_agreement=False))
         self.assertTrue(any("shown_agreement" in a for a in v["morning_asks"]))
+        v = run(self.closable(N - 1, operator_20k=True, shown_agreement=False))
+        self.assertFalse(any("shown_agreement" in a for a in v["morning_asks"]))  # SW-SAMPLE
 
     def test_rubric(self):
-        v = run(self.closable(5, rubric_score=40))
+        v = run(self.closable(N, rubric_score=40))
         self.assertTrue(any("rubric" in a for a in v["morning_asks"]))
 
     def test_decider_card(self):
-        v = run(self.closable(5, decider_on_call=False) + self.closable(5, decider_on_call=True))
+        D = ch.swarm.MIN_SAMPLE["close_decider_lost"]
+        v = run(self.closable(D // 2, decider_on_call=False) + self.closable(D - D // 2, decider_on_call=True))
         self.assertTrue(any(c["to"] == "show-head" for c in v["hq_cards"]))
-        v = run(self.closable(2, decider_on_call=False) + self.closable(8, decider_on_call=True))
+        v = run(self.closable(D // 5, decider_on_call=False) + self.closable(D - D // 5, decider_on_call=True))
         self.assertFalse(any(c["to"] == "show-head" for c in v["hq_cards"]))
 
     def test_fit_card(self):
-        v = run(self.closable(10, red_flags=["budget"]))
+        F = ch.FIT_MIN_HELD
+        v = run(self.closable(F, red_flags=["budget"]))
         self.assertTrue(any(c["to"] == "ads-head" for c in v["hq_cards"]))
-        self.assertEqual(v["close_by_tier"]["flagged"]["held"], 10)
+        self.assertEqual(v["close_by_tier"]["flagged"]["held"], F)
+        self.assertFalse(any(c["to"] == "ads-head" for c in run(self.closable(F - 1, red_flags=["budget"]))["hq_cards"]))
 
 
 class Decide(unittest.TestCase):

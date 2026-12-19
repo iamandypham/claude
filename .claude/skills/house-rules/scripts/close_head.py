@@ -21,15 +21,15 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
   CH-NEAR     near-miss = closable (showed, trading fit, money stated before price; timing is an objection, CH-CLOSABLE), unpaid, call within
               NEAR_DAYS, not marked final no, and no recorded follow-up call. Listed with its stopper. Re-close messages
               are DRAFTS; sending needs Andy or Louis (gated).
-  CH-LEVERS   per closer, on closable calls in the window (5+): rate of each lever from the deep dive and Dec read:
+  CH-LEVERS   per closer, on closable calls in the window (20+, SW-SAMPLE): rate of each lever from the deep dive and Dec read:
               objection isolated, pitch tied to discovery, link or deposit live on the call, decider on the call, and
               shown written agreement on $20K+/mo operator calls. A lever under LEVER_MIN = a coaching DRAFT for the
               morning ask (Andy/Louis decide what reaches the closer; nothing is said on a closer's behalf).
   CH-RUBRIC   Callix "Closer behaviours before payment (v1)" / pre-price framework score averaged per closer (graded
-              calls only); under RUBRIC_MIN on 5+ graded calls joins that closer's coaching draft.
-  CH-DECIDER  decider absent on 30%+ of closable unpaid calls (5+) = a [Close→Show] card: confirm the decider
+              calls only); under RUBRIC_MIN on 20+ graded calls joins that closer's coaching draft.
+  CH-DECIDER  decider absent on 30%+ of closable unpaid calls (20+) = a [Close→Show] card: confirm the decider
               attends at confirmation (Show owns pre-call messages).
-  CH-FIT      qualified share (held calls with no red flag) under the 70% KPI on 10+ held calls = a [Close→Ads] card.
+  CH-FIT      qualified share (held calls with no red flag) under the 70% KPI on 30+ held calls = a [Close→Ads] card.
   CH-DECIDE   open decisions (e.g. $1K refundable deposit, open since 4 Dec) 7+ days old = MORNING ASK lines.
   CH-INPUT    every call must say showed (true/false) and every call with cash of $2K+ must carry a payment_id
               (Callix / Whop / Stripe); otherwise check() refuses the input (audit 14 Dec: a missing field inflated
@@ -70,10 +70,10 @@ NEAR_DAYS = 21
 COVER_DAYS = 14
 COVER_MIN = 0.90
 LEVER_MIN = 0.80  # estimate (no measured base): review after 30 days of grading against cash (HR tunes)
-LEVER_N = 5
+LEVER_N = swarm.MIN_SAMPLE["close_closer_calls"]  # SW-SAMPLE (was 5 until 19 Dec)
 RUBRIC_MIN = 50.0  # estimate (no measured base): review after 30 days of grading against cash (HR tunes)
 DECIDER_MAX = 0.30
-FIT_MIN_HELD = 10
+FIT_MIN_HELD = swarm.MIN_SAMPLE["close_fit_held"]  # SW-SAMPLE (was 10 until 19 Dec)
 DECIDE_DAYS = 7
 MARKS = (0.14, 0.20)
 RECLOSE_RATE = 0.10  # estimate: share of near-misses a dated re-close turns into cash; no measured base yet
@@ -294,7 +294,7 @@ def decide(inp):
                 coaching.setdefault(name, []).append(f"{lv} {row[lv]:.0%} on {len(seen)} closable calls")
         ops = [c for c in cs if c.get("operator_20k") and c.get(OPERATOR_LEVER) is not None]
         row[OPERATOR_LEVER] = None if not ops else round(sum(bool(c[OPERATOR_LEVER]) for c in ops) / len(ops), 4)
-        if ops and row[OPERATOR_LEVER] < LEVER_MIN:
+        if len(ops) >= LEVER_N and row[OPERATOR_LEVER] < LEVER_MIN:  # SW-SAMPLE (was any 1 call)
             coaching.setdefault(name, []).append(f"{OPERATOR_LEVER} {row[OPERATOR_LEVER]:.0%} on {len(ops)} $20K+ operator calls")
         levers[name] = row
     rubric = {}
@@ -321,7 +321,7 @@ def decide(inp):
     # CH-DECIDER
     lost = [c for c in hw if matched(c) and closable(c) and not is_paid(c) and c.get("decider_on_call") is not None]
     absent = [c for c in lost if not c["decider_on_call"]]
-    if len(lost) >= LEVER_N and len(absent) / len(lost) >= DECIDER_MAX:
+    if len(lost) >= swarm.MIN_SAMPLE["close_decider_lost"] and len(absent) / len(lost) >= DECIDER_MAX:
         key = f"decider-{week}"
         wanted.append({"key": key, "section": "show-head", "from": "close-head", "to": "show-head",
                        "name": swarm.card_name("close-head", "show-head", key,

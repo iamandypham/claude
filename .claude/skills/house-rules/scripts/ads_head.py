@@ -88,8 +88,8 @@ import truth_gate  # noqa: E402
 RUNS_DIR = "/mnt/project-files/ads/ads-head/runs"
 KILL_ZERO = 700.0
 APPROACH_FROM = 450.0
-TEST_JUDGE_SPEND = 1500.0
-TEST_JUDGE_BOOKINGS = 5
+TEST_JUDGE_SPEND = swarm.MIN_SAMPLE["ads_test_spend"]
+TEST_JUDGE_BOOKINGS = swarm.MIN_SAMPLE["ads_test_bookings"]
 TEST_EXTENSION = 2100.0
 CAP = 576.0
 BREAK_EVEN = 454.0

@@ -106,7 +106,7 @@ class ShowHead(unittest.TestCase):
         s = sum(x["outcome"] in ("showed", "closer_miss") for x in last7)
         n = sum(x["outcome"] in ("noshow", "cancelled", "rescheduled") for x in last7)  # SR-2: cancels count as no-shows
         self.assertEqual(v["show_rate_7d"], None if s + n == 0 else round(s / (s + n), 4))
-        self.assertEqual(v["card_allowed"], v["show_rate_7d"] is not None and s / (s + n) < 0.60 and s + n >= 10
+        self.assertEqual(v["card_allowed"], v["show_rate_7d"] is not None and s / (s + n) < 0.60 and s + n >= show_head.ANDY_MIN_DECIDED
                          and not pending and v["unknown_share_14d"] <= 0.20)  # SH-TRUTH
         self.assertEqual(any(k["key"].startswith("joint-") for k in v["hq_cards"]),
                          not swarm.joint_ok(v["showed_7d"])
@@ -114,7 +114,7 @@ class ShowHead(unittest.TestCase):
         for k in v["hq_cards"]:
             if k["key"].startswith("show-"):
                 st_ = v["per_set_14d"][k["key"].split("-", 1)[1].rsplit("-2026", 1)[0]]
-                self.assertTrue(st_["decided"] >= 5 and st_["show_rate"] < 0.5)
+                self.assertTrue(st_["decided"] >= show_head.SET_MIN_DECIDED and st_["show_rate"] < 0.5)
 
     @settings(max_examples=150)
     @given(st.lists(call, max_size=40), st.one_of(st.none(), st.floats(0, 50000)))
@@ -138,6 +138,20 @@ class ShowHead(unittest.TestCase):
         v = show_head.decide({"date": DAY.isoformat(), "calls": calls})
         self.assertEqual(v["show_rate_7d"], 1.0)
         self.assertTrue(any("showed_7d missed" in r for r in v["research_required"]))
+
+    def test_min_sample(self):
+        """SW-SAMPLE (Andy 19 Dec, item 19): no card to Andy and no per-set card under 30 decided calls, however bad
+        the rate; at 30 the card is allowed."""
+        self.assertEqual(show_head.ANDY_MIN_DECIDED, 30)
+        self.assertEqual(show_head.SET_MIN_DECIDED, 30)
+        base = {"date": DAY.isoformat(), "health": 100, "_stamp": "a" * 64,
+                "freshness": {"spend": "verified", "bookings": "verified", "meta_status": "verified"}}
+        for n, allowed in ((29, False), (30, True)):
+            calls = [{"call_date": (DAY - dt.timedelta(days=1 + i % 6)).isoformat(), "outcome": "noshow", "set": "SCALE"}
+                     for i in range(n)]
+            v = show_head.decide(dict(base, calls=calls))
+            self.assertEqual(v["card_allowed"], allowed)
+            self.assertEqual(any(k["key"].startswith("show-SCALE") for k in v["hq_cards"]), allowed)
 
     def test_unknown_never_noshow(self):
         calls = [{"call_date": "2026-12-14", "outcome": "", "set": "SCALE"}] * 5

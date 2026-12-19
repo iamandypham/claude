@@ -15,14 +15,14 @@ cancels count as no-shows, "we paid for the bookings but didnt take it").
               bookings, by ET booking week, from the builder's show record "backed_out". KPI = the last 4 settled weeks
               pooled (a booking week settles 7 days after it ends, once most of its calls are past); over BACKOUT_MAX = flag with the top reasons. Missing or stale data = flag for the Data head
               (DH-BACKOUT), never a guess. Fixes are drafts for Andy (lead messages, page and calendar changes).
-  SH-SET      an ad set with 5+ decided calls in the last 14 days and show rate under 50% = a [Show→Ads] card: judge
+  SH-SET      an ad set with 30+ decided calls (SW-SAMPLE) in the last 14 days and show rate under 50% = a [Show→Ads] card: judge
               that set on cost per showed call, not CPBC alone.
   SH-VOLUME   (SW-VOLKPI, Andy 19 Dec: "always optimize for total output volume, not % vanity metrics") the main KPI
-              is showed_7d = showed calls dated in the 7 days before the run (goal swarm.SHOWED_GOAL_7D), then cash_7d
+              is showed_7d = showed calls dated in the 7 days before the run (goal swarm.SHOWED_GOAL_7D, Andy yes 19 Dec), then cash_7d
               (builder input "cash_7d"; missing = None and a flag for the Data head, never a guess). show_rate_7d stays
               as explanation. SW-STUCK judges showed_7d on the windows ending 2 and 1 days ago plus today's.
   SH-UNKNOWN  past calls with no outcome are listed for marking (never counted as no-shows).
-  SH-ANDY     one proposal card to Andy only when the 7-day show rate is under 60% on 10+ decided calls and no
+  SH-ANDY     one proposal card to Andy only when the 7-day show rate is under 60% on 30+ decided calls (SW-SAMPLE) and no
               Show head card is pending. The head never messages leads or changes reminders itself.
   SH-TRUTH    (truth_gate.py, Andy 14 Dec 03:43Z: never decide on a tracker missing half the bookings) no SH-SET card and
               no SH-ANDY card while the gate is blocked (TG-HEALTH, TG-FRESH), while over UNKNOWN_MAX of the 14-day
@@ -51,9 +51,9 @@ import ads_math  # noqa: E402
 import swarm  # noqa: E402
 import truth_gate  # noqa: E402
 
-SET_MIN_DECIDED = 5
+SET_MIN_DECIDED = swarm.MIN_SAMPLE["show_set_decided_14d"]  # SW-SAMPLE (was 5 until 19 Dec)
 SET_FLOOR = 0.50
-ANDY_MIN_DECIDED = 10
+ANDY_MIN_DECIDED = swarm.MIN_SAMPLE["show_decided_7d"]  # SW-SAMPLE (was 10 until 19 Dec)
 UNKNOWN_MAX = 0.20   # estimate (14 Dec)
 CANCEL_MAX = 0.15    # estimate (14 Dec): no agreed target yet; Andy to set
 SET_ATTR_MIN = 0.80  # estimate (14 Dec): same bar as TG-COVER
@@ -158,7 +158,7 @@ def decide(inp):
         flags.append(f"SH-UNKNOWN: {len(unknown)} past calls in 14d have no outcome; mark them")
     showed_7d, cash_7d = showed(last7), inp.get("cash_7d")
     if showed_7d < swarm.SHOWED_GOAL_7D:
-        flags.append(f"SH-VOLUME: {showed_7d} showed calls in 7d, goal {swarm.SHOWED_GOAL_7D} (estimate)")
+        flags.append(f"SH-VOLUME: {showed_7d} showed calls in 7d, goal {swarm.SHOWED_GOAL_7D}")
     if cash_7d is None:
         flags.append("SH-VOLUME: no cash_7d in the show inputs; the builder adds it (Data head), no guess")
     if rate is not None and rate < swarm.SHOW_GOAL:
