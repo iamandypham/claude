@@ -14,6 +14,7 @@
                                                 no DFY situation field; vo5b0ncp unchanged; other forms dropped; card labelled with the offer)
   7HUTA1vCzqGAuoZz  Calendar backstop            FORMSAVE-BACKSTOP1 (reached /dfy-calendar from the application, no saved Typeform answers = opt-in; saved, already opted in today or client = skip)
   5UPzP8bovSe1DceO  #new-calls booked card      NOFORM-CALLIX1 (no Typeform on file = money from the calendar link tier, source from Callix)
+  5UPzP8bovSe1DceO  #new-calls booked card      SETTER-SCHEDBY1 (booked in Calendly by Nathan's login = Setter: Nathan + setter tags; closers and reschedules credit no one; setter link never doubled)
 """
 import datetime as dt
 import json
@@ -468,6 +469,48 @@ class NewCallsDqSetter(unittest.TestCase):
                             card(biz, ""))
         self.assertNotIn("setter booked", out["content"])
         self.assertFalse(out["formDqSetter"])
+
+
+NATHAN_USER = "https://api.calendly.com/users/USER_NATHAN"
+JAY_USER = "https://api.calendly.com/users/USER_JAY"
+
+
+@needs_node
+class SetterScheduledByCredit(unittest.TestCase):
+    """SETTER-SCHEDBY1: Andy 19 Dec, "setter booked call should credit Nathan". A booking Nathan makes inside
+    Calendly (invitee_scheduled_by = his user) credits him with no Project Blue call; closers and reschedules
+    credit no one; the setter link still wins and is never doubled."""
+
+    def _run(self, scheduled_by, su="", old_invitee=None, resched=False, biz="Trading community"):
+        inv = {"resource": {"tracking": {"salesforce_uuid": su}, "invitee_scheduled_by": scheduled_by,
+                            "old_invitee": old_invitee}}
+        item = dict(card(biz, ""), isReschedule=resched)
+        return run_card_node("Add Meta Ad Set", {"Calendly GET Invitee": [inv], "GHL GET Contact": [{"contact": {}}],
+                                                 "Mark Reschedule": [{"isReschedule": resched}]}, item)
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.sampled_from([NATHAN_USER, JAY_USER, None, ""]), st.sampled_from(["", "bg1.1.2.x", "setter.nathan"]),
+           st.booleans(), st.booleans())
+    def test_credit_rules(self, by, su, resched, moved):
+        out = self._run(by, su, "https://api.calendly.com/scheduled_events/e/invitees/i" if moved else None, resched)
+        link = su.startswith("setter.")
+        sched = by == NATHAN_USER and not resched and not moved
+        self.assertEqual(out["setter_booked"], "nathan" if (link or sched) else None)
+        self.assertLessEqual(out["content"].count("**Setter:**"), 1)
+        if link:
+            self.assertEqual(out["setter_via"], "setter link")
+        elif sched:
+            self.assertEqual(out["setter_via"], "booked in Calendly")
+            self.assertIn("**Setter:** Nathan (booked in Calendly)", out["content"])
+            self.assertIn("**Booked By:** Nathan (setter), in Calendly", out["content"])
+        else:
+            self.assertNotIn("**Setter:**", out["content"])
+        self.assertLessEqual(len(out["content"]), 2000)
+
+    def test_closer_booking_never_credits(self):
+        out = self._run(JAY_USER)
+        self.assertIsNone(out["setter_booked"])
+        self.assertIn("**Booked By:** Calendly (no form attribution)", out["content"])
 
     def _stl(self, item, calls):
         item = dict(item, contactId="c1", phone="+15550100000")
