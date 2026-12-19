@@ -260,6 +260,56 @@ class Projection(unittest.TestCase):
         self.assertTrue(swarm.stuck("ads-head", [], ch, "2026-12-23"))
 
 
+class Volume(unittest.TestCase):
+    """SW-VOLUME (Andy 19 Dec 2026: "always optimize for total output volume, not % vanity metrics";
+    "less calls at higher close rate does not always equal higher cash"). Cause: 18 Dec Show head projected
+    confirm-or-release as a 36% -> 45-55% show-rate lift."""
+
+    vol = st.fixed_dictionaries({"cash": st.integers(0, 100000), "showed": st.integers(0, 200),
+                                 "bookings": st.integers(0, 400)})
+    rates = st.fixed_dictionaries({"show_rate": st.floats(0, 1), "close_rate": st.floats(0, 1),
+                                   "cpbc": st.floats(1, 5000)})
+
+    @given(vol, vol, rates, rates)
+    def test_rates_never_change_the_verdict(self, a, b, ra, rb):
+        self.assertEqual(swarm.volume_verdict({**a, **ra}, {**b, **rb}), swarm.volume_verdict(a, b))
+
+    @given(vol, vol)
+    def test_cash_decides_first(self, a, b):
+        v = swarm.volume_verdict(a, b)
+        if b["cash"] != a["cash"]:
+            self.assertEqual(v, "better" if b["cash"] > a["cash"] else "worse")
+        elif b["showed"] != a["showed"]:
+            self.assertEqual(v, "better" if b["showed"] > a["showed"] else "worse")
+
+    def test_fewer_calls_higher_close_less_cash_is_worse(self):
+        before = {"cash": 30000, "showed": 40, "close_rate": 0.10}
+        after = {"cash": 24000, "showed": 20, "close_rate": 0.20}
+        self.assertEqual(swarm.volume_verdict(before, after), "worse")
+
+    def test_projection_lines(self):
+        self.assertIsNotNone(swarm.volume_problem(
+            "projection: show rate short 36% -> 45-55% long 55% because confirm-or-release cuts silent bookers"))
+        self.assertIsNotNone(swarm.volume_problem(  # the 18 Dec case with totals written but flat
+            "projection: show rate short 36% -> 50% long 55%, showed calls 14 -> 14/week, cash $12K -> $12K "
+            "because we release silent bookers"))
+        self.assertIsNone(swarm.volume_problem(
+            "projection: show rate short 36% -> 50%, showed calls +3/week, cash $12K -> $12K because we release "
+            "silent bookers and refill the slots"))
+        self.assertIsNone(swarm.volume_problem(
+            "projection: close rate short 10% -> 14%, 14 showed calls/week, cash $12K -> $15K because we filter out "
+            "sub-5K leads"))
+        self.assertIsNone(swarm.volume_problem("projection: bookings/week short +2 long +8 because +20% budget"))
+        self.assertIsNone(swarm.volume_problem("2026-12-15 · Ads · data fix: link the $6K unlinked payment"))
+
+    def test_stuck_judges_changes_on_totals(self):
+        ch = [{"date": "2026-12-01", "before": 0.40, "after": 0.55,
+               "volume_before": {"cash": 20000, "showed": 30}, "volume_after": {"cash": 15000, "showed": 22}}]
+        self.assertTrue(any("cash or showed" in r for r in swarm.stuck("show-head", [], ch, today="2026-12-19")))
+        ch[0]["volume_after"] = {"cash": 26000, "showed": 30}
+        self.assertFalse(swarm.stuck("show-head", [], ch, today="2026-12-19"))
+
+
 class MassiveAction(unittest.TestCase):
     """SW-ACT (Andy 14 Dec 03:47Z: "massive action grant cardone hormozi style ... find what works and then double down
     and again and again and again"; drafts to #marketing-team + Asana as a doc link)."""

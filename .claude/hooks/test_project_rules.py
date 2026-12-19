@@ -508,13 +508,23 @@ class H2(unittest.TestCase):
                 ("mcp__Slite__get-note", {"noteId": "2jcdqkQ8I8U4qm"}),
                 ("mcp__Slite__get-note", {"noteId": "hcWGSitznQNPoD"}),
                 ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · confirm texts · "
-                                         "projection: show rate short 50% -> 53% long 58% by 13 Jan because confirmations lift shows"})]
+                                         "projection: show rate short 50% -> 53% long 58% by 13 Jan, showed calls 20 -> 22/week, cash $12K -> $13K "
+                                         "because confirmations lift shows"})]
 
     def h(self, uses, d, tool=None, inp=None):
         return h2(tool or self.RES[0], inp or self.RES[1], list(uses), dirs=d, today="2026-12-15")
 
     def test_only_head_runs(self):
         self.assertIsNone(h2(*self.RES, [], today="2026-12-15"))
+
+    def test_volume_first(self):  # SW-VOLUME (Andy 19 Dec: total output volume, not % vanity metrics)
+        rate_only = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · confirm texts · "
+                     "projection: show rate short 50% -> 53% long 58% by 13 Jan because confirmations lift shows"})
+        self.assertIn("SW-VOLUME", self.h(self.duties()[:-1] + [rate_only], self.dirs()))
+        release = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · confirm-or-release · "
+                   "projection: show rate short 36% -> 50% long 55%, showed calls 14 -> 14/week, cash $12K -> $12K because "
+                   "we release silent bookers"})
+        self.assertIn("not a show/close-rate win", self.h(self.duties()[:-1] + [release], self.dirs()))
 
     def test_all_duties_pass(self):
         self.assertIsNone(self.h(self.duties(), self.dirs()))
