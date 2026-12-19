@@ -761,13 +761,13 @@ class ReactivationClientSuppress(unittest.TestCase):
            st.sampled_from(["", " ", "  "]), st.booleans())
     def test_client_tag_always_suppressed(self, tag, extra, pad, upper):
         t = pad + (tag.upper() if upper else tag) + pad
-        c = {"id": "client", "tags": extra + [t], "phone": "+14802621234"}
-        self.assertEqual(suppress([c, {"id": "lead", "tags": extra, "phone": "+14802621235"}]), {"lead"})
+        c = {"id": "client", "tags": extra + [t], "phone": "+12125550134"}
+        self.assertEqual(suppress([c, {"id": "lead", "tags": extra, "phone": "+12125550135"}]), {"lead"})
 
     @settings(max_examples=40, deadline=None)
     @given(st.lists(st.sampled_from(LEAD_TAGS), max_size=5))
     def test_plain_leads_pass(self, tags):
-        self.assertEqual(suppress([{"id": "lead", "tags": tags, "phone": "+14802621235"}]), {"lead"})
+        self.assertEqual(suppress([{"id": "lead", "tags": tags, "phone": "+12125550135"}]), {"lead"})
 
 
 # ---------- Ethan Mendez (16 Dec): form did not save, booked anyway ----------
@@ -944,10 +944,10 @@ class WhopPhoneMatch(unittest.TestCase):
                                    {"id": "decoy", "phone": "+1" + other}, {"id": "nophone"}])
         self.assertEqual(got, {"match"})
 
-    def test_jeff_case(self):
-        self.assertEqual(whop_phone({"customer_phone": "14802620343", "user": {"email": "zztest@example.com"}}),
-                         [{"phone": "+14802620343", "last10": "4802620343"}])
-        self.assertEqual(phone_matches("4802620343", []), set())
+    def test_customer_phone_with_country_code(self):
+        self.assertEqual(whop_phone({"customer_phone": "12125550143", "user": {"email": "zztest@example.com"}}),
+                         [{"phone": "+12125550143", "last10": "2125550143"}])
+        self.assertEqual(phone_matches("2125550143", []), set())
 
 
 # ---------- Typeform -> GHL contact: typed money amount (FORM-FRICTION-1217, Andy 17 Dec) ----------
