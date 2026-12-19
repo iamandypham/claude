@@ -29,6 +29,9 @@ FONTS = {
         "https://mirrors.ctan.org/fonts/tex-gyre/opentype/texgyreheros-bold.otf",
         "https://mirrors.ctan.org/fonts/tex-gyre/opentype/texgyreheros-regular.otf"],
         "Helvetica (Neue 75 Bold) look, free for ads"),
+    "Source Serif 4": ("SIL OFL", [
+        "https://raw.githubusercontent.com/google/fonts/main/ofl/sourceserif4/SourceSerif4%5Bopsz%2Cwght%5D.ttf"],
+        "serif title-box look of IG Edits / CapCut hook titles (variable font, use weight 400)"),
 }
 # libass picks fonts by their Windows name; a display name it can't find falls back to another font silently.
 ALIASES = {"TeX Gyre Heros": "TeXGyreHeros"}
