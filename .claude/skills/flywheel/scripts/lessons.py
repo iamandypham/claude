@@ -7,6 +7,13 @@
   python3 lessons.py lint FILE [--since 2026-12-05]                # exit 1 on a malformed row
   python3 lessons.py eval-lint DIR                                  # every evals/F-*.md has its fields
   python3 lessons.py eval-tasks DIR                                 # Task lines only, for a blind runner
+  python3 lessons.py model-check FILE --model M --date 2026-12-19 [--done]  # FW-MODEL: new model -> re-test due
+
+FW-MODEL (Andy 19 Dec 2026, "1% of AI" action 6: "a dated re-test within two weeks of each release"):
+  FILE is a table | date | model | retest due | retest done |. A model not in the last row starts a row with
+  "retest due" = date + 14 days and exits 3 (RETEST DUE). An open row past its due date exits 4 (OVERDUE).
+  --done stamps today's date on the open row. The re-test means running each "can't" note, not reading it:
+  /mnt/project-files/meta/flywheel/cant-retest/procedure.md.
 
 Formats (were prose in flywheel/SKILL.md):
   row  | date | thread | what was wrong | Andy's words / cmsg id | cause | class | smallest change | status | eval | area |
@@ -113,6 +120,41 @@ def eval_tasks(d):
     return "\n".join(out)
 
 
+MODEL_HEAD = "| date | model | retest due | retest done |\n|---|---|---|---|\n"
+RETEST_DAYS = 14
+
+
+def model_rows(text):
+    return [c for _, c in parse_rows(text) if len(c) == 4]
+
+
+def model_check(path, model, date, done=False):
+    """FW-MODEL. Returns (code, message): 0 ok, 3 retest due (new model), 4 overdue."""
+    import datetime as dt
+    text = open(path, encoding="utf-8").read() if os.path.exists(path) else MODEL_HEAD
+    rows = model_rows(text)
+    model = esc(model).replace(" ", "")
+    if done:
+        if not rows or rows[-1][3]:
+            return 1, "no open re-test to mark done"
+        last = rows[-1]
+        old = "| " + " | ".join(last) + " |"
+        new = "| " + " | ".join(last[:3] + [date]) + " |"
+        open(path, "w", encoding="utf-8").write(text.replace(old, new))
+        return 0, f"re-test for {last[1]} marked done {date}"
+    if not rows or rows[-1][1] != model:
+        due = (dt.date.fromisoformat(date) + dt.timedelta(days=RETEST_DAYS)).isoformat()
+        if not text.endswith("\n"):
+            text += "\n"
+        open(path, "w", encoding="utf-8").write(text + f"| {date} | {model} | {due} |  |\n")
+        prev = rows[-1][1] if rows else "none recorded"
+        return 3, f"RETEST DUE by {due}: serving model {model} (was {prev})"
+    last = rows[-1]
+    if not last[3] and last[2] and date > last[2]:
+        return 4, f"OVERDUE: re-test for {model} was due {last[2]}"
+    return 0, f"ok: {model} since {last[0]}" + (f", re-test done {last[3]}" if last[3] else f", re-test due {last[2]}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -131,6 +173,11 @@ def main():
     li = sub.add_parser("lint")
     li.add_argument("file")
     li.add_argument("--since")
+    mc = sub.add_parser("model-check")
+    mc.add_argument("file")
+    mc.add_argument("--model", required=True)
+    mc.add_argument("--date", required=True)
+    mc.add_argument("--done", action="store_true")
     for name in ("eval-lint", "eval-tasks"):
         sub.add_parser(name).add_argument("dir")
     a = ap.parse_args()
@@ -141,6 +188,10 @@ def main():
         for n, d, w in repeats(a.file, a.cause, a.topic):
             print(f"line {n} {d}: {w}")
         return 0
+    if a.cmd == "model-check":
+        code, msg = model_check(a.file, a.model, a.date, a.done)
+        print(msg)
+        return code
     if a.cmd == "eval-tasks":
         print(eval_tasks(a.dir))
         return 0
