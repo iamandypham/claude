@@ -1,11 +1,13 @@
 """Copy rules a regex can hold. Each rule id points at the fix it came from.
 
-  OFFER-FACT (rule 165, F-040): organic DFY. We don't write or run ads and we don't script recordings;
-      never "you film", "we script", "write/run your ads" (negated forms like "we don't run ads" are fine).
+  OFFER-FACT (rule 165, F-040): organic DFY. We don't write ads and we don't script recordings;
+      never "you film", "we script", "write your ads" (negated forms like "we don't write your ads" are fine).
+  OFFER-ADS (Andy 19 Dec 2026 decision item 10: "yes, we do run ads"; supersedes his 3 Dec "we don't run ads"):
+      never deny running ads ("we don't run ads", "we don't write or run ads", "no ad budget"). "We run ads" is allowed.
   GUARANTEE-IMAGE-ONLY (27 Nov): Meta rejects guarantee lines in ad TEXT; the guarantee goes on images only.
   NO-3M (27 Nov): 3M Trading never in ads.   NO-GURUS: say community owners / trading influencers.
   LEAD-VOICE (rule 166): lead follow-ups all lowercase, no apology / owning lines, no payment-promise talk,
-      no "per month", no unnamed "one guy", no guarantee terms, no "we run ads".
+      no "per month", no unnamed "one guy", no guarantee terms, no "we don't run ads" (OFFER-ADS).
   NO-CHECK (F-020): no [CHECK] placeholders in anything sent.
   REPORT (F-002, 4 Dec jargon): times to Andy in ET never UTC/Z; no score codes like 0/5/3;
       Fathom links for anyone else are /share/, never /calls/.
@@ -25,8 +27,10 @@ def _hits(rx, text, negatable=False):
     return out
 
 
-OFFER_FACT = re.compile(r"\byou(?:'ll)?\s+(?:trade\s+and\s+)?film\b|\bwe(?:'ll)?\s+script\b|\b(?:write|run)\s+(?:your|the)\s+ads\b"
-                        r"|\bwe(?:'ll)?\s+(?:write|run)\s+(?:your\s+|the\s+)?ads\b", re.I)
+OFFER_FACT = re.compile(r"\byou(?:'ll)?\s+(?:trade\s+and\s+)?film\b|\bwe(?:'ll)?\s+script\b|\bwrite\s+(?:your|the)\s+ads\b"
+                        r"|\bwe(?:'ll)?\s+write\s+(?:your\s+|the\s+)?ads\b", re.I)
+ADS_DENIAL = re.compile(r"\b(?:we|bg|businessgrowr)\s+(?:don'?t|do\s+not|never|won'?t)\s+(?:write\s+(?:ads\s*,?\s*)?(?:or|and)\s+(?:we\s+(?:don'?t|do\s+not)\s+)?)?"
+                        r"run\s+(?:your\s+|the\s+|any\s+|paid\s+)?ads\b|\bno\s+ad\s+(?:budget|spend)\b", re.I)
 GUARANTEE = re.compile(r"\bguarantee\w*\b|\bor you don'?t pay\b|\bmoney[- ]back\b", re.I)
 THREE_M = re.compile(r"\b3\s*m\s+trading\b", re.I)
 GURUS = re.compile(r"\bgurus?\b", re.I)
@@ -36,6 +40,7 @@ CHECK = re.compile(r"\[\s*check\b[^\]]*\]", re.I)
 def ad_problems(text, field="text"):
     """field: 'text' (primary text, headline, description) or 'image' (on-image lines)."""
     p = ["OFFER-FACT: " + h for h in _hits(OFFER_FACT, text, negatable=True)]
+    p += ["OFFER-ADS: " + h for h in _hits(ADS_DENIAL, text)]
     if field != "image":
         p += ["GUARANTEE-IMAGE-ONLY: " + h for h in _hits(GUARANTEE, text)]
     p += ["NO-3M: " + h for h in _hits(THREE_M, text)]
@@ -49,7 +54,6 @@ PAY_PROMISE = re.compile(r"\b(going to pay|were gonna pay|wire\w*|contract\w*|at
 PER_MONTH = re.compile(r"\bper\s+month\b|\ba\s+month\b|/\s*mo(?:nth)?\b", re.I)
 ONE_GUY = re.compile(r"\bone guy\b", re.I)
 NAMED = re.compile(r"\bhis name is\s+\w+|\bher name is\s+\w+", re.I)
-WE_RUN_ADS = re.compile(r"\bwe\s+(?:do\s+)?run\s+(?:your\s+)?ads\b", re.I)
 
 
 def lead_followup_problems(text):
@@ -62,7 +66,7 @@ def lead_followup_problems(text):
     if ONE_GUY.search(text) and not NAMED.search(text):
         p.append("LEAD-VOICE: unnamed 'one guy'")
     p += ["LEAD-VOICE guarantee: " + h for h in _hits(GUARANTEE, text)]
-    p += ["LEAD-VOICE: " + h for h in _hits(WE_RUN_ADS, text, negatable=True)]
+    p += ["OFFER-ADS: " + h for h in _hits(ADS_DENIAL, text)]
     p += ["NO-CHECK: " + h for h in _hits(CHECK, text)]
     return p + financing_problems(text)
 

@@ -34,7 +34,7 @@ Record where it came from (`--source`).
 
 Hard fails (any one = reject): guarantee under 48 px; a number not in bank.md's cleared figures; any invented quote
 or claim, small text included; a misspelt word at full size (AI typos like "buill"); a real newspaper or brand
-name; 3M Trading; "you film" / "we script" / "we run ads"; a page with a broken link, a form that does not submit,
+name; 3M Trading; "you film" / "we script" / "we don't run ads" (we do run ads, Andy 19 Dec); a page with a broken link, a form that does not submit,
 or a button off-screen on mobile; a font outside design_rules.py FONTS.
 
 ## 4. Gate

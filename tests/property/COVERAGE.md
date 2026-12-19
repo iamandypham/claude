@@ -100,7 +100,8 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Total cash >= cash collected | ads_math.cash_ok | (one-line rule) |
 | Show rate: closer miss = showed, reschedule = cancelled, unknown never no-show | ads_math.show_rate | AdMath.test_show_rate |
 | Outreach exclusion: suppression tags, dnd, customer tags, Won, buyers by email/phone/name, booked call (F-041, rule 167) | outreach.exclusion_reasons | Exclusion |
-| Offer facts: never "you film", "we script", "write/run your ads" (F-040) | copy_rules.ad_problems | OfferFacts |
+| Offer facts: never "you film", "we script", "write your ads" (F-040) | copy_rules.ad_problems | OfferFacts |
+| We do run ads: never "we don't run ads" in ads or lead texts (OFFER-ADS, Andy 19 Dec) | copy_rules.ad_problems, lead_followup_problems | OfferFacts.test_ads_denial_flagged |
 | Guarantee on images only; no 3M Trading; no "gurus"; no [CHECK] (F-020) | copy_rules.ad_problems | OfferFacts |
 | Lead follow-up voice: lowercase, no apology, no payment talk, no "per month", no unnamed "one guy" (rule 166) | copy_rules.lead_followup_problems | LeadVoice |
 | "discord" lowercase in email; VSO/BSL→VSL, HVPO→HVCO | copy_rules.email_problems, fix_terms | MoreRules |
