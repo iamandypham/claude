@@ -30,7 +30,7 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
   CH-DECIDER  decider absent on 30%+ of closable unpaid calls (20+) = a [Close→Show] card: confirm the decider
               attends at confirmation (Show owns pre-call messages).
   CH-FIT      qualified share (held calls with no red flag) under the 70% KPI on 30+ held calls = a [Close→Ads] card.
-  CH-DECIDE   open decisions (e.g. $1K refundable deposit, open since 4 Dec) 7+ days old = MORNING ASK lines.
+  CH-DECIDE   open decisions 7+ days old = MORNING ASK lines (the $1K deposit was decided 19 Dec: rule RIF-DEPOSIT).
   CH-INPUT    every call must say showed (true/false) and every call with cash of $2K+ must carry a payment_id
               (Callix / Whop / Stripe); otherwise check() refuses the input (audit 14 Dec: a missing field inflated
               held calls; a hand-typed cash number is not a payment). Kept with the stamped inputs as a second check.
@@ -48,6 +48,19 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
   CH-PARTIAL  coaching drafts only for a closer with recorded_share >= COVER_MIN (14d); CH-FIT counts recorded calls
               only and needs overall recorded share >= COVER_MIN. Otherwise the item is held and the [Close→Data]
               cover card carries the gap.
+  CH-RULES    (Andy 19 Dec: "remove more humans from the loop ... we have to share the changes with the sales team and
+              make sure we keep them accountable") rule_checks(): every rule in "Sales rules in force" (inp["rules"],
+              from /mnt/project-files/sales/rules-in-force/rules.json) is checked on every held call dated on or after
+              its start. Per closer: checked (held calls with a grade for the rule), ungraded, applied (trigger quoted),
+              run (closer did it, quoted), missed (applied, not run; listed with quote + [mm:ss]), deposits_taken and
+              deposit_dollars (ONLY when the grade says money went on a card AND the builder record holds a payment for
+              that call, each payment id once; a transcript claim with no record is claimed_no_record), malformed
+              (a grade the code can't read: counted, never a crash), applied_calls in date order (kill number),
+              money_call_booked, cash_from_applied (volume first). A trigger or run with no quote does not count
+              (unquoted). Counts are facts, never coaching and never a rate grade (SW-SAMPLE untouched).
+  CH-RULES-AUDIENCE  rules_in_force is dry_run and audience "andy-only" in code: per-closer counts never go to
+              #sales-team or the 8 AM brief / 8:20 scorecard / 10 AM sheet until Andy or Louis says so and this line
+              changes. A rule past its review date = a MORNING ASK with its kill number (R5).
   CH-SEND     sends_allowed is always false: the Close head never messages leads or clients and never sends coaching
               or commitments to closers itself (hook H2 blocks send tools in close-head runs).
   CH-ANDY     one card per run, only when there are near-misses with drafts and no Close head card is pending.
@@ -226,6 +239,98 @@ def cash_history(calls, day, back=(2, 1)):
             for k in back]
 
 
+RULES_AUDIENCE = "andy-only"  # CH-RULES-AUDIENCE: change only on Andy's or Louis's typed go
+RULE_COUNTS = ("checked", "ungraded", "malformed", "applied", "run", "missed", "unquoted", "deposits_taken",
+               "deposit_dollars", "claimed_no_record", "money_call_booked", "cash_from_applied")
+
+
+def _quoted(g, key):
+    q = g.get(key)
+    return isinstance(q, str) and bool(q.strip())
+
+
+def _num(x):
+    """A grade number or 0.0; anything that is not a plain number (e.g. "$1,000") is 0.0, never a crash."""
+    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else 0.0
+
+
+def _rule_ok(r):
+    try:
+        d(r["start"])
+        return isinstance(r.get("id"), str) and bool(r["id"])
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def rule_checks(calls, rules, day):
+    """CH-RULES: per rule, per closer counts on held calls dated start..day (inclusive), plus the misses list and the
+    applied calls in date order (the kill number reads the first N). A deposit is TAKEN only when the grade says money
+    went on a card on the call AND the builder's record holds a payment for that call (payment_ids, truth layer); the
+    amount is the transcript's, each payment id counts once. A grade the code can't read is "malformed", never a crash."""
+    out, bad_rules = {}, []
+    for r in rules or []:
+        if not isinstance(r, dict) or not _rule_ok(r):
+            bad_rules.append(str(r.get("id") if isinstance(r, dict) else r)[:40])
+            continue
+        rid, start = r["id"], d(r["start"])
+        per, misses, applied_calls, used_pay = {}, [], [], set()
+        for c in sorted(held(calls), key=lambda x: (x["call_date"], str(x.get("call_id")))):
+            cd = d(c["call_date"])
+            if cd < start or cd > day:
+                continue
+            row = per.setdefault(c.get("closer") or "unknown", {k: 0 for k in RULE_COUNTS})
+            g = ((c.get("rules") or {}).get(rid)) if isinstance(c.get("rules"), dict) else None
+            if g is None:
+                row["ungraded"] += 1
+                continue
+            if not isinstance(g, dict) or not isinstance(g.get("triggered"), bool):
+                row["malformed"] += 1
+                continue
+            row["checked"] += 1
+            if not g["triggered"]:
+                continue
+            if not _quoted(g, "trigger_quote"):
+                row["unquoted"] += 1
+                continue
+            row["applied"] += 1
+            row["cash_from_applied"] += _num(c.get("cash"))
+            did = g.get("run") is True and _quoted(g, "run_quote")
+            if g.get("run") is True and not did:
+                row["unquoted"] += 1
+            if did:
+                row["run"] += 1
+            else:
+                row["missed"] += 1
+                misses.append({"rule": rid, "call_id": c.get("call_id"), "call_date": c["call_date"],
+                               "closer": c.get("closer") or "unknown", "trigger_quote": g.get("trigger_quote"),
+                               "trigger_ts": g.get("trigger_ts"), "what_happened": g.get("note")})
+            claimed = g.get("deposit_claimed") is True or _num(g.get("deposit_cash")) > 0
+            pays = [p for p in (c.get("payment_ids") or ([c["payment_id"]] if c.get("payment_id") else []))
+                    if isinstance(p, str) and p not in used_pay]
+            took = claimed and bool(pays)
+            if took:
+                used_pay.add(pays[0])
+                row["deposits_taken"] += 1
+                row["deposit_dollars"] += _num(g.get("deposit_cash"))
+            elif claimed:
+                row["claimed_no_record"] += 1
+            if g.get("money_call") is True:
+                row["money_call_booked"] += 1
+            applied_calls.append({"call_date": c["call_date"], "call_id": c.get("call_id"), "run": did, "deposit": took})
+        total = {k: sum(v[k] for v in per.values()) for k in RULE_COUNTS}
+        for v in list(per.values()) + [total]:
+            v["deposit_dollars"] = round(v["deposit_dollars"], 2)
+            v["cash_from_applied"] = round(v["cash_from_applied"], 2)
+        review = r.get("review") if isinstance(r.get("review"), dict) else {}
+        try:
+            due = bool(review.get("date")) and day >= d(review["date"])
+        except (TypeError, ValueError):
+            due = False
+        misses.sort(key=lambda m: m["call_date"], reverse=True)
+        out[rid] = {"name": r.get("name"), "start": r["start"], "per_closer": dict(sorted(per.items())), "total": total,
+                    "misses": misses, "applied_calls": applied_calls, "review_due": due, "review": review}
+    return {"dry_run": True, "audience": RULES_AUDIENCE, "rules": out, "bad_rules": bad_rules}
+
 def decide(inp):
     day = d(inp["date"])
     calls = merge_judgment(inp)
@@ -350,6 +455,14 @@ def decide(inp):
         if (day - d(od["since"])).days >= DECIDE_DAYS:
             asks.append(f"Decision open since {od['since']}: {od['what']} (owner {od.get('owner', 'Andy+Louis')})")
 
+    # CH-RULES (dry run, Andy only)
+    rif = rule_checks(calls, inp.get("rules"), day)
+    if rif["bad_rules"]:
+        flags.append(f"CH-RULES: rules skipped, unreadable id/start: {', '.join(rif['bad_rules'])}")
+    for rid, rr in rif["rules"].items():
+        if rr["review_due"]:
+            asks.append(f"Rule review due ({rid}, since {rr['start']}): kill number {rr['review'].get('kill_number')}; "
+                        f"applied {rr['total']['applied']}, run {rr['total']['run']}, deposits {rr['total']['deposits_taken']}")
     cash_30d = cash_of(win)
     if cash_30d < swarm.CASH_GOAL:
         flags.append(f"CH-VOLUME: ${cash_30d:,.0f} cash from {len(hw)} held calls in {WINDOW}d, goal ${swarm.CASH_GOAL:,.0f}")
@@ -392,7 +505,7 @@ def decide(inp):
         "qualified_share": qualified, "grade": grade, "coverage_14d": coverage, "levers": levers, "rubric": rubric,
         "truth_gate": tg, "held": held_moves, "unmatched_30d": len(unmatched),
         "data_first": truth_gate.data_first("close-head", hold, held_moves),
-        "near_misses": near, "moves": moves, "morning_asks": asks, "sends_allowed": False,
+        "near_misses": near, "rules_in_force": rif, "moves": moves, "morning_asks": asks, "sends_allowed": False,
         "hq_cards": cards, "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "run_card": f"[Close run {inp['date']}]", "flags": flags,
         "research_required": swarm.stuck("close-head", cash_history(calls, day), inp.get("changes", []), inp["date"],

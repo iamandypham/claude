@@ -1,6 +1,6 @@
 """Property tests for the Close head (house-rules/scripts/close_head.py; swarm build 14 Dec 2026).
 Rule ids: CH-PAID, CH-RATE, CH-GRADE, CH-COVER, CH-NEAR, CH-LEVERS, CH-RUBRIC, CH-DECIDER, CH-FIT, CH-DECIDE, CH-SEND,
-CH-ANDY, CH-REPRATE.
+CH-ANDY, CH-REPRATE, CH-RULES, CH-RULES-AUDIENCE.
 """
 import datetime as dt
 import os
@@ -272,3 +272,88 @@ class RepRates(unittest.TestCase):
         calls = [{"closer": "Jay", "person_id": i, "showed": True, "cash": 12000.0 if i < 16 else 0.0,
                   "graded": i < 64} for i in range(146)]
         self.assertEqual(ch.rep_rates(calls)["Jay"]["text"], "11% (16 of 146 people, all held calls)")
+
+
+RULE = {"id": "RIF-DEPOSIT", "start": "2026-12-10", "review": {"date": "2027-01-04", "kill_number": "k"}}
+rule_grade = st.one_of(st.none(), st.fixed_dictionaries({
+    "triggered": st.one_of(st.none(), st.booleans()), "trigger_quote": st.sampled_from([None, "", "[12:01] moving it"]),
+    "run": b, "run_quote": st.sampled_from([None, "", "[13:00] refundable thousand"]),
+    "deposit_cash": st.sampled_from([None, 0.0, 500.0, 1000.0]), "deposit_payment_id": st.sampled_from([None, "pay_d"]),
+    "deposit_claimed": b, "money_call": b}))
+rcall = call.flatmap(lambda c: st.tuples(rule_grade, st.sampled_from([None, "pay_r"])).map(
+    lambda t: dict(c, payment_id=t[1], **({"rules": {"RIF-DEPOSIT": t[0]}} if t[0] else {}))))
+
+
+class Rules(unittest.TestCase):
+    """CH-RULES / CH-RULES-AUDIENCE (Andy 19 Dec: keep the sales team running decided changes; dry run, Andy only)."""
+
+    @given(st.lists(rcall, max_size=30))
+    def test_counts_add_up_and_only_count_quoted_held_calls_since_start(self, calls):
+        v = run(calls, rules=[RULE])
+        r = v["rules_in_force"]["rules"]["RIF-DEPOSIT"]
+        t = r["total"]
+        scope = [c for c in calls if c["showed"] and "2026-12-10" <= c["call_date"] <= DAY.isoformat()]
+        self.assertEqual(t["checked"] + t["ungraded"] + t["malformed"], len(scope))
+        self.assertEqual(t["run"] + t["missed"], t["applied"])
+        self.assertEqual(len(r["misses"]), t["missed"])
+        self.assertLessEqual(t["applied"], t["checked"])
+        for m in r["misses"]:
+            self.assertTrue(m["trigger_quote"])  # a miss always carries the words that triggered it
+            self.assertGreaterEqual(m["call_date"], "2026-12-10")
+        for name, row in r["per_closer"].items():
+            self.assertLessEqual(row["run"], row["applied"])
+
+    @given(st.lists(rcall, max_size=30))
+    def test_deposit_needs_a_claim_and_a_builder_payment_each_id_once(self, calls):
+        v = run(calls, rules=[RULE])
+        r = v["rules_in_force"]["rules"]["RIF-DEPOSIT"]
+        t = r["total"]
+        self.assertEqual(t["deposits_taken"], sum(a["deposit"] for a in r["applied_calls"]))
+        self.assertEqual(len(r["applied_calls"]), t["applied"])
+        self.assertLessEqual(t["deposits_taken"] + t["claimed_no_record"], t["applied"])
+
+    def test_same_payment_counts_once_and_bad_grades_never_crash(self):
+        g = {"triggered": True, "trigger_quote": "[1:00] money is in savings", "deposit_claimed": True,
+             "deposit_cash": 1000}
+        a = {"call_id": "a", "call_date": "2026-12-11", "closer": "Jay", "showed": True, "cash": 0.0,
+             "payment_ids": ["pay_1"], "rules": {"RIF-DEPOSIT": g}}
+        b = dict(a, call_id="b", call_date="2026-12-12")
+        bad = dict(a, call_id="c", rules={"RIF-DEPOSIT": {"triggered": True, "trigger_quote": "x", "deposit_cash": "$1,000"}})
+        worse = dict(a, call_id="e", rules={"RIF-DEPOSIT": ["x"]})
+        nopay = dict(a, call_id="f", payment_ids=[])
+        v = run([a, b, bad, worse, nopay], rules=[RULE, {"id": "RIF-X", "start": "soon"}])
+        t = v["rules_in_force"]["rules"]["RIF-DEPOSIT"]["total"]
+        self.assertEqual((t["deposits_taken"], t["deposit_dollars"], t["malformed"]), (1, 1000.0, 1))
+        self.assertEqual(t["claimed_no_record"], 2)  # b reuses pay_1, f has no record; c ("$1,000") is no claim
+        self.assertEqual(v["rules_in_force"]["bad_rules"], ["RIF-X"])
+
+    def test_future_calls_are_not_checked(self):
+        c = {"call_date": "2026-12-20", "closer": "Jay", "showed": True, "cash": 0.0,
+             "rules": {"RIF-DEPOSIT": {"triggered": True, "trigger_quote": "q"}}}
+        self.assertEqual(run([c], rules=[RULE])["rules_in_force"]["rules"]["RIF-DEPOSIT"]["total"]["applied"], 0)
+
+    def test_grades_merge_from_the_ledger(self):
+        c = {"call_id": "z", "call_date": "2026-12-12", "closer": "Louis", "showed": True, "cash": 0.0}
+        g = {"z": {"rules": {"RIF-DEPOSIT": {"triggered": True, "trigger_quote": "q", "run": True, "run_quote": "r"}}}}
+        t = run([c], rules=[RULE], grades=g)["rules_in_force"]["rules"]["RIF-DEPOSIT"]["total"]
+        self.assertEqual((t["applied"], t["run"]), (1, 1))
+
+    @given(st.lists(rcall, max_size=30))
+    def test_dry_run_andy_only_never_coaching_or_send(self, calls):
+        v = run(calls, rules=[RULE])
+        self.assertTrue(v["rules_in_force"]["dry_run"])
+        self.assertEqual(v["rules_in_force"]["audience"], "andy-only")
+        self.assertFalse(v["sends_allowed"])
+        self.assertFalse(any("RIF-" in a for a in v["morning_asks"]))  # review not due on 15 Dec
+        base = run([{k: x for k, x in c.items() if k != "rules"} for c in calls])
+        self.assertEqual(v["moves"], base["moves"])  # rule counts never become coaching or moves
+        self.assertEqual(v["levers"], base["levers"])
+
+    def test_unquoted_run_is_a_miss_and_review_due_asks(self):
+        c = {"call_date": "2026-12-12", "closer": "Jay", "showed": True, "cash": 0.0, "prospect_matched": True,
+             "rules": {"RIF-DEPOSIT": {"triggered": True, "trigger_quote": "[20:00] money is in my brokerage",
+                                        "run": True, "run_quote": ""}}}
+        r = run([c], rules=[RULE])["rules_in_force"]["rules"]["RIF-DEPOSIT"]
+        self.assertEqual((r["total"]["run"], r["total"]["missed"], r["total"]["unquoted"]), (0, 1, 1))
+        late = ch.decide({"date": "2027-01-05", "calls": [c], **VERIFIED, "rules": [RULE]})
+        self.assertTrue(any("RIF-DEPOSIT" in a and "kill number" in a for a in late["morning_asks"]))
