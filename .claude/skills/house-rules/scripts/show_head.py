@@ -17,6 +17,10 @@ cancels count as no-shows, "we paid for the bookings but didnt take it").
               (DH-BACKOUT), never a guess. Fixes are drafts for Andy (lead messages, page and calendar changes).
   SH-SET      an ad set with 5+ decided calls in the last 14 days and show rate under 50% = a [Show→Ads] card: judge
               that set on cost per showed call, not CPBC alone.
+  SH-VOLUME   (SW-VOLKPI, Andy 19 Dec: "always optimize for total output volume, not % vanity metrics") the main KPI
+              is showed_7d = showed calls dated in the 7 days before the run (goal swarm.SHOWED_GOAL_7D), then cash_7d
+              (builder input "cash_7d"; missing = None and a flag for the Data head, never a guess). show_rate_7d stays
+              as explanation. SW-STUCK judges showed_7d on the windows ending 2 and 1 days ago plus today's.
   SH-UNKNOWN  past calls with no outcome are listed for marking (never counted as no-shows).
   SH-ANDY     one proposal card to Andy only when the 7-day show rate is under 60% on 10+ decided calls and no
               Show head card is pending. The head never messages leads or changes reminders itself.
@@ -103,6 +107,15 @@ def backout(inp):
             "reasons": dict(sorted(reasons.items(), key=lambda kv: -kv[1]))}
 
 
+def showed(calls):
+    return sum(1 for c in calls if ads_math.outcome_class(c.get("outcome")) == "showed")
+
+
+def showed_history(calls, day, back=(2, 1)):
+    """SH-VOLUME: showed calls in the 7-day windows ending `k` days before `day`, oldest first."""
+    return [showed(window(calls, day - dt.timedelta(days=7 + k), day - dt.timedelta(days=k))) for k in back]
+
+
 def decide(inp):
     day = dt.date.fromisoformat(inp["date"])
     calls = inp.get("calls", [])
@@ -143,8 +156,13 @@ def decide(inp):
                if ads_math.outcome_class(c.get("outcome")) == "unknown"]
     if unknown:
         flags.append(f"SH-UNKNOWN: {len(unknown)} past calls in 14d have no outcome; mark them")
+    showed_7d, cash_7d = showed(last7), inp.get("cash_7d")
+    if showed_7d < swarm.SHOWED_GOAL_7D:
+        flags.append(f"SH-VOLUME: {showed_7d} showed calls in 7d, goal {swarm.SHOWED_GOAL_7D} (estimate)")
+    if cash_7d is None:
+        flags.append("SH-VOLUME: no cash_7d in the show inputs; the builder adds it (Data head), no guess")
     if rate is not None and rate < swarm.SHOW_GOAL:
-        flags.append(f"SH-RATE: 7d show rate {rate:.0%} under 60%")
+        flags.append(f"SH-RATE: 7d show rate {rate:.0%} under 60% (explanation only; graded on showed calls)")
     if rate is None:
         flags.append("SH-RATE: no decided calls in the last 7 days")
     cancel = ads_math.cancel_rate([c.get("outcome") for c in last7])
@@ -161,7 +179,7 @@ def decide(inp):
                      + (f"; reasons partial, {bk['ghl_pending']} cancels' GHL texts not read yet" if bk.get("ghl_pending") else ""))
 
     cpbc = inp.get("ads_cpbc_7d")
-    joint = swarm.joint_card(inp["date"], cpbc, rate)
+    joint = swarm.joint_card(inp["date"], showed_7d, cpbc, rate)
     if joint and hold:
         # Review 14 Dec: the joint card reads tracker CPBC; on untrusted data it is held like every other move.
         held.append({"rule": "SW-JOINT", "key": joint["key"], "held_because": hold})
@@ -179,11 +197,12 @@ def decide(inp):
         flags.append(f"SH-TRUTH: {len(held)} move(s) held until the data is verified; handed to the Data head")
     return {
         "date": inp["date"], "head": "show-head", "inputs_stamp": inp.get("_stamp"),
+        "showed_7d": showed_7d, "showed_prior_7d": showed(prev7), "cash_7d": cash_7d,
         "show_rate_7d": None if rate is None else round(rate, 4), "decided_7d": n7,
         "show_rate_prior_7d": None if prior is None else round(prior, 4),
         "cancel_rate_7d": None if cancel is None else round(cancel, 4),
         "backed_out_rate_4w": bk["rate"] if bk["ok"] else None, "backed_out": bk,
-        "joint_ok": swarm.joint_ok(cpbc, rate), "ads_cpbc_7d": cpbc,
+        "joint_ok": swarm.joint_ok(showed_7d), "ads_cpbc_7d": cpbc,
         "per_set_14d": {k: {"decided": len(decided([{"outcome": o} for o in v])),
                             "show_rate": ads_math.show_rate(v)} for k, v in sorted(per_set.items())},
         "truth_gate": tg, "held": held, "data_first": truth_gate.data_first("show-head", hold, held),
@@ -191,7 +210,8 @@ def decide(inp):
         "set_attribution_14d": round(set_share, 4),
         "hq_cards": cards, "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "run_card": f"[Show run {inp['date']}]", "flags": flags,
-        "research_required": swarm.stuck("show-head", inp.get("kpi_history", []), inp.get("changes", []), inp["date"]),
+        "research_required": swarm.stuck("show-head", showed_history(calls, day), inp.get("changes", []), inp["date"],
+                                         current=showed_7d),
         "memory_pages": [swarm.MEMORY["show-head"], swarm.MEMORY["shared"]],
         **swarm.onboarding("show-head"),
         "card_allowed": andy, "card_question": "[Show head] Approve this show-rate fix?" if andy else None,

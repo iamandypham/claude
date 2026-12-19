@@ -45,8 +45,12 @@ Usage: sentinel.py dispatch <events.json> <dispatch_rows.json> <control.json> [n
 """
 import datetime as dt
 import json
+import os
 import sys
 from zoneinfo import ZoneInfo
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import swarm  # noqa: E402
 
 ET = ZoneInfo("America/New_York")
 ACCOUNT = "2389616335178001"
@@ -84,8 +88,11 @@ RERUN_FIRST_H, RERUN_LAST_H = 8, 22  # ET hours a rerun may be asked for (inclus
 HEAD_GOALS = {  # (verdict key path, test that is True when BEHIND goal, label) - the heads' own goals (swarm plan, 14 Dec)
     "ads-head": [(("account", "cpbc_7d"), lambda x: x is None or x > 250, "7d CPBC over $250"),
                  (("roas", "behind"), lambda x: bool(x), "cash ROAS behind 3x pace")],
-    "show-head": [(("show_rate_7d",), lambda x: x is None or x < 0.60, "7d show rate under 60%")],
-    "close-head": [(("close_rate_30d",), lambda x: x is None or x < 0.20, "30d close rate under 20%")],
+    # SW-VOLKPI (Andy 19 Dec): Show and Close are behind on totals (showed calls, cash), never on a rate alone.
+    "show-head": [(("showed_7d",), lambda x: x is None or x < swarm.SHOWED_GOAL_7D,
+                   f"7d showed calls under {swarm.SHOWED_GOAL_7D}")],
+    "close-head": [(("cash_30d",), lambda x: x is None or x < swarm.CASH_GOAL,
+                    f"30d cash from held calls under ${swarm.CASH_GOAL:,.0f}")],
     "data-head": [(("health",), lambda x: x is None or x < 90, "data health under 90")],
 }
 RAISE_CAP = 1.30

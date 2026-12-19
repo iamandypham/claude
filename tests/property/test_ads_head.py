@@ -44,6 +44,34 @@ def run(date, sets=(), ads=(), pending=False, **kw):
                            "unique_bookers_7d": 4}}, **kw))
 
 
+class Volume(unittest.TestCase):
+    """AH-VOLUME (Andy 19 Dec: "always optimize for total output volume, not % vanity metrics")."""
+
+    @given(st.one_of(st.none(), st.integers(0, 80000)), st.one_of(st.none(), st.integers(0, 80)), st.integers(0, 100))
+    def test_volume_block_and_stuck_on_cash(self, cash, showed, bookings):
+        import datetime as _dt
+        tracker = {"spend_7d": 1000, "bookings_7d": bookings, **({} if cash is None else {"cash_7d": cash})}
+        v = run(_dt.date(2026, 12, 16), tracker=tracker,
+                callix={"spend_7d": 1000, "unique_bookers_7d": bookings}, showed_7d=showed,
+                volume_history=[1000.0, 2000.0])
+        self.assertEqual(v["volume"]["cash_7d"], cash)
+        self.assertEqual(v["volume"]["showed_7d"], showed)
+        self.assertEqual(v["volume"]["bookings_7d"], bookings)
+        self.assertIn("cpbc_7d", v["account"])  # context stays
+        self.assertEqual(any("cash_7d missed" in r for r in v["research_required"]),
+                         cash is not None and cash < swarm.CASH_GOAL_7D)  # no reading = not judged
+        for k, val in (("cash_7d", cash), ("showed_7d", showed)):
+            self.assertEqual(any(f"no {k} in the ads inputs" in f for f in v["flags"]), val is None)
+
+    def test_low_cpbc_is_not_the_grade(self):
+        """CPBC under goal with little cash still has the head behind (stuck on cash)."""
+        import datetime as _dt
+        v = run(_dt.date(2026, 12, 16), tracker={"spend_7d": 1000, "bookings_7d": 10, "cash_7d": 0},
+                callix={"spend_7d": 1000, "unique_bookers_7d": 10}, volume_history=[0.0, 0.0])
+        self.assertLessEqual(v["account"]["cpbc_7d"], 250)
+        self.assertTrue(any("cash_7d missed" in r for r in v["research_required"]))
+
+
 class Kills(unittest.TestCase):
     @given(days, money, st.sampled_from(["14d", "life"]))
     def test_700_zero_always_pauses(self, d, spend, window):
@@ -169,7 +197,7 @@ class Verify(unittest.TestCase):
                                                "cash_7d": 0},
                 callix={"spend_7d": 12260.63, "unique_bookers_7d": 42, "cash_7d": 11500, "unlinked_payments": 1})
         names = {f.split(":")[0] for f in v["flags"]}
-        self.assertEqual(names - {"AH-DATA-UNVERIFIED"}, {"AH-VERIFY-SPEND10", "AH-VERIFY-CASH", "AH-VERIFY-UNKNOWN20"})
+        self.assertEqual(names - {"AH-DATA-UNVERIFIED", "AH-VOLUME"}, {"AH-VERIFY-SPEND10", "AH-VERIFY-CASH", "AH-VERIFY-UNKNOWN20"})
         self.assertEqual(v["account"]["cpbc_7d"], 291.47)
 
 
