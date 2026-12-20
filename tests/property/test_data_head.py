@@ -355,35 +355,35 @@ class Builder(unittest.TestCase):
         self.assertEqual((s["bookings_14d"], s["bookings_check"]), (2, "ok"))
         self.assertEqual(out["data"]["ad_name_rows_14d"], {"resolved": 2, "ambiguous": 0, "unresolved": 1})
 
-    def test_month_cash_is_dfy_closed_this_month(self):
-        """DH-MONTHCASH (Andy 14 Dec 03:57Z: "DFY deals closed that month only"; 03:52Z: "backend cash we shouldnt
-        count as that month ROAS", "the $4k and the $6k were from previous months"; 04:18Z: "yes first purchases from ads count
-        towards ROAS"). December as of 14 Dec, anonymised."""
+    def test_month_cash_is_dfy_and_ad_first_by_pay_date(self):
+        """DH-MONTHCASH (Andy 14 Dec 04:18Z: "yes first purchases from ads count towards ROAS"; renewals and non-ad first
+        purchases stay backend) with DH-CASH-PAYDATE (Andy 19 Dec 5:03 PM ET, "Should every payment count on the day it was
+        paid?" -> "One, yes"): a December installment of a November DFY deal now counts on its pay date. December as of
+        14 Dec, anonymised."""
         d = 86400000
         pay = lambda i, amt, days, pid, prod, proc="whop": {"_id": i, "amount": amt, "prospectId": pid, "occurredAt": NOW - days * d,
                                                             "status": "succeeded", "productName": prod, "processor": proc}
         pays = [pay("a1", 6000, 12, "pA", "Done-For-You Setup"),      # 2 Dec, first DFY: counts
                 pay("j1", 12000, 10, "pJ", "Done-For-You Setup"),     # 4 Dec, first DFY: counts
                 pay("n0", 6000, 40, "pN", "Done-For-You Setup"),      # Nov deal ...
-                pay("n1", 6000, 1, "pN", "Done-For-You Setup"),       # ... its Dec installment: backend
+                pay("n1", 6000, 1, "pN", "Done-For-You Setup"),       # ... its Dec installment: counts on its pay date (19 Dec)
                 pay("o1", 4000, 7, "pO", "Paid Ads Onboarding"),      # not DFY: backend
                 {**pay("c1", 1500, 2, "pC", "Content Coaching"), "lastAdIdSource": "click"},  # first purchase, ad click: counts (04:18Z)
                 {**pay("c2", 1500, 1, "pC", "Content Coaching"), "lastAdIdSource": "click"},  # same buyer's 2nd payment: backend
                 {**pay("m1", 900, 4, "pM", "Coaching"), "lastAdIdSource": "manual"},          # first purchase, not from an ad: backend
                 pay("s1", 197, 9, "pS", "Software"),
                 pay("st", 700, 3, "pT", "Invoice", "stripe")]         # Stripe $500+: DFY, first in Dec: counts
-        out = self.heads(pays=pays, cash7="$2200", cash_mtd="$20,200")  # tracker counts the same (sync GQvBx, 14 Dec)
+        out = self.heads(pays=pays, cash7="$8200", cash_mtd="$26,200")  # tracker counts the same (Cash by pay date, 19 Dec)
         cx = out["ads"]["callix"]
-        self.assertEqual((cx["cash_mtd"], cx["backend_cash_mtd"]), (20200, 12597))
+        self.assertEqual((cx["cash_mtd"], cx["backend_cash_mtd"]), (26200, 6597))
         self.assertEqual(cx["ad_first_cash_mtd"], 1500)
-        self.assertEqual((cx["cash_7d"], cx["backend_cash_7d"]), (2200, 12400))
+        self.assertEqual((cx["cash_7d"], cx["backend_cash_7d"]), (8200, 6400))
         self.assertFalse([i for i in out["data"]["issues"] if i["rule"] == "DH-CASH"])
 
-    def test_month_cash_7d_dated_at_deal_like_the_tracker(self):
-        """DH-CASH-DATE (Data head 16 Dec 2026): the 2nd $6K of a 2 Dec deal landed 15 Dec on a second Callix prospect
-        (payer's own email; the 1st was linked to the booker). It read as a new deal in the 7d window (Callix $8,500 vs
-        tracker $2,500, DH-CASH high) while the tracker keeps installments on the deal row at its first pay date.
-        Month-deal DFY cash is dated at the deal's first DFY payment (same prospect OR same payer email) for 7d."""
+    def test_month_cash_7d_by_pay_date_like_the_tracker(self):
+        """DH-CASH-PAYDATE (Andy 19 Dec 2026; supersedes DH-CASH-DATE of 16 Dec): the 2nd $6K of a 2 Dec deal paid 13 Dec
+        counts in the 7d window on its pay date, as the tracker's 'Cash by pay date' tab does (19 Dec 7:07 PM ET: tracker
+        $27,500 vs builder Callix $14,500 because the builder still dated it at the deal's first payment)."""
         d = 86400000
         pay = lambda i, amt, days, pid, email: {"_id": i, "amount": amt, "prospectId": pid, "occurredAt": NOW - days * d,
                                                 "status": "succeeded", "productName": "Done-For-You Setup", "processor": "whop",
@@ -391,8 +391,10 @@ class Builder(unittest.TestCase):
         pays = [pay("a1", 6000, 12, "pBooker", "zztest-payer@example.com"),   # 2 Dec, first payment, linked to the booker
                 pay("a2", 6000, 1, "pPayer", "ZZTEST-payer@example.com "),    # 13 Dec, 2nd payment on the payer's own prospect
                 pay("k1", 1000, 2, "pK", "zztest-k@example.com")]             # 12 Dec, new deal inside the window
-        cx = self.heads(pays=pays, cash7="$1000", cash_mtd="$13,000")["ads"]["callix"]
-        self.assertEqual((cx["cash_7d"], cx["cash_mtd"], cx["backend_cash_7d"]), (1000, 13000, 0))
+        out = self.heads(pays=pays, cash7="$7000", cash_mtd="$13,000")
+        cx = out["ads"]["callix"]
+        self.assertEqual((cx["cash_7d"], cx["cash_mtd"], cx["backend_cash_7d"]), (7000, 13000, 0))
+        self.assertFalse([i for i in out["data"]["issues"] if i["rule"] == "DH-CASH"])
 
     def test_throttled_reads_are_missing_not_zero(self):
         """DH-THROTTLE (14 Dec 04:02Z): Meta throttled the account; empty insights read as $0 spend and the Callix per-ad
