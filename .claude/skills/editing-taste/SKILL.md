@@ -13,4 +13,5 @@ How to use:
 1. Edit first. Then run the review pass one pass at a time: story (sound on), muted, pause and joke, music only, SFX only, cut by cut, launch.
 2. After each pass leave timeline notes (marker, what is wrong, rule id, fix) before changing anything you are unsure of. Then fix and run the next pass.
 3. In the cut-by-cut pass, look at the last frame of A and first frame of B for every cut and name what pulls the eye into the next shot (motion, shape, eye-line, sound leading). Nothing named = mark it.
-4. When giving Andy notes, cite rule ids (e.g. 3.1 sound leads picture).
+4. To study a new reference the same way: scripts/fetch.sh NN VIDEOID CITE_SEC (yt-dlp, run on the Mac; cloud YouTube is bot-blocked), then scripts/analyze.py WORKDIR CITE_SEC (cuts, frames both sides of each cut, loudness, onsets, beats, transcript), scripts/strip.py for a frame strip of one moment. Needs ffmpeg, yt-dlp, librosa, numpy, pillow.
+5. When giving Andy notes, cite rule ids (e.g. 3.1 sound leads picture).
