@@ -5,7 +5,7 @@ Usage: python3 check_render.py master.mp4 [--config render_config.json] [--words
 Checks:
   - 1080x1920, H.264 High, BT.709 primaries/transfer/matrix
   - integrated loudness -14 +/- 0.5 LUFS (R-105)
-  - source is at least 1080x1920 (never upscale)            [--config]
+  - source size is reported; upscaling is allowed (Andy 20 Dec 2026)  [--config]
   - every cut sits at an audio dip: the 50 ms RMS at the cut is within 3 dB of the
     quietest 50 ms window within +/-250 ms, and 6 dB under the loudest one or below -45 dBFS (R-103)  [--config]
   - no word shorter than 60 ms in a re-transcription of the render (R-103) [--words]
@@ -112,7 +112,8 @@ def run(master, config=None, words=None):
         base = os.path.dirname(os.path.abspath(config))
         src = cfg["src"] if os.path.isabs(cfg["src"]) else os.path.join(base, cfg["src"])
         ss = probe(src)
-        results.append(("no upscale", ss["width"] >= 1080 and ss["height"] >= 1920, f"source {ss['width']}x{ss['height']}"))
+        up = ss["width"] < 1080 or ss["height"] < 1920  # upscaling allowed (Andy 20 Dec 2026: "no we can upscale")
+        results.append(("source size (upscale allowed)", True, f"source {ss['width']}x{ss['height']}" + (" upscaled" if up else "")))
         bad = check_dips(src, cfg["segments"])
         rp = master + ".ref_compare.json"
         ok, detail = ref_gate(cfg, master, json.load(open(rp)) if os.path.exists(rp) else None)

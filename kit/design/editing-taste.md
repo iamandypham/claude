@@ -17,7 +17,7 @@ Evidence per link: Mac `~/agent/editing-taste-2026-12-20/notes/NN.md` (frames + 
 
 These rules came from outside tutorials. Where they clash with BG rules, BG wins:
 - **Music and SFX: licensed only.** No music or SFX unless its licence is known (Rules and lessons learned, Slite pNd6jkZP4XtKih; none licensed on BAZOOKA yet). Rules 3.1-3.9 and 4.1 apply only to licensed or our own recorded sound. Until a licensed library exists, use them on voice and room sound (pauses, L-cuts, silence before the hit).
-- **Never upscale** (claude-editor house rule). Ignore the upscaling part of 4.4.
+- **Upscaling is allowed** (Andy 20 Dec 2026, 4:37 PM ET: "no we can upscale"; supersedes the old claude-editor "never upscale" rule). Use a face-safe mode on people (4.4).
 - **Screen-share proof is never altered**; proof goes on top only. No grade (2.6), texture (4.9), flashes (2.7) or layering (4.4) on a client screen recording.
 - **Hooks:** movement in the first half-second, hook title per the hook-titles page, top below 285 px (claude-editor). 4.6 adds to these, it does not replace them.
 - **Cuts at audio dips, 30 ms fades, -14 LUFS, 0.3 s end hold** (claude-editor R-103/R-104/R-105) still apply. Rule 1.3 decides *whether* to keep a pause; R-103 decides *where* the cut goes.
@@ -88,7 +88,7 @@ Weak evidence, say so if it matters: 08 (no narration, rule 2.1 partly inferred)
 
 **4.3 Far more footage than needed; watch it all; choose hard.** Build a footage bank (archive, VAs, generated); with AI footage, curation is the craft. Selects area at the end of the timeline. Check: every clip reviewed before cutting; each AI shot survives next to real footage. Sources: 20, 21, 22.
 
-**4.4 Hide AI shots inside real ones and layer them.** Sandwich between real footage; zooms, film burns, grain (Overlay), SFX; restyle real clips (start frame restyled, then video-to-video) over generating from scratch. (Upscaling: not for BG, see house rules.) Check: no AI shot first or alone over ~2 s without a texture layer; no warped faces. Sources: 20, 21, 22, 18.
+**4.4 Hide AI shots inside real ones and layer them.** Sandwich between real footage; zooms, film burns, grain (Overlay), SFX; restyle real clips (start frame restyled, then video-to-video) over generating from scratch. Upscale people with a face-safe mode. Check: no AI shot first or alone over ~2 s without a texture layer; no warped faces. Sources: 20, 21, 22, 18.
 
 **4.5 Graphics on their own layer.** Prices, stats, names, logos, UI, lower-thirds are editable layers, never baked into footage. Check: every number, name and logo is an editable layer. Sources: 21.
 
