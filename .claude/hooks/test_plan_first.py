@@ -105,6 +105,26 @@ class PF1(unittest.TestCase):
         self.say(("user", prompt), ("assistant", "**Plan (quick)** Fill the row. Why: daily job."))
         self.assertIsNone(self.call(WRITE))
 
+    def test_run_can_show_its_plan_in_a_tool_call_when_its_text_is_lost(self):
+        prompt = "This thread is " + pf.ROUTINE_MARK + " below. Update the sheet."
+        plan = "Plan (quick) Fill the row. Why: daily job."
+        show = "python3 /x/.claude/hooks/plan_first.py show <<'PLAN'\n" + plan + "\nPLAN"
+        for n, (tool, inp) in enumerate([("mcp__hearthbot__update_progress_checklist", {"text": plan + "\n\n\u2731 Fill it"}),
+                                         ("Bash", {"command": show}), (POST, {"text": plan})]):
+            s = "r%d" % n
+            self.assertIn("update_progress_checklist", pf.on_prompt(s, prompt))
+            self.say(("user", prompt), ("assistant", "I'm filling in the row."))  # what is left of a lost plan
+            self.assertIn("update_progress_checklist", self.call(WRITE, session_id=s))
+            self.call("mcp__hearthbot__update_progress_checklist", {"text": "Fill the row\n\n\u2731 Fill it"}, session_id=s)
+            self.assertIn("PF1", self.call(WRITE, session_id=s))
+            self.assertIsNone(self.call(tool, inp, session_id=s))
+            self.assertIsNone(self.call(WRITE, session_id=s), tool)
+
+    def test_thread_plan_must_be_a_message(self):
+        self.ask("build me a page")
+        self.call("mcp__hearthbot__update_progress_checklist", {"text": NORMAL})
+        self.assertIn("post it with", self.call(WRITE))
+
     def test_plain_session_old_plan_does_not_count(self):
         pf.on_prompt("s", "fix the header")
         self.say(("user", "build x"), ("assistant", "Plan (quick) x. Why: y"), ("user", "fix the header"))

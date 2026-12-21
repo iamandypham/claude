@@ -7,7 +7,10 @@ plan and do it" / "in every single thread and every single run, like in code, in
 
   UserPromptSubmit  a new ask (or a scheduled run) puts the short method in front of Claude and opens the gate.
   PreToolUse        reading is always free. The first tool that changes something is blocked until the plan is
-                    shown: a post_message in a project thread, or plain text in a run or an ordinary session.
+                    shown: a post_message in a project thread; the progress checklist (it notifies no one), the
+                    `show` command below or plain text in a run or an ordinary session. Plain text is the weak
+                    route: text written between tool calls can be saved as a thinking summary, so the plan is
+                    lost (a scheduled run was blocked 6 times that way, 21 Dec).
 
 The plan is never an approval step, and it never replaces a go that another rule needs. A yes, a stop, or a plain
 question keeps the plan already shown. A thread another Claude
@@ -17,6 +20,7 @@ git/gh/deploy writes. Whether the plan is any good is not something code can jud
 Self-contained, so other projects can install this one file. Fails open on its own bugs. PLAN_FIRST=off disables it.
 
 Usage: python3 plan_first.py method    print the full method
+       python3 plan_first.py show      check the plan on stdin and print it (the hook sees it)
        python3 plan_first.py install   add the hook to ~/.claude/settings.json (skips if already wired)
        (with a hook event on stdin)    run as the hook
 """
@@ -44,8 +48,10 @@ The plan is not a go. Anything that already needs the owner's go (messages to le
 spend, ads, deletions) still needs it: do the rest and ask for that one step."""
 WHERE_THREAD = ("Where: one mcp__hearthbot__post_message before the first change. If you are the coordinator and a "
                 "thread will do the work, that thread shows the plan.")
-WHERE_TEXT = ("Where: write it as plain text before the first change. In a scheduled run, also put one \"Why:\" line in "
-              "whatever the run reports; don't send an extra message only for the plan.")
+WHERE_TEXT = ("Where: in a scheduled run with a thread, put it at the top of mcp__hearthbot__update_progress_checklist "
+              "(silent, the owner can read it there); don't send an extra message only for the plan, and put one "
+              "\"Why:\" line in whatever the run reports. Anywhere else, run {show}")
+SHOW = "python3 {me} show <<'PLAN' with the plan on the next lines, then PLAN."
 
 METHOD = """FULL METHOD (size: big). Read and research only until the plan is shown.
 
@@ -161,7 +167,8 @@ def on_prompt(session, prompt):
     save(session, st)
     if not (run or fresh or spawned):
         return ""
-    return SHORT.format(me=os.path.abspath(__file__), where=WHERE_THREAD if st["thread"] else WHERE_TEXT)
+    me = os.path.abspath(__file__)
+    return SHORT.format(me=me, where=WHERE_THREAD if st["thread"] else WHERE_TEXT.format(show=SHOW.format(me=me)))
 
 
 def changes_something(tool, inp):
@@ -203,6 +210,17 @@ def said_since_ask(path):
     return "\n".join(out) if seen else None
 
 
+def plan_in_call(tool, inp, thread):
+    """The text of a call that shows a plan, or None. A project thread's plan has to be a message the person gets."""
+    if tool in ("mcp__hearthbot__post_message", "mcp__hearthbot__edit_message"):
+        return inp.get("text") or ""
+    if not thread and tool == "mcp__hearthbot__update_progress_checklist":
+        return inp.get("text") or ""
+    if not thread and tool == "Bash" and re.search(r"plan_first\.py[\"']?\s+show\b", inp.get("command") or ""):
+        return inp["command"]
+    return None
+
+
 def on_tool(data):
     session, tool, inp = data.get("session_id"), data.get("tool_name") or "", data.get("tool_input") or {}
     if data.get("agent_id"):
@@ -210,10 +228,10 @@ def on_tool(data):
     st = load(session)
     if not st.get("need"):
         return None
-    if tool in ("mcp__hearthbot__post_message", "mcp__hearthbot__edit_message"):
-        if plan_gap(inp.get("text")) is None:
-            st["need"] = False
-            save(session, st)
+    shown = plan_in_call(tool, inp, st.get("thread"))
+    if shown is not None and plan_gap(shown) is None:
+        st["need"] = False
+        save(session, st)
         return None
     if not changes_something(tool, inp):
         return None
@@ -233,8 +251,9 @@ def on_tool(data):
             st["need"] = False
             save(session, st)
             return None
-        where = "write it as plain text"
-    return ("PF1: show the plan before the first change (" + gap + "). Now " + where + ", then repeat this call in the "
+        where = ("put it at the top of mcp__hearthbot__update_progress_checklist (silent), or if you don't have that tool "
+                 "run " + SHOW.format(me=os.path.abspath(__file__)) + " Plain text between tool calls may not be saved, so don't rely on it")
+    return ("PF1: show the plan before the first change (" + gap + "). Now " + where + ". Then repeat this call in the "
             "same turn; don't wait for approval. Small job: \"**Plan (quick)** <what>. Why: <reason>.\" Otherwise "
             "\"**Plan (normal)**\" with Goal:, Why this way:, Steps:, Done when: (big adds Checked:, Copying:, Could go "
             "wrong:). It doesn't replace a go that another rule needs.")
@@ -264,9 +283,14 @@ def install(home=None):
     return "installed in " + settings
 
 
+def show():
+    text = "" if sys.stdin.isatty() else sys.stdin.read()
+    return plan_gap(text) or text.strip()
+
+
 def main():
     if len(sys.argv) > 1:
-        print({"method": lambda: METHOD, "install": install}.get(sys.argv[1], lambda: __doc__.split("Usage:")[1])())
+        print({"method": lambda: METHOD, "install": install, "show": show}.get(sys.argv[1], lambda: __doc__.split("Usage:")[1])())
         return 0
     raw = "" if sys.stdin.isatty() else sys.stdin.read()
     if not raw.strip():
