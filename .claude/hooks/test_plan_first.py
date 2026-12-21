@@ -78,9 +78,24 @@ class PF1(unittest.TestCase):
         self.assertIsNone(self.call(WRITE))
 
     def test_bots_and_notifications_are_not_asks(self):
-        for p in ["<task-notification>build it</task-notification>", '<relay from="coordinator"><note>build it</note></relay>',
-                  "[SYSTEM NOTIFICATION - NOT USER INPUT]\nmake a page"]:
+        for p in ["<task-notification>build it</task-notification>", "[SYSTEM NOTIFICATION - NOT USER INPUT]\nmake a page"]:
             self.assertEqual(pf.on_prompt("b", p), "", p)
+
+    def test_thread_started_by_the_coordinator_alone_is_gated(self):
+        spawn = '<relay from="coordinator" session="x" reason="spawn"><note>Cut the runs</note></relay>'
+        real = ('<session-context nonce="a">\nBelow is context\n</session-context nonce="a">\n\n<wake reason="spawn">\n  <message '
+                'trigger="true" from="system" trust="principal" role="initiator">You are a Thread Session</message>\n</wake>\n\n')
+        for n, p in enumerate([spawn, real, real + spawn, "<coordinator-relay>\n" + spawn + "</coordinator-relay>",
+                               '<wake reason="mention"><message trigger="true" from="system" trust="principal" role="initiator">'
+                               'x</message>' + spawn + "</wake>"]):
+            s = "sp%d" % n
+            self.assertIn("mcp__hearthbot__post_message", pf.on_prompt(s, p))
+            self.assertIn("post it with", self.call(WRITE, session_id=s))
+            self.call(POST, {"text": NORMAL}, session_id=s)
+            self.assertIsNone(self.call(WRITE, session_id=s))
+            note = '<relay from="coordinator" session="x"><note>Now also fix the page</note></relay>'
+            self.assertEqual(pf.on_prompt(s, note), "")  # same goal, no new words from a person
+            self.assertIsNone(self.call(WRITE, session_id=s))
 
     def test_scheduled_run_shows_plan_as_text(self):
         prompt = "This is " + pf.ROUTINE_MARK + " X. Update the sheet."

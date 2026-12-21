@@ -10,7 +10,8 @@ plan and do it" / "in every single thread and every single run, like in code, in
                     shown: a post_message in a project thread, or plain text in a run or an ordinary session.
 
 The plan is never an approval step, and it never replaces a go that another rule needs. A yes, a stop, or a plain
-question keeps the plan already shown. Helpers (subagents) are not gated; their parent shows the plan.
+question keeps the plan already shown. A thread another Claude
+starts is gated by its opening note; later notes with no new words from a person are not. Helpers (subagents) are not gated; their parent shows the plan.
 Not covered: clicks in a browser or a desktop app, n8n execute_workflow (also used for reads), and Bash beyond
 git/gh/deploy writes. Whether the plan is any good is not something code can judge.
 Self-contained, so other projects can install this one file. Fails open on its own bugs. PLAN_FIRST=off disables it.
@@ -78,6 +79,11 @@ ROUTINE_MARK = "one scheduled run of the routine"
 MSG = re.compile(r'<message(?=[^>]*\btrust="principal")(?=[^>]*\bfrom="human")(?=[^>]*\bid="([^"]+)")[^>]*>(.*?)</message>', re.S)
 CITED = re.compile(r'<cited(?=[^>]*\bauthor="user")(?=[^>]*\bid="([^"]+)")[^>]*>(.*?)</cited>', re.S)
 MACHINE = re.compile(r"<(wake|relay|coordinator-relay|agent-message|task-notification)\b|\[SYSTEM NOTIFICATION|^\s*<system-")
+# Shapes only a project thread's prompts have. The opening prompt puts a long <session-context> block before the wake.
+THREAD = re.compile(r"^<(wake|relay|coordinator-relay|session-context)\b", re.M)
+# A thread started by another Claude: the relay is marked as the spawn, or the opening message has no person behind it.
+SPAWN = re.compile(r'<relay\b[^>]*\breason="spawn"|<message\b(?=[^>]*\bfrom="system")(?=[^>]*\brole="initiator")')
+RELAY = re.compile(r"^<(coordinator-)?relay\b", re.M)
 KEEP = re.compile(r"^\W*(yes|yep|yeah|yup|sure|go|ok(ay)?|approved?|do (it|all|them|that)|send (it|them|all)|ship it|apply( it| all)?"
                   r"|thanks?|thank you|perfect|great|nice|good|cool|stop|pause|hold|wait|cancel|undo|revert|roll ?back"
                   r"|turn (it|that|them) off)\b", re.I)
@@ -146,13 +152,14 @@ def on_prompt(session, prompt):
     run = ROUTINE_MARK in prompt
     new = [(i, t) for i, t in asks(prompt) if not i or i not in st.get("seen", [])]
     st["seen"] = (st.get("seen", []) + [i for i, _ in new if i])[-200:]
-    st["thread"] = st.get("thread", False) or (not run and "<wake " in prompt)
+    st["thread"] = st.get("thread", False) or (not run and bool(THREAD.search(prompt)))
     first = "need" not in st
+    spawned = first and bool(THREAD.search(prompt)) and bool(SPAWN.search(prompt) or RELAY.search(prompt))
     fresh = [t for _, t in new if first or (TASK.search(t) and not KEEP.match(t))]
-    if run or fresh:
+    if run or fresh or spawned:
         st["need"] = True
     save(session, st)
-    if not (run or fresh):
+    if not (run or fresh or spawned):
         return ""
     return SHORT.format(me=os.path.abspath(__file__), where=WHERE_THREAD if st["thread"] else WHERE_TEXT)
 
