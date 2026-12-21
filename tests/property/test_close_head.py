@@ -342,7 +342,7 @@ class Rules(unittest.TestCase):
     def test_dry_run_andy_only_never_coaching_or_send(self, calls):
         v = run(calls, rules=[RULE])
         self.assertTrue(v["rules_in_force"]["dry_run"])
-        self.assertEqual(v["rules_in_force"]["audience"], "andy-only")
+        self.assertEqual(v["rules_in_force"]["audience"], "operations")  # never the sales team (Andy 21 Dec)
         self.assertFalse(v["sends_allowed"])
         self.assertFalse(any("RIF-" in a for a in v["morning_asks"]))  # review not due on 15 Dec
         base = run([{k: x for k, x in c.items() if k != "rules"} for c in calls])

@@ -58,9 +58,9 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
               (a grade the code can't read: counted, never a crash), applied_calls in date order (kill number),
               money_call_booked, cash_from_applied (volume first). A trigger or run with no quote does not count
               (unquoted). Counts are facts, never coaching and never a rate grade (SW-SAMPLE untouched).
-  CH-RULES-AUDIENCE  rules_in_force is dry_run and audience "andy-only" in code: per-closer counts never go to
-              #sales-team or the 8 AM brief / 8:20 scorecard / 10 AM sheet until Andy or Louis says so and this line
-              changes. A rule past its review date = a MORNING ASK with its kill number (R5).
+  CH-RULES-AUDIENCE  rules_in_force is dry_run and audience "operations" in code (Andy 21 Dec: "not put in sales
+              team, but just put it into operations for us"): per-closer counts go to Andy (Asana) and #operations
+              (hidden from the sales team), never #sales-team or the 8 AM brief / 8:20 scorecard / 10 AM sheet. A rule past its review date = a MORNING ASK with its kill number (R5).
   CH-SEND     sends_allowed is always false: the Close head never messages leads or clients and never sends coaching
               or commitments to closers itself (hook H2 blocks send tools in close-head runs).
   CH-ANDY     one card per run, only when there are near-misses with drafts and no Close head card is pending.
@@ -239,7 +239,7 @@ def cash_history(calls, day, back=(2, 1)):
             for k in back]
 
 
-RULES_AUDIENCE = "andy-only"  # CH-RULES-AUDIENCE: change only on Andy's or Louis's typed go
+RULES_AUDIENCE = "operations"  # CH-RULES-AUDIENCE: Andy 21 Dec "not put in sales team, but just put it into operations for us"
 RULE_COUNTS = ("checked", "ungraded", "malformed", "applied", "run", "missed", "unquoted", "deposits_taken",
                "deposit_dollars", "claimed_no_record", "money_call_booked", "cash_from_applied")
 
