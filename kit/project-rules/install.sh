@@ -13,10 +13,11 @@ put() { # src dest
   if [ -e "$2" ]; then echo "kept   $2 (exists)"; else mkdir -p "$(dirname "$2")"; cp "$1" "$2"; echo "added  $2"; fi
 }
 for f in pm_rules.py pm_rules.json test_pm_rules.py weekday_check.py; do put "$KIT/hooks/$f" "$DEST/.claude/hooks/$f"; done
+put "$KIT/../../.claude/hooks/plan_first.py" "$DEST/.claude/hooks/plan_first.py"
 for f in $(cd "$KIT/skills" && find . -type f); do put "$KIT/skills/$f" "$DEST/.claude/skills/${f#./}"; done
 put "$KIT/tools/check.sh" "$DEST/tools/check.sh"
 if [ -e "$DEST/.claude/settings.json" ]; then
-  echo "merge the PreToolUse entries from $KIT/settings.json into $DEST/.claude/settings.json"
+  echo "merge the PreToolUse and UserPromptSubmit entries from $KIT/settings.json into $DEST/.claude/settings.json"
 else
   put "$KIT/settings.json" "$DEST/.claude/settings.json"
 fi

@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Rule PF1, plan first: every task and every run shows its plan, then does it in the same go.
+
+Andy, 21 Dec 2026: "as soon as I give a task, or I want to do something, or I want to look into something, you run
+that. You show me it and run it at the same time. You do this before actually taking actions." / "just show me the
+plan and do it" / "in every single thread and every single run, like in code, in the project, in the repo."
+
+  UserPromptSubmit  a new ask (or a scheduled run) puts the short method in front of Claude and opens the gate.
+  PreToolUse        reading is always free. The first tool that changes something is blocked until the plan is
+                    shown: a post_message in a project thread, or plain text in a run or an ordinary session.
+
+The plan is never an approval step, and it never replaces a go that another rule needs. A yes, a stop, or a plain
+question keeps the plan already shown. Helpers (subagents) are not gated; their parent shows the plan.
+Not covered: clicks in a browser or a desktop app, n8n execute_workflow (also used for reads), and Bash beyond
+git/gh/deploy writes. Whether the plan is any good is not something code can judge.
+Self-contained, so other projects can install this one file. Fails open on its own bugs. PLAN_FIRST=off disables it.
+
+Usage: python3 plan_first.py method    print the full method
+       python3 plan_first.py install   add the hook to ~/.claude/settings.json (skips if already wired)
+       (with a hook event on stdin)    run as the hook
+"""
+import json
+import os
+import re
+import shutil
+import sys
+import time
+
+SHORT = """PLAN FIRST (rule PF1; the owner's standing instruction). Before you change anything for this task:
+1. Pick the size. quick = a question, a lookup, a small fix or edit. normal = most work. big = costly to get wrong \
+or built to be reused (offer, funnel, VSL, ad angle, hire, new system). Don't run a big study on a quick ask.
+2. Study at that size, reading only. quick: just what you need. normal: our own past results and one or two strong \
+examples. big: run `python3 {me} method` and follow all of it.
+3. Show the plan, then carry on in the same turn. Never wait for approval of the plan.
+{where}
+Format (plain words; under 60 words for quick, 150 for normal, 300 for big):
+  **Plan (quick)** what you'll do. Why: the reason.
+  **Plan (normal)** then lines starting Goal: / Why this way: / Steps: / Done when:
+  **Plan (big)** the same, plus Checked: / Copying: (the best example, and our spin) / Could go wrong:
+If the study says the ask is the wrong move, say so in the plan's first line.
+A question that changes nothing needs no plan: just answer it. If the plan changes midway, post what changed and why.
+The plan is not a go. Anything that already needs the owner's go (messages to leads or clients, Discord posts, \
+spend, ads, deletions) still needs it: do the rest and ask for that one step."""
+WHERE_THREAD = ("Where: one mcp__hearthbot__post_message before the first change. If you are the coordinator and a "
+                "thread will do the work, that thread shows the plan.")
+WHERE_TEXT = ("Where: write it as plain text before the first change. In a scheduled run, also put one \"Why:\" line in "
+              "whatever the run reports; don't send an extra message only for the plan.")
+
+METHOD = """FULL METHOD (size: big). Read and research only until the plan is shown.
+
+1. UNDERSTAND THE JOB. What is wanted, who it's for, what it has to make happen, what would make it a failure. List
+   assumptions. Find answers yourself. If something would change the plan and can't be found, ask it in the plan with
+   your best guess and carry on with the guess.
+2. LIST THE DATA BEFORE COLLECTING IT, before the first search. Everything a top expert would want: our own past
+   results and earlier tries, the audience's own words, the best examples and ones that failed, platform rules and
+   limits, what experts disagree about, and at least 3 sources most people wouldn't check. For each: which decision
+   does it change? None means drop it.
+3. COLLECT IT. Our own data first, then outside. Broad, then narrow. Open originals, not summaries. Keep link, date,
+   exact number or quote. Label anything read only as a summary. Never fill a gap with a guess that looks like a fact.
+   Stop when new sources stop changing the answer; if a limit stops you sooner, say what's missing.
+4. STUDY WHO DOES IT BEST. 5 to 10 top performers with proof of results, and at least 3 that failed or did average.
+   What did they do, in what order, what happened? What do winners share that losers DON'T? If both do it, it isn't
+   the reason. Would it work at our size, audience and budget? Is this even the right task?
+5. PICK ONE TO COPY, ADD OUR SPIN. Structure and method, never their words, footage or claims. Compare it with two
+   really different approaches, one unusual. Pick on the result wanted. Say what would change your mind.
+6. SET THE BAR. 5 to 8 pass/fail checks a stranger could run, taken from the examples. Mark any that are opinion.
+7. WRITE THE PLAN. Each step: what's done, what it needs, what it produces, how we know it's right, what if it isn't.
+   The smallest test of the riskiest guess goes first.
+8. AUDIT IT. Reread as a tough expert who didn't write it. Pretend it failed 30 days later: 5 likely reasons, fix
+   each. Reopen the sources behind the biggest claims. Put it next to the best example and fix what's weaker. Repeat
+   until a pass changes nothing, 3 at most.
+9. SHOW THE PLAN in the "Plan (big)" format, with links, each claim marked proven, likely or guess. Put long working
+   in a file and link it. Then start on step 1 of the plan in the same turn.
+WHILE DOING IT. Check each step against the bar and show proof. If something breaks the plan, stop, re-plan, post
+what changed and why. Before calling it done, compare the result with the best example and fix what's weaker."""
+
+ROUTINE_MARK = "one scheduled run of the routine"
+MSG = re.compile(r'<message(?=[^>]*\btrust="principal")(?=[^>]*\bfrom="human")(?=[^>]*\bid="([^"]+)")[^>]*>(.*?)</message>', re.S)
+CITED = re.compile(r'<cited(?=[^>]*\bauthor="user")(?=[^>]*\bid="([^"]+)")[^>]*>(.*?)</cited>', re.S)
+MACHINE = re.compile(r"<(wake|relay|coordinator-relay|agent-message|task-notification)\b|\[SYSTEM NOTIFICATION|^\s*<system-")
+KEEP = re.compile(r"^\W*(yes|yep|yeah|yup|sure|go|ok(ay)?|approved?|do (it|all|them|that)|send (it|them|all)|ship it|apply( it| all)?"
+                  r"|thanks?|thank you|perfect|great|nice|good|cool|stop|pause|hold|wait|cancel|undo|revert|roll ?back"
+                  r"|turn (it|that|them) off)\b", re.I)
+TASK = re.compile(r"\b(make|build|fix|change|set|add|remove|delete|publish|update|turn|switch|move|send|launch|raise|cut"
+                  r"|create|put|write|draft|run|start|ship|edit|look into|look at|research|study|find|figure out|audit"
+                  r"|check|plan|review|analy[sz]e|compare|test|want|need|let'?s|design|clean|organi[sz]e|do)\b", re.I)
+
+FREE = re.compile(r"^mcp__(hearthbot|memory|Jeremy_AI[^_]*|claude-in-chrome|plugin_browser-use_browser-use|StefanBrain)__"
+                  r"|^mcp__remote-devices__(?!device_commit_files|create_artifact|update_artifact)"
+                  r"|^mcp__[^_].*__(submit_feedback|feedback_submit|set_user_context|claim_routine_run|send_later)$")
+READ = re.compile(r"^([a-z]+-)?(public_)?(get|list|search|read|find|fetch|query|describe|preview|check|estimate|lookup)(?![a-z])", re.I)
+VERB = re.compile(r"(^|[-_])(create|update|delete|send|publish|unpublish|edit|modify|append|remove|archive|restore|insert|write"
+                  r"|move|merge|reply|forward|trash|upload|deploy|schedule|cancel|refund|pause|resume|activate|deactivate|add"
+                  r"|set|duplicate|rename|replace|record|apply|grant|revoke|enroll|generate|operate|commit|start|fire|import"
+                  r"|submit|link|unlink|batch|copy|share|verify|complete)(?=$|[-_])", re.I)
+BASH_WRITE = re.compile(r"\bgit\s+(-C\s+\S+\s+)?(commit|push)\b|\bgh\s+api\b[^\n]*(-X|--method)\s*(POST|PUT|PATCH|DELETE)\b"
+                        r"|\b(netlify|vercel|wrangler|firebase)\s+(deploy|publish|--prod)\b", re.I)
+SCRATCH = re.compile(r"/scratchpad/|^/tmp/|/(progress|checks)\.md$")
+
+WAIT = float(os.environ.get("PLAN_FIRST_WAIT", "3"))
+HEAD = re.compile(r"^\W*plan\s*\((quick|normal|big)\)", re.I | re.M)
+NEEDS = {"quick": ["why"], "normal": ["goal", "why", "steps", "done when"],
+         "big": ["goal", "why", "steps", "done when", "checked", "copying", "could go wrong"]}
+
+
+def state_path(session):
+    base = os.environ.get("PLAN_FIRST_DIR") or os.path.join(os.path.expanduser("~"), ".claude", "plan-first")
+    return os.path.join(base, (re.sub(r"[^\w-]", "", str(session or ""))[:80] or "unknown") + ".json")
+
+
+def load(session):
+    try:
+        with open(state_path(session), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save(session, st):
+    path = state_path(session)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(st, f)
+
+
+def plan_gap(text):
+    """None when text holds a complete plan, else what is missing."""
+    m = HEAD.search(text or "")
+    if not m:
+        return "no line starting \"Plan (quick)\", \"Plan (normal)\" or \"Plan (big)\""
+    size, body = m.group(1).lower(), text[m.start():]
+    missing = [n for n in NEEDS[size] if not re.search(r"\b" + n + r"\b[^:\n]{0,30}:", body, re.I)]
+    return "Plan (%s) is missing: %s" % (size, ", ".join(n + ":" for n in missing)) if missing else None
+
+
+def asks(prompt):
+    """[(id, words)] of a person's messages in this prompt. Bots, relays and notifications are not asks."""
+    found = [(i, t.strip()) for i, t in MSG.findall(prompt) + CITED.findall(prompt)]
+    if not found and not MACHINE.search(prompt) and prompt.strip():
+        found = [("", prompt.strip())]
+    return found
+
+
+def on_prompt(session, prompt):
+    st = load(session)
+    run = ROUTINE_MARK in prompt
+    new = [(i, t) for i, t in asks(prompt) if not i or i not in st.get("seen", [])]
+    st["seen"] = (st.get("seen", []) + [i for i, _ in new if i])[-200:]
+    st["thread"] = st.get("thread", False) or (not run and "<wake " in prompt)
+    first = "need" not in st
+    fresh = [t for _, t in new if first or (TASK.search(t) and not KEEP.match(t))]
+    if run or fresh:
+        st["need"] = True
+    save(session, st)
+    if not (run or fresh):
+        return ""
+    return SHORT.format(me=os.path.abspath(__file__), where=WHERE_THREAD if st["thread"] else WHERE_TEXT)
+
+
+def changes_something(tool, inp):
+    if tool == "Bash":
+        # quoted heredoc bodies are data being written to a file, not commands
+        return bool(BASH_WRITE.search(re.sub(r"<<-?\s*'(\w+)'.*?\n\1\b", "", inp.get("command") or "", flags=re.S)))
+    if tool in ("Edit", "Write", "NotebookEdit"):
+        return not SCRATCH.search(inp.get("file_path") or inp.get("notebook_path") or "")
+    if tool == "mcp__GoHighLevel__execute_operation":
+        return bool(re.search(r"create|update|delete|send|publish|upsert|add|remove|\b(post|put|patch)\b", json.dumps(inp), re.I))
+    if not tool.startswith("mcp__") or FREE.search(tool):
+        return False
+    name = tool.split("__")[-1]
+    return not READ.search(name) and bool(VERB.search(name))
+
+
+def said_since_ask(path):
+    """Assistant text since the last person/run prompt, or None when the transcript holds no messages."""
+    if not path or not os.path.exists(path):
+        return None
+    out, seen = [], False
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            m = o.get("message") if isinstance(o, dict) else None
+            if not isinstance(m, dict):
+                continue
+            seen = True
+            c = m.get("content")
+            blocks = c if isinstance(c, list) else [{"type": "text", "text": c or ""}]
+            text = "\n".join(b.get("text") or "" for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+            if o.get("type") == "assistant":
+                out.append(text)
+            elif ROUTINE_MARK in text or any(TASK.search(t) and not KEEP.match(t) for _, t in asks(text)):
+                out = []
+    return "\n".join(out) if seen else None
+
+
+def on_tool(data):
+    session, tool, inp = data.get("session_id"), data.get("tool_name") or "", data.get("tool_input") or {}
+    if data.get("agent_id"):
+        return None
+    st = load(session)
+    if not st.get("need"):
+        return None
+    if tool in ("mcp__hearthbot__post_message", "mcp__hearthbot__edit_message"):
+        if plan_gap(inp.get("text")) is None:
+            st["need"] = False
+            save(session, st)
+        return None
+    if not changes_something(tool, inp):
+        return None
+    where = "post it with mcp__hearthbot__post_message"
+    gap = "none posted since the latest ask"
+    if not st.get("thread"):
+        said = said_since_ask(data.get("transcript_path"))
+        if said is None:  # nothing to read, so nothing to judge
+            return None
+        gap = plan_gap(said)
+        # The text written just before this call can reach the transcript a moment late (seen live, 21 Dec).
+        end = time.monotonic() + WAIT
+        while gap and time.monotonic() < end:
+            time.sleep(0.2)
+            gap = plan_gap(said_since_ask(data.get("transcript_path")) or "")
+        if gap is None:
+            st["need"] = False
+            save(session, st)
+            return None
+        where = "write it as plain text"
+    return ("PF1: show the plan before the first change (" + gap + "). Now " + where + ", then repeat this call in the "
+            "same turn; don't wait for approval. Small job: \"**Plan (quick)** <what>. Why: <reason>.\" Otherwise "
+            "\"**Plan (normal)**\" with Goal:, Why this way:, Steps:, Done when: (big adds Checked:, Copying:, Could go "
+            "wrong:). It doesn't replace a go that another rule needs.")
+
+
+def install(home=None):
+    home = home or os.path.expanduser("~")
+    d = os.path.join(home, ".claude")
+    os.makedirs(d, exist_ok=True)
+    settings, me = os.path.join(d, "settings.json"), os.path.join(d, "plan_first.py")
+    cfg = {}
+    if os.path.exists(settings):
+        with open(settings, encoding="utf-8") as f:
+            cfg = json.load(f)
+    if "plan_first.py" in json.dumps(cfg):
+        return "already wired in " + settings
+    if os.path.abspath(__file__) != os.path.abspath(me):
+        shutil.copy(os.path.abspath(__file__), me)
+    entry = {"type": "command", "command": "python3 \"%s\"" % me, "timeout": 10}
+    hooks = cfg.setdefault("hooks", {})
+    hooks.setdefault("PreToolUse", []).append({"matcher": ".*", "hooks": [entry]})
+    hooks.setdefault("UserPromptSubmit", []).append({"hooks": [entry]})
+    if os.path.islink(settings):
+        os.unlink(settings)
+    with open(settings, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2)
+    return "installed in " + settings
+
+
+def main():
+    if len(sys.argv) > 1:
+        print({"method": lambda: METHOD, "install": install}.get(sys.argv[1], lambda: __doc__.split("Usage:")[1])())
+        return 0
+    raw = "" if sys.stdin.isatty() else sys.stdin.read()
+    if not raw.strip():
+        print("Usage:" + __doc__.split("Usage:")[1].rstrip())
+        return 0
+    if os.environ.get("PLAN_FIRST") == "off":
+        return 0
+    try:
+        data = json.loads(raw)
+        if data.get("hook_event_name") == "UserPromptSubmit":
+            text = on_prompt(data.get("session_id"), data.get("prompt") or "")
+            if text:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}))
+            return 0
+        reason = on_tool(data)
+    except Exception:
+        return 0
+    if reason:
+        print(reason, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -8,6 +8,7 @@ Reusable project-management rules for Claude projects: paste-ready instructions 
 | `hooks/pm_rules.py` | PreToolUse hook. Blocks a tool call that breaks a rule and says what to do instead (rules P2 P2b P3 P5 K1 K2 K3 A1 C1 D1 W1 W2, plus your own gates G* and banned phrases B*). Fails open on its own bugs. |
 | `hooks/pm_rules.json` | Per-project settings: owner name, knowledge-base tools, outbound-message tools, gates, banned phrases. |
 | `hooks/weekday_check.py` | Blocks a thread message whose weekday doesn't match its date ("Mon 13 Oct" when it's a Tuesday). Time zone: `PM_TZ` env, default America/New_York. |
+| `.claude/hooks/plan_first.py` (repo root, copied by `install.sh`) | Rule PF1: every task shows its plan before the first change, then carries on without waiting. |
 | `hooks/test_pm_rules.py` | Tests for the hook. |
 | `skills/long-task` | checks.md / progress.md for live-system or multi-sitting tasks (`taskfiles.py init|lint`). |
 | `skills/flywheel` | Lessons log and eval library for corrections (`lessons.py add|repeats|lint|eval-lint|eval-tasks`). |
@@ -18,7 +19,7 @@ Reusable project-management rules for Claude projects: paste-ready instructions 
 ## Install in another project
 
 1. Attach a GitHub repo to the Claude project (Project settings, repositories).
-2. From a checkout of this repo: `sh kit/project-rules/install.sh /path/to/that-repo`. It never overwrites a file; if the repo already has `.claude/settings.json`, merge the two PreToolUse entries from `settings.json` by hand.
+2. From a checkout of this repo: `sh kit/project-rules/install.sh /path/to/that-repo`. It never overwrites a file; if the repo already has `.claude/settings.json`, merge the hook entries from `settings.json` by hand.
 3. Edit `.claude/hooks/pm_rules.json` in that repo:
    - `owner`: the name used in block messages.
    - `kb`: your knowledge-base write tools, the change-log tool and row pattern, the create tool and search tools. The defaults are Slite. Empty lists turn K1/K3 off.
