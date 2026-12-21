@@ -9,4 +9,5 @@ python3 tools/lint_repo.py
 HYPOTHESIS_PROFILE=ci python3 -m unittest discover -s tests -q
 python3 .claude/hooks/test_weekday_check.py -q
 python3 .claude/hooks/test_project_rules.py -q
+python3 .claude/hooks/test_plan_first.py -q
 python3 kit/project-rules/hooks/test_pm_rules.py -q
