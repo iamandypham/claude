@@ -9,6 +9,12 @@ with no booking as long as its verified and attribution is correct").
                drop, leads behind pace by noon once a day). Baseline rows (owner "none") never wake anything.
   SW-PENDING   (Andy 15 Dec: "the data head didn't immediately wake") the sentinel's 5-min poll ("Undispatched?") fires
                the dispatcher when a head-pushed event (an [X→Y] hq_card) has no swarm_dispatch row, at most every 20 min.
+  SW-DATABLOCK (Andy 21 Dec 2026: "If that's a constraint, why isn't that immediately being fixed? Why doesn't it
+               immediately wake that to fix that?") the sentinel's hourly Decide writes a data_block event owned by the
+               Data head whenever the record fails a truth-gate check it can see (TG-HEALTH, TG-FRESH, TG-UNKNOWN,
+               TG-COVER; same thresholds as truth_gate.py), once per reason set per ET day. Real event? then fires the
+               dispatcher, so the Data head wakes within the hour of the block instead of at its next daily run, and
+               no longer depends on a head's once-a-week [X→Data] card.
   SW-DISPATCH  the hourly dispatcher task (trig_01Ev3M5xUf6RvEtWwEJrbsVH, fresh session) runs `sentinel.py dispatch`
                and fires ONLY the owning head's own event task (HEAD_TRIGGERS), one wake per head per hour carrying all
                its pending events, never the coordinator (COORDINATOR_TRIGGERS, hook H5). Events older than 24h expire.
@@ -77,7 +83,8 @@ HQ_LABEL_OWNER = {"Ads": "ads-head", "Show": "show-head", "Close": "close-head",
                   "Data": "data-head"}  # Data added 14 Dec: [Ads→Data] card 1221451356746961 made no event
 SIGNAL_OWNER = {"kill_line": "ads-head", "leads_pace": "ads-head", "test_booking": "ads-head", "cpbc_band": "ads-head",
                 "roas_band": "ads-head", "payment": "cash-head", "hq_card": None,  # hq_card: owner = card's target head
-                "cpbc_baseline": "none", "roas_baseline": "none", "rerun": None}  # rerun: owner = the head named
+                "cpbc_baseline": "none", "roas_baseline": "none", "rerun": None,
+                "data_block": "data-head"}  # SW-DATABLOCK 21 Dec: truth gate blocked on data -> Data head now  # rerun: owner = the head named
 PRIORITY = ["kill_line", "test_booking", "leads_pace", "cpbc_band", "roas_band", "payment", "hq_card", "rerun"]
 EXPIRE_H = 24
 # SW-RERUN (15 Dec): one wake per head per ET hour is the real ceiling (event task claims by hour; the builder refreshes
