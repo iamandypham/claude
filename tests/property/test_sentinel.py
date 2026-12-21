@@ -17,6 +17,7 @@ sys.path.insert(0, HERE)
 import n8n_node  # noqa: E402
 import sentinel  # noqa: E402
 import swarm  # noqa: E402
+import truth_gate  # noqa: E402
 
 needs_luxon = unittest.skipUnless(n8n_node.node_available() and n8n_node.luxon_available(),
                                   "luxon missing: npm install --prefix tests")
@@ -416,11 +417,16 @@ class ExecutorNodes(unittest.TestCase):
 SEN = "BeiqAgsXeOCRoDZN"
 
 
-def record(ads=(), fresh="verified", cpbc=291.47, cash=18000, spend=19921.72, age_min=6, tamper=False, leads=None):
+def record(ads=(), fresh="verified", cpbc=291.47, cash=18000, spend=19921.72, age_min=6, tamper=False, leads=None,
+           health=None, bookings_7d=None, unknown_7d=None, sets=()):
     import hashlib
-    nums = {"ads": list(ads), "sets": [], "account": {"cpbc_7d": cpbc}, "leads_today": leads,
+    nums = {"ads": list(ads), "sets": list(sets), "account": {"cpbc_7d": cpbc}, "leads_today": leads,
             "tracker": {"synced_hours_ago": 1, "cash_mtd": cash, "spend_mtd": spend},
             "freshness": {"spend": fresh, "bookings": fresh, "meta_status": fresh}}
+    if health is not None:
+        nums["health"] = health
+    if bookings_7d is not None:
+        nums["tracker"].update({"bookings_7d": bookings_7d, "unknown_bookings_7d": unknown_7d or 0})
     nj = json.dumps(nums)
     stamp = hashlib.sha256(nj.encode()).hexdigest()
     return {"numbers_json": nj, "stamp": stamp, "record_hash": ("0" * 64 if tamper else stamp),
@@ -501,6 +507,32 @@ class SentinelDecide(unittest.TestCase):
         evs, _ = decide(rec, now=now)
         fired = [e for e in evs if e["signal"] == "leads_pace"]
         self.assertEqual(len(fired), 1 if 12 <= hour_et < 17 else 0)
+
+    def test_data_block_wakes_data_head_once_a_day(self):
+        """SW-DATABLOCK (Andy 21 Dec): 8 of 37 unsourced (21.6%) wakes the Data head; 2 of 37 does not."""
+        evs, _ = decide(record(leads=8, health=80, bookings_7d=37, unknown_7d=8))
+        blk = [e for e in evs if e["signal"] == "data_block"]
+        self.assertEqual(len(blk), 1)
+        self.assertEqual(blk[0]["owner"], "data-head")
+        self.assertIn("TG-UNKNOWN 8/37", blk[0]["summary"])
+        again, _ = decide(record(leads=8, health=80, bookings_7d=37, unknown_7d=8), recent=[{**e, "test": False} for e in evs])
+        self.assertFalse([e for e in again if e["signal"] == "data_block"])  # same reasons, same day: no second wake
+        worse, _ = decide(record(leads=8, health=60, bookings_7d=37, unknown_7d=8), recent=[{**e, "test": False} for e in evs])
+        self.assertEqual(len([e for e in worse if e["signal"] == "data_block"]), 1)  # a new reason wakes it again
+        ok, _ = decide(record(leads=8, health=80, bookings_7d=37, unknown_7d=2))
+        self.assertFalse([e for e in ok if e["signal"] == "data_block"])
+        self.assertEqual(sentinel.SIGNAL_OWNER["data_block"], "data-head")
+
+    @given(st.integers(0, 100), st.integers(1, 60), st.integers(0, 60), st.integers(0, 40), st.integers(0, 40))
+    @settings(max_examples=40, deadline=None)
+    def test_data_block_matches_truth_gate(self, health, bk, unk, tr, cx):
+        """Sentinel data_block fires exactly when truth_gate.py would block on health / unknown / coverage."""
+        unk = min(unk, bk)
+        sets = [{"id": "1", "bookings_14d": tr, "callix_bookings_14d": cx}]
+        evs, _ = decide(record(leads=8, health=health, bookings_7d=bk, unknown_7d=unk, sets=sets))
+        fired = bool([e for e in evs if e["signal"] == "data_block"])
+        expect = health < truth_gate.HEALTH_MIN or unk / bk > truth_gate.UNKNOWN_MAX or (cx > 0 and tr / cx < truth_gate.COVER_MIN)
+        self.assertEqual(fired, expect)
 
     def test_dispatcher_fires_only_on_real_head_events(self):  # sentinel -> dispatcher API fire (14 Dec 03:40Z)
         def fire(items, mode="production"):
