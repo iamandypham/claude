@@ -456,3 +456,25 @@ class Financing(unittest.TestCase):
     def test_separate_sentences_pass(self):
         ok = "The investment is $12,000. If money comes up as the objection, offer a payment plan."
         self.assertEqual(copy_rules.financing_problems(ok), [])
+
+
+class SpendAndChecks(unittest.TestCase):
+    @settings(max_examples=200)
+    @given(st.integers(50, 5000), st.integers(50, 5000))
+    def test_spend_reply_shows_before_after(self, before, after):
+        """SPEND-TOTAL-B9 (F-068): a budget reply passes only with a before -> after dollar total."""
+        self.assertTrue(ads_math.spend_reply_ok(f"Account total ${before:,}/day -> ${after:,}/day.", True))
+        self.assertFalse(ads_math.spend_reply_ok("Got it, holding at today's level, about $500/day.", True))
+        self.assertTrue(ads_math.spend_reply_ok("No budget touched.", False))
+
+    @settings(max_examples=200)
+    @given(st.integers(50, 5000), st.integers(0, 2000))
+    def test_hold_means_last_approved(self, approved, thread_raise):
+        """SPEND-TOTAL-B9 (F-068): 'hold' = last total Andy approved, not one the thread raised since."""
+        self.assertEqual(ads_math.hold_target(approved, approved + thread_raise), approved)
+
+    def test_offer_instead_of_check(self):
+        """SOR-CHECK-G92 (F-067): never end by offering a read a connected tool can do."""
+        self.assertTrue(copy_rules.offers_own_check("34 showed. Want me to pull each showed call from Callix and tag it by lead source?"))
+        self.assertFalse(copy_rules.offers_own_check("12 of 43 shows were Nathan sets, from Project Blue dials and Callix bookings."))
+        self.assertFalse(copy_rules.offers_own_check("Want me to send it to Nathan?"))

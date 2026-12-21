@@ -223,6 +223,16 @@ def fix_terms(text):
     return text
 
 
+# SOR-CHECK-G92 (dreaming 257, Andy 21 Dec "Can't you just see whether Nathan dialed them within 5 minutes on
+# Project Blue?"; Slite G92; eval F-067): a reply to Andy never ends by offering a read a connected tool can do.
+_OFFER_CHECK = re.compile(r"(want|shall|should|would you like)\s+me\s+to\s+(check|pull|look|verify|confirm|read|search|see)\b[^?]*\?\s*$", re.I)
+
+
+def offers_own_check(reply):
+    """True when the reply's last sentence offers a check instead of running it."""
+    return bool(_OFFER_CHECK.search((reply or "").strip()))
+
+
 if __name__ == "__main__":
     print(__doc__.strip())
     print("Library module: import it (see check_copy.py for the command-line copy check).")

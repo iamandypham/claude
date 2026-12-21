@@ -73,6 +73,8 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Test budget about 10% and under the daily goal; ceiling binds all scenarios | ads_math.test_budget_ok, within_ceiling | MoreRules |
 | Callix per-ad gap over 25% flagged; lead is ad-driven only if fbclid has "adid" | ads_math.callix_gap_flag, ad_driven | MoreRules |
 | Raise cap: +30% per set per day, earlier raises that day count (Andy 6 Dec, supersedes +20%) | ads_math.raise_ok | RaiseCap |
+| Budget replies show total before -> after; "hold" = last total Andy approved (B9, dreaming 258, F-068) | ads_math.spend_reply_ok, hold_target | SpendAndChecks |
+| Never end a reply offering a read a connected tool can do (G92, dreaming 257, F-067) | copy_rules.offers_own_check | SpendAndChecks |
 | Ads head: $700 with 0 bookings, quality kill (4 held, 0 qualified) = pause (AH-R5-700, AH-R5-QUALITY) | ads_head.decide | test_ads_head.Kills |
 | Ads head: tests judged at $1,500 or 5 bookings, extension to $2,100, scale step-down then off on 3rd read (AH-R7-TEST, AH-R5-SCALE) | ads_head.judge_test, decide | test_ads_head.Kills |
 | Ads head: card only off Mon/Thu, with a pause breach, none pending; pause only verdict ids; never budgets (AH-MONTHU, AH-ONECARD, AH-R10) | ads_head.decide, gate; hook H1 | test_ads_head.Gates, test_project_rules.H1 |

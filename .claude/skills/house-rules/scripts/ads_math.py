@@ -15,6 +15,7 @@
       shows since we paid for the bookings but didnt take it". Show rate = showed / all decided bookings (showed +
       no-show + cancelled, reschedules included); unknown is still left out. cancel_rate = cancelled / the same.
 """
+import re
 import math
 
 SCALE_UNDER = 300.0
@@ -116,6 +117,25 @@ RAISE_CAP = 0.30
 def raise_ok(start_of_day_budget, new_budget):
     """The cap only; the booking conditions for a raise are checked separately (rulebook R4)."""
     return new_budget <= start_of_day_budget * (1 + RAISE_CAP) + 1e-9
+
+
+# SPEND-TOTAL-B9 (dreaming 258, Andy 21 Dec "Wait, 500 a day?"; Slite B9; eval F-068): a reply that touches a
+# budget states the account total per day before -> after, and "hold spend" means the last total Andy approved,
+# never a total the thread itself raised since.
+_BUDGET_WORDS = re.compile(r"\b(budget|spend|/day|per day|a day|raise|cut)\b", re.I)
+_BEFORE_AFTER = re.compile(r"\$\s?[\d,]+(?:\.\d+)?\s*(?:/day|per day|a day)?\s*(?:->|\u2192|to)\s*\$\s?[\d,]+", re.I)
+
+
+def spend_reply_ok(text, budget_changed):
+    """A reply about a budget change passes only if it shows a before -> after dollar total."""
+    if not budget_changed:
+        return True
+    return bool(_BEFORE_AFTER.search(text or ""))
+
+
+def hold_target(last_approved_total, current_total):
+    """'Hold spend' holds at the last total Andy approved; a rise the thread made since does not count."""
+    return float(last_approved_total)
 
 
 if __name__ == "__main__":
