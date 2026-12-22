@@ -3,12 +3,26 @@
 Rule 167 (dreaming, Andy 4 Dec) + eval F-041: the fit re-engage blast reached 15 contacts carrying GHL suppression
 tags because the list builder checked buyers only. Every outreach list goes through exclusion_reasons().
 Buyers are matched by email, phone AND name (Callix payments miss some buyers; CS Dashboard Clients tab adds them).
+
+OB1 (dreaming 259, Andy "all" 22 Dec): hook OB1 blocks a bulk lead send unless this check passed for the people in it.
+usage: outreach.py check CONTACTS.json BUYERS.json RESULT.json
+  CONTACTS  list, or {"contacts": [...]}: id (or contactId), email, phone, name, tags, dnd, stage, appointments (ISO dates).
+            Read them live from GHL the same day. A row without tags or dnd is held: it was never checked.
+  BUYERS    list of {source, email, phone, name}. source is "cs_dashboard" (CS Dashboard Clients tab) or "payments"
+            (Callix linked + unlinked). Both sources are required, at least 10 rows each.
+  RESULT    where to write who may be sent to and who is held, with reasons. Lead data: never inside this repo.
+Use full literal paths, so the hook can find RESULT.
 """
 import datetime as dt
+import json
+import os
 import re
+import sys
+from zoneinfo import ZoneInfo
 
 SUPPRESS_TAGS = {"unsubscribed", "reactivation-do-not-send", "blast-suppress", "suppress-optout-dnd",
-                 "suppress-negative-reply", "do-not-contact", "bf-gmail-stop", "jay-remove-from-blasts"}
+                 "suppress-negative-reply", "do-not-contact", "bf-gmail-stop", "jay-remove-from-blasts",
+                 "blast-exclude-hiring", "setter-dq"}  # hiring + setter-dq: 3 job applicants got the 21 Dec Christmas text
 CUSTOMER_TAGS = {"customer-dfy", "closed-dfy", "customer-lt", "blast-exclude-customer"}
 WON_STAGES = {"won"}
 
@@ -70,6 +84,50 @@ def split(contacts, buyers, today):
     return [c for c, _ in send], held
 
 
+BUYER_SOURCES = ("cs_dashboard", "payments")
+MIN_BUYERS = 10  # a real pull has far more; fewer means the read failed
+
+
+def check(contacts, buyers, now):
+    """OB1 result for one list. Raises ValueError when the buyers list can't be trusted."""
+    counts = {s: sum(1 for b in buyers if b.get("source") == s and any(buyer_index([b]).values())) for s in BUYER_SOURCES}
+    short = [s for s, n in counts.items() if n < MIN_BUYERS]
+    if short:
+        raise ValueError(f"buyers from {', '.join(short)}: under {MIN_BUYERS} usable rows (got {counts}); pull both sources first")
+    idx, today = buyer_index(buyers), now.astimezone(ZoneInfo("America/New_York")).date()
+    send, held = [], []
+    for c in contacts:
+        row = {"id": str(c.get("id") or c.get("contactId") or ""), "email": norm_email(c.get("email")), "phone": norm_phone(c.get("phone"))}
+        why = exclusion_reasons(c, idx, today)
+        if not isinstance(c.get("tags"), list) or not isinstance(c.get("dnd"), bool):
+            why.append("tags or dnd not read")
+        if not any(row.values()):
+            why.append("no id, email or phone")
+        (held if why else send).append(dict(row, reasons=why) if why else row)
+    return {"rule": "OB1", "checked_at": now.isoformat(), "buyers": counts, "send": send, "held": held}
+
+
+def main(argv):
+    if len(argv) != 5 or argv[1] != "check":
+        print(__doc__.strip())
+        return 2
+    contacts, buyers = (json.load(open(p, encoding="utf-8")) for p in argv[2:4])
+    contacts = contacts["contacts"] if isinstance(contacts, dict) else contacts
+    out = os.path.abspath(argv[4])
+    repo = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), *[os.pardir] * 4))
+    if out.startswith(repo + os.sep):
+        print("not written: RESULT holds lead data and this repo is not the place for it")
+        return 1
+    try:
+        res = check(contacts, buyers, dt.datetime.now(dt.timezone.utc))
+    except ValueError as e:
+        print(f"not written: {e}")
+        return 1
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(res, f, indent=1)
+    print(f"OK to send: {len(res['send'])}. Held: {len(res['held'])}. Buyers checked: {res['buyers']}. {out}")
+    return 0
+
+
 if __name__ == "__main__":
-    print(__doc__.strip())
-    print("Library module: import it (see check_copy.py for the command-line copy check).")
+    sys.exit(main(sys.argv))

@@ -21,6 +21,10 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
   A1  (needs a real wake from Andy/Louis, read by principal_info; dreaming 236) Texts and emails out (Project Blue / Gmail / GHL conversations send): only in a session
       where Andy or Louis wrote (a principal message). Routine runs and thread-to-thread asks
       never message people on their own.
+  OB1 Bulk lead sends (dreaming 259, Andy "all" 22 Dec; F-041 repeated 4 + 21 Dec): from the 6th different person
+      messaged in a session (Project Blue, Gmail send/forward, GHL conversation sends and workflow enrolments), each one
+      must be on the "send" list of an outreach.py check from the last 24 h; a "held" person is always blocked; a GHL
+      campaign schedule/send needs a check first. Doesn't replace A1 or anyone's go. Not covered: sends made inside n8n.
   C1  git commit: sh tools/check.sh must pass first (CLAUDE.md).
   K2  post_message / edit_message saying something is missing, not created, never ran or at zero
       must name the check it rests on ("checked ...", a read-back, an execution id) or say
@@ -893,7 +897,9 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
         problem = _swarm().moves_problem(head, body, v)
         if problem:
             missing.append("on the run card, " + problem)
-    drafts = [i for n, i in uses if n == "mcp__Asana__create_tasks" and "DRAFT" in json.dumps(i)]
+    # the card's NAME, not its notes: a run card saying "DRAFTS: no new ones" is not a draft (dreaming 260, 22 Dec)
+    drafts = [t for n, i in uses if n == "mcp__Asana__create_tasks" for t in (i.get("tasks") or [i])
+              if isinstance(t, dict) and re.search(r"\bDRAFT\b", str(t.get("name") or ""))]
     if drafts and not any(n.endswith("__execute_workflow") and i.get("workflowId") == STATUS_WF
                           and ((i.get("inputs") or {}).get("webhookData") or {}).get("body", {}).get("kind") == "draft"
                           and _swarm().draft_post_ok(((i.get("inputs") or {}).get("webhookData") or {})
@@ -1441,7 +1447,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text) or k4(tool, inp, uses, text=text) or k5(tool, inp)
               or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or h8(tool, inp, uses, text=text) or h9(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
-              or ak1(tool, inp, said) or sc1(tool, inp, uses) or cl1(tool, inp, uses, text) or dc1(tool, inp) or tc1(tool, inp)
+              or ob1(tool, inp, uses) or ak1(tool, inp, said) or sc1(tool, inp, uses) or cl1(tool, inp, uses, text) or dc1(tool, inp) or tc1(tool, inp)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason
@@ -1527,6 +1533,99 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
             tail = (r.stdout + r.stderr).strip().splitlines()[-15:]
             return "C1: sh tools/check.sh failed; fix it before committing.\n" + "\n".join(tail)
     return None
+
+
+# OB1: bulk lead sends need today's exclusion check
+OB1_FREE = 5  # one-to-one follow-ups; the 6th different person in a session makes it a bulk send
+OB1_HOURS = 24
+OB1_SEND = re.compile(r"^mcp__(Project_Blue__(send_message|send_group_message|enroll_contact_in_flow)"
+                      r"|Gmail__(send_message|forward))$")  # Gmail reply = answering someone who wrote
+GHL_MSG = re.compile(r"\bsend[-_ a-z]*(message|sms|email)", re.I)  # not GHL_SEND, which also matches message reads
+GHL_ENROLL = re.compile(r"add[-_ ]?contact[-_ ]?to[-_ ]?(workflow|campaign)", re.I)
+GHL_CAMPAIGN = re.compile(r"(schedule|send|resume)[-_ ]?(email[-_ ]?)?campaign", re.I)
+RECIPIENT_KEY = re.compile(r"^(contact_?ids?|to|to_?numbers?|phone(_?number)?|emails?|email_?to|recipients?|numbers?|cc|bcc)$", re.I)
+
+
+def _op(inp):
+    return " ".join(str(inp.get(k) or "") for k in ("operation", "operationId", "operation_id", "name"))
+
+
+def recipients(inp):
+    """Normalised people a send call names: GHL contact id, email or last 10 phone digits. Our own addresses are left out."""
+    found, stack = set(), [(None, inp)]
+    while stack:
+        key, x = stack.pop()
+        if isinstance(x, str) and x.lstrip()[:1] in "{[":
+            try:
+                x = json.loads(x)
+            except ValueError:
+                pass
+        if isinstance(x, dict):
+            stack.extend(x.items())
+        elif isinstance(x, list):
+            stack.extend((key, y) for y in x)
+        elif isinstance(x, (str, int)) and key and RECIPIENT_KEY.match(key):
+            for part in re.split(r"[,;]", str(x)):
+                mail = re.search(r"[\w.+-]+@[\w.-]+", part)
+                digits = re.sub(r"\D", "", part)
+                if mail:
+                    if not mail.group(0).lower().endswith("@businessgrowr.com"):
+                        found.add(mail.group(0).lower())
+                elif re.fullmatch(r"[A-Za-z0-9]{20}", part.strip()):
+                    found.add(part.strip())
+                elif len(digits) >= 10:
+                    found.add(digits[-10:])
+    return found
+
+
+def is_lead_send(tool, inp):
+    if tool == "mcp__GoHighLevel__execute_operation":
+        return bool(GHL_ENROLL.search(_op(inp)) or GHL_MSG.search(_op(inp)))
+    return bool(OB1_SEND.match(tool))
+
+
+def ob1_results(uses, now=None):
+    """Today's outreach.py check results this session wrote."""
+    now, out = now or datetime.datetime.now(datetime.timezone.utc), []
+    for n, i in uses:
+        cmd = (i.get("command") or "") if n == "Bash" else ""
+        for m in re.finditer(r"outreach\.py[\"']?\s+check\s+\S+\s+\S+\s+[\"']?([^\s\"';|&]+)", cmd):
+            try:
+                with open(m.group(1), encoding="utf-8") as f:
+                    r = json.load(f)
+                age = now - datetime.datetime.fromisoformat(r["checked_at"])
+                if r.get("rule") == "OB1" and datetime.timedelta(0) <= age <= datetime.timedelta(hours=OB1_HOURS):
+                    out.append(r)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+    return out
+
+
+def ob1(tool, inp, uses, now=None):
+    """OB1: no bulk text or email before its list passed the exclusion check (dreaming 259, Andy "all" 22 Dec)."""
+    campaign = tool == "mcp__GoHighLevel__execute_operation" and bool(GHL_CAMPAIGN.search(_op(inp)))
+    if not campaign and not is_lead_send(tool, inp):
+        return None
+    how = ("Pull the people live from GHL and the buyers from both the CS Dashboard Clients tab and Callix payments, run "
+           "`python3 .claude/skills/house-rules/scripts/outreach.py check CONTACTS.json BUYERS.json RESULT.json` with full "
+           "literal paths, and send only to its \"send\" list. This is a check, not a go: the send still needs Andy's or Louis's.")
+    results = ob1_results(uses, now)
+    if campaign:
+        return None if results else ("OB1: this campaign goes to a whole list, and that list has no exclusion check from the "
+                                     "last 24 hours in this session. " + how + " Give everyone on \"held\" the campaign's "
+                                     "exclude tag before scheduling.")
+    people = recipients(inp)
+    keys = lambda r, part: {v for p in r.get(part, []) for v in (p.get("id"), p.get("email"), p.get("phone")) if v}
+    if people & set().union(*(keys(r, "held") for r in results)):
+        return "OB1: this person is on the \"held\" list of the exclusion check (client, buyer, applicant, opted out or booked). Don't send."
+    before = set().union(*(recipients(i) for n, i in uses if is_lead_send(n, i)))
+    if len(before | people) <= OB1_FREE:
+        return None
+    if people and people <= set().union(*(keys(r, "send") for r in results)):
+        return None
+    return (f"OB1: this makes {len(before | people)} different people messaged in this session, so it is a bulk send, and this "
+            "person has not passed the exclusion check in the last 24 hours (the 4 Dec and 21 Dec texts reached clients and "
+            "job applicants). " + how)
 
 
 def has_messages(path):

@@ -107,6 +107,7 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Total cash >= cash collected | ads_math.cash_ok | (one-line rule) |
 | Show rate: closer miss = showed, reschedule = cancelled, unknown never no-show | ads_math.show_rate | AdMath.test_show_rate |
 | Outreach exclusion: suppression tags, dnd, customer tags, Won, buyers by email/phone/name, booked call (F-041, rule 167) | outreach.exclusion_reasons | Exclusion |
+| OB1 (dreaming 259, 22 Dec): bulk lead send needs a same-day outreach.py check with CS Dashboard + payments buyers; hiring tags held | outreach.check, hook ob1 | Exclusion, test_project_rules |
 | Offer facts: never "you film", "we script", "write your ads" (F-040) | copy_rules.ad_problems | OfferFacts |
 | We do run ads: never "we don't run ads" in ads or lead texts (OFFER-ADS, Andy 19 Dec) | copy_rules.ad_problems, lead_followup_problems | OfferFacts.test_ads_denial_flagged |
 | Guarantee on images only; no 3M Trading; no "gurus"; no [CHECK] (F-020) | copy_rules.ad_problems | OfferFacts |

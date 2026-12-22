@@ -194,6 +194,29 @@ class Exclusion(unittest.TestCase):
     def test_first_name_alone_never_matches(self, c, first):
         self.assertNotIn("buyer", outreach.exclusion_reasons(dict(c, name=first), outreach.buyer_index([{"name": first}]), TODAY))
 
+    @given(st.lists(contact, max_size=6), st.integers(0, 14), st.integers(0, 14))
+    def test_ob1_check_needs_both_buyer_sources(self, cs, n_dash, n_pay):
+        """OB1 (dreaming 259): the 21 Dec Christmas list was filtered on tags only, so 2 clients and a buyer got it."""
+        buyers = [{"source": "cs_dashboard", "email": f"d{i}@c.com"} for i in range(n_dash)] + \
+                 [{"source": "payments", "email": f"p{i}@c.com"} for i in range(n_pay)]
+        now = dt.datetime(2026, 12, 23, 14, 0, tzinfo=dt.timezone.utc)
+        if min(n_dash, n_pay) < outreach.MIN_BUYERS:
+            with self.assertRaises(ValueError):
+                outreach.check(cs, buyers, now)
+            return
+        r = outreach.check(cs, buyers, now)
+        self.assertEqual(len(r["send"]) + len(r["held"]), len(cs))
+
+    def test_ob1_check_holds_the_21_dec_people(self):
+        buyers = [{"source": s, "email": f"{s}{i}@c.com"} for s in outreach.BUYER_SOURCES for i in range(10)]
+        buyers.append({"source": "cs_dashboard", "name": "Client Person"})
+        ok = {"id": "a", "email": "lead@x.com", "name": "New Lead", "tags": ["lead"], "dnd": False}
+        r = outreach.check([ok, dict(ok, id="b", tags=["blast-exclude-hiring"]), dict(ok, id="c", name="client person"),
+                            {"id": "d", "email": "e@x.com"}], buyers, dt.datetime(2026, 12, 23, 14, 0, tzinfo=dt.timezone.utc))
+        self.assertEqual([p["id"] for p in r["send"]], ["a"])
+        self.assertEqual([p["id"] for p in r["held"]], ["b", "c", "d"])
+
+
 
 # ---------- ad math ----------
 money = st.floats(0, 1e6, allow_nan=False)
