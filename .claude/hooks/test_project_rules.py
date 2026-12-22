@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
-import json, os, subprocess, sys, tempfile, unittest
+import datetime, json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, log_refusal, cl1
+from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, log_refusal, cl1, ob1, recipients
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -68,6 +68,66 @@ class P(unittest.TestCase):
         self.assertIsNone(self.blocked(t, {"title": "X"}, uses=[("mcp__Slite__search-notes", {"query": "booking"})]))
         self.assertIsNone(self.blocked(t, {"title": "X"}, uses=[("mcp__Slite__get-note", {"noteId": "gwzuXC0mBhvPGA"})]))
         self.assertIsNone(self.blocked(t, {"title": "KB Change Log — 2027-01"}))
+
+    GHL = "mcp__GoHighLevel__execute_operation"
+
+    def sms(self, cid):
+        return (self.GHL, {"operationId": "send-a-new-message", "params": {"body": {"type": "SMS", "contactId": cid}}})
+
+    def ob1_check(self, send=(), held=(), hours=0):
+        when = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours)
+        f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        json.dump({"rule": "OB1", "checked_at": when.isoformat(), "send": [{"id": c} for c in send],
+                   "held": [{"id": c, "reasons": ["buyer"]} for c in held]}, f)
+        f.close()
+        return ("Bash", {"command": f"python3 /x/outreach.py check /a/c.json /a/b.json {f.name} && echo ok"})
+
+    def test_ob1_bulk_send_needs_the_exclusion_check(self):
+        ids = [f"{i:020d}" for i in range(12)]
+        first = [self.sms(c) for c in ids[:5]]
+        for i in range(5):
+            self.assertIsNone(ob1(*first[i], first[:i]))
+        self.assertIn("OB1", ob1(*self.sms(ids[5]), first))  # the 21 Dec text: straight sends, no check
+        self.assertIsNone(ob1(*self.sms(ids[2]), first))  # same person again is not a sixth
+        ok = self.ob1_check(send=ids[:8], held=[ids[9]])
+        self.assertIsNone(ob1(*self.sms(ids[5]), [ok] + first))
+        self.assertIn("OB1", ob1(*self.sms(ids[8]), [ok] + first))  # not on the checked list
+        self.assertIn("held", ob1(*self.sms(ids[9]), [ok]))  # held is blocked even as the first send
+        self.assertIn("OB1", ob1(*self.sms(ids[5]), [self.ob1_check(send=ids, hours=25)] + first))  # stale
+        self.assertIn("OB1", ob1("mcp__Gmail__send_message", {"to": [f"p{i}@x.com" for i in range(6)]}, []))
+        self.assertIn("OB1", self.blocked(*self.sms(ids[5]), uses=first, said="send it all"))  # wired in; a go is not a check
+
+    def test_ob1_leaves_reads_replies_and_team_mail_alone(self):
+        first = [self.sms(f"{i:020d}") for i in range(5)]
+        self.assertIsNone(ob1(self.GHL, {"operationId": "export-messages-by-location", "params": {"contactId": "9" * 20}}, first))
+        self.assertIsNone(ob1("mcp__Gmail__reply", {"to": "a@x.com"}, first))
+        self.assertIsNone(ob1("mcp__Gmail__send_message", {"to": "louis@businessgrowr.com"}, first))
+        self.assertEqual(recipients({"params": '{"to": "+1 (555) 010-0199", "message": "call 555 010 0142"}'}), {"5550100199"})
+
+    def test_ob1_drafts_aliases_dry_runs_and_rechecks(self):
+        g = "mcp__Gmail__send_message"
+        drafts = [(g, {"draftId": f"d{i}"}) for i in range(6)]
+        self.assertIsNone(ob1(*drafts[4], drafts[:4]))
+        self.assertIn("saved draft", ob1(*drafts[5], drafts[:5]))
+        one = lambda i: (self.GHL, {"operationId": "send-a-new-message", "params": {"contactId": f"{i:020d}", "emailTo": f"p{i}@x.com"}})
+        self.assertIsNone(ob1(*one(4), [one(i) for i in range(4)]))  # id + email is one person
+        self.assertIn("OB1", ob1(*one(5), [one(i) for i in range(5)]))
+        self.assertIn("OB1", ob1(g, {"to": "a@x.com", "cc": [f"c{i}@x.com" for i in range(5)]}, []))
+        dry = (self.GHL, dict(one(9)[1], dryRun=True))
+        self.assertIsNone(ob1(*dry, [one(i) for i in range(5)]))
+        c = f"{7:020d}"
+        old, new = self.ob1_check(held=[c], hours=1), self.ob1_check(send=[c])
+        self.assertIsNone(ob1(*self.sms(c), [old, new]))  # tags read on the re-check
+        self.assertIn("held", ob1(*self.sms(c), [self.ob1_check(send=[c], hours=1), self.ob1_check(held=[c])]))
+
+    def test_ob1_campaign_needs_a_check(self):
+        c = (self.GHL, {"operationId": "schedule-campaign", "params": {"campaignId": "x"}})
+        self.assertIn("OB1", ob1(*c, []))
+        self.assertIn("OB1", ob1(*c, [self.ob1_check(send=["1" * 20])]))  # a handful doesn't cover a list
+        self.assertIsNone(ob1(*c, [self.ob1_check(send=[f"{i:020d}" for i in range(50)])]))
+        self.assertIn("OB1", ob1("mcp__Project_Blue__enroll_contact_in_flow", {"groupId": "g1"}, []))
+        self.assertIsNone(ob1(self.GHL, {"operationId": "pause-campaign", "params": {}}, []))
+        self.assertIsNone(ob1(self.GHL, {"operationId": "test-email-campaign", "params": {}}, []))
 
     def test_a1_outbound(self):
         for t in ("mcp__Project_Blue__send_message", "mcp__Gmail__send_message", "mcp__Gmail__reply"):
@@ -571,6 +631,15 @@ class H2(unittest.TestCase):
         bad = json.loads(json.dumps(post))
         bad["inputs"]["webhookData"]["body"]["text"] = "Drafts for Jane at jane@example.com https://docs.google.com/d/x https://app.asana.com/0/1/2"
         self.assertIn("SW-ACT-DRAFT", self.h(uses + [("mcp__n8n-aed53206__execute_workflow", bad)], self.dirs()))
+
+    def test_draft_word_in_notes_is_not_a_draft_card(self):
+        """Dreaming 260 (22 Dec): the close run card said "DRAFTS: no new ones today" and could not resolve."""
+        uses = self.duties()
+        card = [i for i, (n, _) in enumerate(uses) if n == "mcp__Asana__create_tasks"][0]
+        t = json.loads(json.dumps(uses[card][1]))
+        t["tasks"][0]["notes"] = (t["tasks"][0].get("notes") or "") + "\nDRAFTS: no new ones today. The DRAFT from 21 Dec is still open."
+        uses[card] = ("mcp__Asana__create_tasks", t)
+        self.assertIsNone(self.h(uses, self.dirs()))
 
     def test_research_bash_must_be_rea(self):
         d = self.dirs(research_required=["stuck"])
