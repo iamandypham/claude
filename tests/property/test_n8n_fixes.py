@@ -15,6 +15,7 @@
   7HUTA1vCzqGAuoZz  Calendar backstop            FORMSAVE-BACKSTOP1 (reached /dfy-calendar from the application, no saved Typeform answers = opt-in; saved, already opted in today or client = skip)
   5UPzP8bovSe1DceO  #new-calls booked card      NOFORM-CALLIX1 (no Typeform on file = money from the calendar link tier, source from Callix)
   5UPzP8bovSe1DceO  #new-calls booked card      SETTER-SCHEDBY1 (booked in Calendly by Nathan's login = Setter: Nathan + setter tags; closers and reschedules credit no one; setter link never doubled)
+  DbWsLlIWeT1sdSzj  Swarm status post           SWARM-RACE1 (posts logged at the same moment: only the lowest row id reaches Discord)
 """
 import datetime as dt
 import json
@@ -1075,3 +1076,48 @@ class DqReportTypedMoney(unittest.TestCase):
         self.assertEqual(r["day"]["dq2"], sum(1 for n in amounts if n < 5000))
         self.assertEqual(r["day"]["qualified"], sum(1 for n in amounts if n >= 5000))
         self.assertEqual(r["day"]["inflight"], 0)
+
+
+# ---------- SWARM-RACE1: two status posts in the same second, only the first logged one goes out ----------
+SWARM = "DbWsLlIWeT1sdSzj"
+T0 = 1_797_981_874_000  # 22 Dec 2026, 6:24 PM ET
+
+
+def swarm_row(i, kind="eod", head="ads-head", day="2026-12-22", posted=True, at=T0):
+    iso = dt.datetime.fromtimestamp(at / 1000, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return {"id": i, "kind": kind, "head": head, "day_et": day, "posted": posted, "posted_at": iso,
+            "ok": posted, "note": "posted" if posted else "refused earlier"}
+
+
+def settle(me, log):
+    return n8n_node.run(n8n_node.code(SWARM, "Settle"), {"Log post": [me], "Check post": [me]}, input_items=log)[0]
+
+
+@needs_node
+class SwarmStatusRace(unittest.TestCase):
+    @settings(max_examples=100, deadline=None)
+    @given(st.sampled_from(["plan", "eod", "rules", "update"]), st.sets(st.integers(1, 9999), min_size=1, max_size=6), st.randoms())
+    def test_exactly_the_first_logged_post_wins(self, kind, ids, rnd):
+        log = [swarm_row(i, kind) for i in ids]
+        rnd.shuffle(log)
+        self.assertEqual([r["id"] for r in log if settle(r, log)["posted"]], [min(ids)])
+
+    def test_other_heads_kinds_days_and_refused_rows_never_block(self):
+        me = swarm_row(50)
+        log = [me, swarm_row(1, head="show-head"), swarm_row(2, kind="plan"), swarm_row(3, day="2026-12-21"),
+               swarm_row(4, posted=False)]
+        self.assertTrue(settle(me, log)["posted"])
+
+    def test_update_gap_is_50_minutes(self):
+        me = swarm_row(9, "update")
+        self.assertFalse(settle(me, [swarm_row(8, "update", at=T0 - 49 * 60000), me])["posted"])
+        self.assertTrue(settle(me, [swarm_row(8, "update", at=T0 - 50 * 60000), me])["posted"])
+
+    def test_draft_cap_is_8_a_day(self):
+        log = [swarm_row(i, "draft") for i in range(1, 11)]
+        self.assertEqual([settle(r, log)["posted"] for r in log], [True] * 8 + [False] * 2)
+
+    def test_refused_post_stays_refused_with_its_reason(self):
+        me = swarm_row(5, posted=False)
+        out = settle(me, [me])
+        self.assertEqual((out["ok"], out["posted"], out["note"]), (False, False, "refused earlier"))
