@@ -228,7 +228,8 @@ class Builder(unittest.TestCase):
         self.assertEqual(ad["callix_bookings_14d"], 3)
         self.assertEqual(out["data"]["booker_match"], {"basis": "unique_prospects", "events": 5, "events_no_prospect": 1, "bookers": 3,
                                                        "prospect_read": 3, "with_ad": 3, "same_ad": 1, "other_ad": 0, "tracker_no_ad": 1, "not_in_tracker": 1,
-                                                       "after_booking": 0, "first_ad": 0})
+                                                       "after_booking": 0, "first_ad": 0,
+                                                       "click_read": 0, "click_ad": 0})
         self.assertEqual(sorted(res["staticData"]["book_px"]["pA"]["h"]), [h("zztest-a@example.com")])
         self.assertNotIn("zztest", json.dumps(out))  # counts only: the record is served on a public URL
 
@@ -305,6 +306,54 @@ class Builder(unittest.TestCase):
         self.assertEqual((out["data"]["booker_match"]["after_booking"], out["data"]["booker_match"]["first_ad"]), (5, 1))
         self.assertEqual(res["staticData"]["book_px"]["pA"]["first"], "1")
         self.assertNotIn("zztest", json.dumps(out))
+
+    def test_book_click_credits_last_ad_clicked_before_booking(self):
+        """DH-BOOK-CLICK (Data head 22 Dec 2026, tracker rows 721/777): booked on ad 1, clicked ad 2 later, first ad was ad 3:
+        the older rules credited no ad. Callix page visits name the last ad clicked at or before the booking."""
+        nd = nodes(cx14=5)
+        mk = lambda i, created: {"id": i * 8, "name": "ad " + i, "adset_id": "9", "effective_status": "ACTIVE", "created_time": created + "T00:00:00+0000"}
+        nd["Meta ads"] = [{"data": [mk("1", "2026-12-01"), mk("2", "2026-12-12"), mk("3", "2026-11-01")]}]
+        t = NOW - 5 * 86400000
+        pids = ("pA", "pB", "pC", "pD", "pE")
+        nd["Callix booked 14d"] = [{"data": [{"eventType": "call_booked", "prospectId": p, "occurredAt": t, "lastUtmCampaign": "C0"} for p in pids]}]
+        nd["Booker ids"] = [{"id": p + "/journey", "click_pid": p, "click_t": t} for p in pids]
+        v = lambda at, ad: {"kind": "page_visit", "at": at, "url": f"https://example.com/x?utm_source=fb&ad_id={ad}&z=1"}
+        a1, a2, a3 = "1" * 8, "2" * 8, "3" * 8
+        px = [{"_id": p, "email": f"zztest-{p}@example.com", "lastAdId": a2, "firstAdId": a3, "lastUtmCampaign": "C1"} for p in pids]
+        # pA: ad 3, ad 1, booking, ad 2 -> ad 1. pB: raw macro link only -> none. pC: read failed -> not cached, older rule.
+        # pD: cut-off page -> not cached. pE: click at the booking second counts.
+        nd["Booker prospects"] = px + [{"prospectId": "pA", "hasMore": False, "data": [v(t - 9e6, a3), v(t - 5e6, a1), v(t + 5e6, a2)]},
+                                       {"prospectId": "pB", "hasMore": False, "data": [v(t - 5e6, "{{ad.id}}")]},
+                                       {"error": "rate limited"}, {"prospectId": "pD", "hasMore": True, "data": [v(t - 5e6, a1)]},
+                                       {"prospectId": "pE", "hasMore": False, "data": [v(t, a1)]}]
+        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        ads = {str(a["id"]): a for a in out["ads"]["ads"]}
+        self.assertEqual([ads[a]["callix_bookings_14d"] for a in (a1, a2, a3)], [2, 0, 0])
+        bm = out["data"]["booker_match"]
+        self.assertEqual((bm["click_read"], bm["click_ad"], bm["after_booking"]), (3, 2, 3))
+        self.assertEqual({k: c["ad"] for k, c in res["staticData"]["book_clk"].items()}, {"pA": a1, "pB": "", "pE": a1})
+        self.assertNotIn("zztest", json.dumps(out))
+        # a later re-booking makes the cached click stale: the older rule applies until the new booking is read
+        nd["Callix booked 14d"][0]["data"].append({"eventType": "call_booked", "prospectId": "pA", "occurredAt": t + 9e6, "lastUtmCampaign": "C0"})
+        nd["Booker ids"], nd["Booker prospects"] = [{"id": "none"}], px
+        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static=res["staticData"], full=True)
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        self.assertEqual({str(a["id"]): a["callix_bookings_14d"] for a in out["ads"]["ads"]}[a1], 1)
+
+    def test_booker_ids_reads_visits_once_per_booking(self):
+        """DH-BOOK-CLICK: page visits are read up to the latest booking, once per booking, newest 80 a run."""
+        code = n8n_node.code(WF, "Booker ids")
+        ev = lambda p, at: {"eventType": "call_booked", "prospectId": p, "occurredAt": at}
+        px = {p: {"at": "2026-12-14", "v": 3} for p in ("pA", "pB")}
+        nd = {"Callix booked 14d": [{"data": [ev("pA", 500), ev("pA", 900), ev("pB", 700)]}]}
+        out = n8n_node.run(code, nd, now_ms=NOW, static={"book_px": px, "book_clk": {"pB": {"t": 700}, "pA": {"t": 500}}})
+        self.assertEqual(out, [{"id": "pA/journey?kinds=page_visit&limit=500&until=900", "click_pid": "pA", "click_t": 900}])
+        out = n8n_node.run(code, nd, now_ms=NOW, static={"book_px": px, "book_clk": {"pB": {"t": 700}, "pA": {"t": 900}}})
+        self.assertEqual(out, [{"id": "none"}])
+        nd = {"Callix booked 14d": [{"data": [ev(f"p{i}", i + 1) for i in range(100)]}]}
+        out = n8n_node.run(code, nd, now_ms=NOW, static={})
+        self.assertEqual([o["click_t"] for o in out if "click_t" in o], list(range(100, 20, -1)))
 
     def test_life_and_30d_are_unique_bookers(self):
         """DH-BOOK-LIFE (Data head event run 15 Dec 2026, card [Ads->Data] reconcile-ads-2026-W51): callix_bookings_life
