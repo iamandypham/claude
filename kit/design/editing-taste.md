@@ -20,6 +20,8 @@ These rules came from outside tutorials. Where they clash with BG rules, BG wins
 - **Upscaling is allowed** (Andy 20 Dec 2026, 4:37 PM ET: "no we can upscale"; supersedes the old claude-editor "never upscale" rule). Use a face-safe mode on people (4.4).
 - **Screen-share proof is never altered**; proof goes on top only. No grade (2.6), texture (4.9), flashes (2.7) or layering (4.4) on a client screen recording.
 - **Hooks:** movement in the first half-second, hook title per the hook-titles page, top below 285 px (claude-editor). 4.6 adds to these, it does not replace them.
+- **No floating titles after the hook** (Andy 22 Dec 2026, on a chip at the top of a plain talking shot: "why would this hook title at the top be here, dogshit"). A label that repeats the spoken line comes off. Fill a dull shot by cropping in until no empty wall shows, or cut to real proof.
+- **No blank strips** (Andy 22 Dec 2026: "this frame sucks, random blank space"). Proof fills the frame: the speaker cut out in front of a full-screen chart, not a panel with dead space around it. Look at one still per layout before sending.
 - **Cuts at audio dips, 30 ms fades, -14 LUFS, 0.3 s end hold** (claude-editor R-103/R-104/R-105) still apply. Rule 1.3 decides *whether* to keep a pause; R-103 decides *where* the cut goes.
 - **Launch-video rules (4.1-4.4, 4.7) are for client launch videos and longer brand pieces.** Our 20-45 s talking-head ads follow the talking-head-hook style first.
 - Numbers below are starting points from what was measured on the Mac, not laws, and were not re-measured in the cloud.
