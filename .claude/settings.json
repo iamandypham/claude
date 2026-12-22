@@ -30,6 +30,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "mcp__hearthbot__(request_decision|post_message|edit_message|message_coordinator)|mcp__Asana__(add_comment|create_tasks|update_tasks)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/read_first.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/read_first.py\" \"$HOME/claude/.claude/hooks/read_first.py\" /home/user/claude/.claude/hooks/read_first.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; exit 0",
+            "timeout": 20
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -60,6 +70,28 @@
             "type": "command",
             "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_first.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/plan_first.py\" \"$HOME/claude/.claude/hooks/plan_first.py\" /home/user/claude/.claude/hooks/plan_first.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; exit 0",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_log.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/session_log.py\" \"$HOME/claude/.claude/hooks/session_log.py\" /home/user/claude/.claude/hooks/session_log.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; exit 0",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/read_first.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/read_first.py\" \"$HOME/claude/.claude/hooks/read_first.py\" /home/user/claude/.claude/hooks/read_first.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; exit 0",
+            "timeout": 20
           }
         ]
       }
