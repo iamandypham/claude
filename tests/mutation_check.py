@@ -60,6 +60,7 @@ MUTATIONS = [
     (PV2, "Gate (cancel, moved, window, DND, replies)", "if (hist.some(m => !ownSend(m) &&", "if (hist.some(m => false &&", T + "test_n8n_fixes.PrecallDndBookers"),
     (PV2, "Plan Texts", "if (STOP_TAGS.some(t => tg.includes(t))) return { block: 'opt-out tag', override: false };", "", T + "test_n8n_fixes.PrecallDndBookers"),
     (PV2, "Gate (cancel, moved, window, DND, replies)", "pages[pages.length - 1].messages.nextPage === true", "false", T + "test_n8n_fixes.PrecallDndBookers"),
+    ("tFRSj4ZSRRhghTyt", "Claimed", "if (Number(first.id) !== Number(mine.id)) {", "if (false) {", T + "test_routine_claim.OneOwnerPerRun"),
 ]
 
 
