@@ -11,7 +11,7 @@ The rule is in the project instructions ("Long tasks"). This skill is the toolin
 2. `python3 .claude/skills/long-task/scripts/taskfiles.py init <dir> --task "<Andy's outcome>" --check "<requirement in Andy's words>" ...` (never overwrites).
 3. Each stage: back up first and record the backup/version id, do one bounded step, put the evidence in checks.md, update progress.md. Before retrying an external write, check whether the first attempt landed.
 4. `taskfiles.py lint <dir>` must pass before any reply that calls the task done.
-5. Reviewer (Opus 5.5, high, read-only tools) gets output paths, checks.md and sources, not your notes:
+5. Reviewer (Opus, high, read-only tools) gets output paths, checks.md and sources, not your notes:
 
 > Review this task's outputs against checks.md: <paths>. Open each output and source yourself; do not trust the builder's notes. For each row set verdict, the evidence you opened, and the correction needed. Return the table. Edit nothing. Do not call mcp__hearthbot__ tools.
 
