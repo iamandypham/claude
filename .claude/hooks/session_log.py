@@ -9,17 +9,20 @@ transcript's own shapes, to session_log_path(session_id); project_rules.py reads
 messages (LOG-FALLBACK in test_project_rules.py).
 
   UserPromptSubmit  -> {"type": "user", "message": {"content": [{"type": "text", "text": <prompt>}]}}  (wakes)
+  SessionStart      -> after a compaction, an empty row with isCompactSummary
   PostToolUse       -> an assistant tool_use row, then a user tool_result row (result cut to RESULT_MAX chars)
 
 A blocked call never reaches PostToolUse, so it is never logged as done. Never blocks anything; fails silent.
 Usage: python3 session_log.py < hook-event.json   (Claude Code runs it; prints nothing)
 """
+import datetime
 import json
 import os
 import sys
 import uuid
 
 RESULT_MAX = 6000
+CARD_MAX = 60000  # read_first.py (RD1) reads the comments on an Asana card, so its JSON must stay whole
 INPUT_MAX = 40000
 
 
@@ -36,6 +39,9 @@ def _cut(obj, limit):
 
 def rows(data):
     event = data.get("hook_event_name") or ""
+    if event == "SessionStart":  # a compaction: read_first.py (RD1) only trusts reads after it
+        return [{"type": "user", "isCompactSummary": True, "message": {"role": "user", "content": ""}}] \
+            if data.get("source") == "compact" else []
     if event == "UserPromptSubmit":
         return [{"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": data.get("prompt") or ""}]}}]
     if event == "PostToolUse":
@@ -47,7 +53,7 @@ def rows(data):
             {"type": "assistant", "message": {"role": "assistant", "content": [
                 {"type": "tool_use", "id": tid, "name": data.get("tool_name") or "", "input": inp}]}},
             {"type": "user", "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": tid, "content": _cut(data.get("tool_response"), RESULT_MAX)}]}},
+                {"type": "tool_result", "tool_use_id": tid, "content": _cut(data.get("tool_response"), CARD_MAX if data.get("tool_name") == "mcp__Asana__get_task" else RESULT_MAX)}]}},
         ]
     return []
 
@@ -61,11 +67,12 @@ def main():
         data = json.loads(raw)
         out = rows(data)
         if out:
+            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
             path = session_log_path(data.get("session_id"))
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "a", encoding="utf-8") as f:
                 for r in out:
-                    f.write(json.dumps(r, ensure_ascii=False, default=str) + "\n")
+                    f.write(json.dumps(dict(r, timestamp=now), ensure_ascii=False, default=str) + "\n")
     except Exception:
         pass
     return 0

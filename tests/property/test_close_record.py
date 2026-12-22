@@ -399,6 +399,33 @@ class CloseRecord(unittest.TestCase):
         c = rec["calls"][0]
         self.assertEqual((c["prospect_matched"], c["cash"], c["recorded"], c["closer"]), (True, 0, False, "unknown"))
 
+    def test_nocallpx_held_rows_with_no_call_or_payment_looked_up(self):
+        """CR-NOCALLPX (Close card 1221451160888382, 22 Dec 2026): only held, unmatched, past rows are looked up by email."""
+        code = n8n_node.code(WF, "Close prospect ids")
+        rows = [trow("New+1@zz.test", "2026-12-07"), trow("known@zz.test", "2026-12-07"), trow("miss@zz.test", "2026-12-07", outcome="no_show"),
+                trow("next@zz.test", "2026-12-20"), trow("old@zz.test", "2026-09-01")]
+        known = {"pK": {"h": [hashlib.sha256(b"known@zz.test").hexdigest()], "n": [], "at": "2026-12-14"}}
+        out = n8n_node.run(code, {"Tracker rows": [{"values": rows}]}, now_ms=NOW, static={"close_px": known})
+        self.assertEqual(out, [{"id": "lookup?email=new%2B1%40zz.test"}])
+
+    def test_nocallpx_lookup_reads_zero_cash_not_unknown(self):
+        """CR-NOCALLPX: a lookup answer (list of one) matches the row at cash 0; an empty list leaves it unknown."""
+        n = close_nodes([trow("solo@zz.test", "2026-12-07"), trow("gone@zz.test", "2026-12-08")])
+        n["Close prospects"] = [{"data": [{"_id": "pS", "email": "solo@zz.test", "name": "ZZTEST Lead"}], "count": 1}, {"data": [], "count": 0}]
+        rec, _, r = self.run_close(n)
+        self.assertEqual([(c["prospect_matched"], c["cash"], c["recorded"]) for c in rec["calls"]], [(True, 0, False), (False, None, False)])
+        self.assertEqual(r["staticData"]["close_px"]["pS"]["lk"], 1)
+        self.assertNotIn("zz.test", json.dumps(rec))
+
+    def test_nocallpx_lookup_does_not_block_payers_own_call(self):
+        """CR-NOCALLPX + CR-PAYCALL: the booker is a known contact, another person paid after a call that day: cash still lands."""
+        n = close_nodes([trow("other@zz.test", "2026-11-27")], jay=[call("cz", "pZ", "2026-11-27")], prospects=[("pZ", "payer1@zz.test")],
+                        pays=[pay("pZ", 2000, "2026-11-27", email="payer1@zz.test", _id="PZ")])
+        n["Close prospects"].append({"data": [{"_id": "pO", "email": "other@zz.test", "name": "ZZTEST Lead"}], "count": 1})
+        rec, _, _ = self.run_close(n)
+        c = rec["calls"][0]
+        self.assertEqual((c["closer"], c["cash"], c["payment_id"], c["match_via"]), ("Jay", 2000, "PZ", "payer_call"))
+
     # ---- Unmatched-payment fixes (audit 14 Dec, swarm/review-2026-12-14/unmatched-payments-2026-12-14.md) ----
     def test_paypx_payer_prospects_fetched(self):
         """CR-PAYPX: a payer with no recorded call is fetched too (payer != booker; no notetaker on the call)."""

@@ -104,10 +104,28 @@ class P(unittest.TestCase):
         self.assertIsNone(ob1("mcp__Gmail__send_message", {"to": "louis@businessgrowr.com"}, first))
         self.assertEqual(recipients({"params": '{"to": "+1 (555) 010-0199", "message": "call 555 010 0142"}'}), {"5550100199"})
 
+    def test_ob1_drafts_aliases_dry_runs_and_rechecks(self):
+        g = "mcp__Gmail__send_message"
+        drafts = [(g, {"draftId": f"d{i}"}) for i in range(6)]
+        self.assertIsNone(ob1(*drafts[4], drafts[:4]))
+        self.assertIn("saved draft", ob1(*drafts[5], drafts[:5]))
+        one = lambda i: (self.GHL, {"operationId": "send-a-new-message", "params": {"contactId": f"{i:020d}", "emailTo": f"p{i}@x.com"}})
+        self.assertIsNone(ob1(*one(4), [one(i) for i in range(4)]))  # id + email is one person
+        self.assertIn("OB1", ob1(*one(5), [one(i) for i in range(5)]))
+        self.assertIn("OB1", ob1(g, {"to": "a@x.com", "cc": [f"c{i}@x.com" for i in range(5)]}, []))
+        dry = (self.GHL, dict(one(9)[1], dryRun=True))
+        self.assertIsNone(ob1(*dry, [one(i) for i in range(5)]))
+        c = f"{7:020d}"
+        old, new = self.ob1_check(held=[c], hours=1), self.ob1_check(send=[c])
+        self.assertIsNone(ob1(*self.sms(c), [old, new]))  # tags read on the re-check
+        self.assertIn("held", ob1(*self.sms(c), [self.ob1_check(send=[c], hours=1), self.ob1_check(held=[c])]))
+
     def test_ob1_campaign_needs_a_check(self):
         c = (self.GHL, {"operationId": "schedule-campaign", "params": {"campaignId": "x"}})
         self.assertIn("OB1", ob1(*c, []))
-        self.assertIsNone(ob1(*c, [self.ob1_check(send=["1" * 20])]))
+        self.assertIn("OB1", ob1(*c, [self.ob1_check(send=["1" * 20])]))  # a handful doesn't cover a list
+        self.assertIsNone(ob1(*c, [self.ob1_check(send=[f"{i:020d}" for i in range(50)])]))
+        self.assertIn("OB1", ob1("mcp__Project_Blue__enroll_contact_in_flow", {"groupId": "g1"}, []))
         self.assertIsNone(ob1(self.GHL, {"operationId": "pause-campaign", "params": {}}, []))
         self.assertIsNone(ob1(self.GHL, {"operationId": "test-email-campaign", "params": {}}, []))
 
