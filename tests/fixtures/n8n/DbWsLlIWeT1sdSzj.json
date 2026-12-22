@@ -1,0 +1,13 @@
+{
+ "id": "DbWsLlIWeT1sdSzj",
+ "name": "BG — Swarm status post",
+ "versionId": "48fd216e-d4e0-4a93-94e9-98f7f821b168",
+ "copied": "2026-12-22",
+ "note": "Only the Settle Code node (SWARM-RACE1). sha256_live is the hash of the live source at versionId.",
+ "codeNodes": {
+  "Settle": "// SWARM-RACE1 (22 Dec 2026): \"Check post\" reads the log before this run writes its own row, so two posts in the same\n// second both passed. Now every run logs first, waits 2 s, re-reads the log, and only the earliest row (lowest id) posts.\nconst me = $('Log post').first().json;\nconst p = $('Check post').first().json;\nif (!p.posted) return [{ json: { ok: p.ok, posted: false, note: p.note, row_id: me.id } }];\nconst earlier = $input.all().map(i => i.json)\n  .filter(r => r && r.posted && r.head === p.head && r.kind === p.kind && Number(r.id) < Number(me.id));\nconst today = earlier.filter(r => r.day_et === p.day_et);\nlet reason = '';\nif (['plan', 'eod', 'rules'].includes(p.kind) && today.length) reason = 'already posted ' + p.kind + ' today';\nelse if (p.kind === 'update' && earlier.some(r => Date.parse(p.posted_at) - Date.parse(r.posted_at) < 50 * 60e3)) reason = 'one update per 50 minutes';\nelse if (p.kind === 'draft' && today.length >= 8) reason = 'max 8 drafts per head per day: batch them in one doc';\nreturn [{ json: { ok: !reason, posted: !reason, note: reason || 'posted', row_id: me.id } }];\n"
+ },
+ "sha256_live": {
+  "Settle": "be0ea469beba2b3c0e13e83e31c52a1b2b05f2c10bcf8b3fe2010495de9122cd"
+ }
+}

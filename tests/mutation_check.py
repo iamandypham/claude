@@ -20,6 +20,8 @@ REACT_F = "JNnXlDJ8oq3WakYM"
 WHOP_E = "x0eTxFkbegpRTcKU"
 T = "tests.property."
 MUTATIONS = [
+    ("DbWsLlIWeT1sdSzj", "Settle", "&& today.length) reason", "&& false) reason", T + "test_n8n_fixes.SwarmStatusRace"),
+    ("DbWsLlIWeT1sdSzj", "Settle", "Number(r.id) < Number(me.id)", "Number(r.id) !== Number(me.id)", T + "test_n8n_fixes.SwarmStatusRace"),
     (NEG, "Normalize + classify", "const quietWhole = ['stop','unsubscribe','dnc'];\nconst quietHas", "const quietWhole = ['stop','unsubscribe','cancel','dnc','no','nah','nope'];\nconst quietHas", T + "test_n8n_fixes.NoReplyNotOptout"),
     (NEG, "Normalize + classify", "if (isBookedOrClient) isHardNeg = false;", "", T + "test_n8n_fixes.NoReplyNotOptout"),
     (WHOP_E, "Phone match check (DFY)", "p.slice(-10) === want", "p.includes(want.slice(-7))", T + "test_n8n_fixes.WhopPhoneMatch"),
