@@ -508,6 +508,28 @@ class SentinelDecide(unittest.TestCase):
         fired = [e for e in evs if e["signal"] == "leads_pace"]
         self.assertEqual(len(fired), 1 if 12 <= hour_et < 17 else 0)
 
+    def _leads_at(self, hour_et, leads, budgets):
+        now = dt.datetime(2026, 12, 15, hour_et, 20, tzinfo=dt.timezone(dt.timedelta(hours=-5)))
+        rec = record(leads=leads, sets=[{"id": str(i), "status": s, "daily_budget": b} for i, (s, b) in enumerate(budgets)])
+        rec["built_at"] = (now - dt.timedelta(minutes=6)).isoformat()
+        return [e for e in decide(rec, now=now)[0] if e["signal"] == "leads_pace"]
+
+    @given(st.integers(0, 23), st.integers(0, 5), st.lists(st.integers(20, 900), min_size=1, max_size=4))
+    @settings(max_examples=60, deadline=None)
+    def test_leads_pace_low_budget_waits_for_9pm_zero(self, hour_et, leads, budgets):
+        """SW-LEADS-LOW: active budgets under $1,000/day wake the Ads head only on 0 leads at 9-10 PM ET; else 4 by noon."""
+        want = (21 <= hour_et < 23 and leads == 0) if sum(budgets) < 1000 else (12 <= hour_et < 17 and leads < 4)
+        fired = self._leads_at(hour_et, leads, [("ACTIVE", b) for b in budgets] + [("PAUSED", 5000)])
+        self.assertEqual(len(fired), int(want))
+
+    def test_leads_pace_low_budget_replay(self):
+        """17-22 Dec at noon ($460/day: 3, 1, 2, 3, 0, 1 leads) no longer wakes; an unreadable budget keeps the noon line."""
+        live = [("ACTIVE", 40), ("ACTIVE", 300), ("ACTIVE", 120)]
+        for leads in (3, 1, 2, 3, 0, 1):
+            self.assertEqual(self._leads_at(12, leads, live), [])
+        self.assertIn("$460/day", self._leads_at(21, 0, live)[0]["summary"])
+        self.assertEqual(len(self._leads_at(12, 1, live + [("ACTIVE", None)])), 1)
+
     def test_data_block_wakes_data_head_once_a_day(self):
         """SW-DATABLOCK (Andy 21 Dec): 8 of 37 unsourced (21.6%) wakes the Data head; 2 of 37 does not."""
         evs, _ = decide(record(leads=8, health=80, bookings_7d=37, unknown_7d=8))
