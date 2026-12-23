@@ -46,6 +46,15 @@ class Brief(unittest.TestCase):
         self.assertFalse(hasattr(check_brief, "STYLES_DIR"))
         self.assertIn("talking-head-hook", check_brief.STYLES)
 
+    def test_title_may_not_repeat_the_first_line(self):
+        # dreaming 270: Andy 22 Dec on "Every trader tells me the same thing" over himself saying it
+        from check_brief import title_repeats
+        said = "Every trader tells me the same thing. I have a strategy that works."
+        self.assertTrue(title_repeats("Every trader tells me the same thing.", said))
+        self.assertFalse(title_repeats("You have a strategy. You don't have a system.", "Every trader tells me the same thing."))
+        words = [{"w": w, "s": i * .3, "e": i * .3 + .2} for i, w in enumerate("The worst way to grow your discord.".split())]
+        self.assertTrue(any("repeats" in e for e in errs(cfg(), words=words)))
+
     def test_style_must_exist(self):
         self.assertTrue(any("2_style" in e for e in errs(cfg(), dict(BRIEF, **{"2_style": "cinematic"}))))
 

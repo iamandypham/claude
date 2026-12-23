@@ -196,6 +196,9 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       send_to_claude_project to bg-clone in the same session: what changed, the memory text, the code to
       pull and what to install.
 
+  MR1 EX1 KY1 KY2 (dreaming 265-268, 23 Dec 2026): in guard_rules.py, with their own docstring and tests. The same day
+      H4's hand-off check started running on mcp__Asana__create_tasks (269).
+
 Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
 always explains itself. Tests: .claude/hooks/test_project_rules.py.
 """
@@ -206,6 +209,12 @@ import os
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import guard_rules
+except Exception:  # a broken guard file must not switch off the rules below
+    guard_rules = None
 
 ROUTINE_MARK = "one scheduled run of the routine"
 SLITE_WRITES = {
@@ -1077,6 +1086,19 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
     return None
 
 
+HANDOFF_FREE = re.compile(r"^\[\s*\w+\s*(?:\u2192|->)\s*(Andy|Louis|Data)\s*\]", re.I)
+
+
+def h4_new_cards(tool, inp, uses, text="", **kw):
+    """H4 on newly created HQ cards (dreaming 269, live 23 Dec 2026). Only cards that hand work to another deciding head
+    (Ads, Show, Close) must come from the verdict. The head prompts tell a run to write "[Head\u2192Andy] DRAFT" cards and to
+    tell the Data head about a wrong or missing number, and run-card notes quote tags: those pass."""
+    if tool != "mcp__Asana__create_tasks":
+        return None
+    names = [n for n in tagged_names(inp)[0] if not HANDOFF_FREE.match(n)]
+    return h4(tool, {"tasks": [{"name": n} for n in names]}, uses, text=text, **kw) if names else None
+
+
 def postmortem_problems(path, want_day=None):
     """SH-PM: the Show head's daily post-mortem file exists and passes show_head.pm_problems."""
     try:
@@ -1289,8 +1311,8 @@ STUCK_HEADS = {"ads-head": "ads-head", "show-head": "show-head", "close-head": "
                "ads-head-event": "ads-head", "show-head-event": "show-head", "close-head-event": "close-head"}
 
 
-# These reach the hook for H10 alone (settings.json matcher, 23 Dec 2026). H4's hand-off check also names create_tasks but
-# has never run live on it; switching that on is its own change.
+# These reach the hook for H10 alone (settings.json matcher, 23 Dec 2026), except create_tasks, which also runs H4's
+# hand-off check since 23 Dec 2026 (dreaming 269, Andy "do all").
 H10_ONLY = re.compile(r"^mcp__Asana__(create_tasks|create_project)$|^mcp__n8n-[0-9a-f]+__add_data_table_rows$")
 
 
@@ -1552,10 +1574,18 @@ def cl1(tool, inp, uses, text):
             "commit or PR to pull and the install steps, then resolve.")
 
 
-def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False):
+def guarded(fn):
+    """Run one guard_rules call; any error in that file means no guard, never no rules."""
+    try:
+        return fn()
+    except Exception:
+        return None
+
+
+def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False, made=None):
     """Return a block reason, or None to allow."""
     if H10_ONLY.match(tool):
-        return h10(tool, inp, uses, text=text)
+        return h4_new_cards(tool, inp, uses, text) or h10(tool, inp, uses, text=text)
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text) or k4(tool, inp, uses, text=text) or k5(tool, inp)
@@ -1564,6 +1594,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
               or h10(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
               or ob1(tool, inp, uses) or ak1(tool, inp, said) or sc1(tool, inp, uses) or cl1(tool, inp, uses, text) or dc1(tool, inp) or tc1(tool, inp)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
+    reason = reason or guarded(lambda: guard_rules.check_guards(tool, inp, uses, text, made))
     if reason:
         return reason
     if tool == "mcp__claude-code-remote__send_later":
@@ -1805,8 +1836,9 @@ def main():
             tool == "mcp__hearthbot__post_message" and (data.get("tool_input") or {}).get("last_message")) else None
         usage = own_usage(data.get("transcript_path")) if tool == "mcp__claude-code-remote__send_later" else None
         said, thread = principal_info(data.get("transcript_path"))
+        made = guarded(lambda: guard_rules.known_flows(data.get("transcript_path"), tool))
         reason = check(tool, data.get("tool_input") or {}, uses, text,
-                       cwd=data.get("cwd") or ".", cards=cards, turn=turn, usage=usage, said=said, thread=thread)
+                       cwd=data.get("cwd") or ".", cards=cards, turn=turn, usage=usage, said=said, thread=thread, made=made)
     except Exception:  # fail open on our own bugs
         return 0
     if reason:

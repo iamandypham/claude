@@ -6,6 +6,7 @@ hook title rules, ad rules 1-5 and 7, R-101, R-104; fonts and contrast via desig
 first and refuses to render on any error.
 
 Usage: python3 check_brief.py render_config.json [brief.json]
+       python3 check_brief.py title "<hook title>" "<first words he says>"   (for a cut made outside build_cut.py)
 Exit 0 = ok (warnings may print), 1 = errors.
 """
 import json
@@ -53,6 +54,36 @@ PER_MONTH = re.compile(r"(\$?\d[\d,.]*\s*k?\b.{0,12}\b(a|per|/)\s*(month|mo)\b|\
 CLIENTS = {"dodgy", "jack", "ryan", "brittany", "sean", "adeel", "chase", "jae", "mason", "mike", "william", "fifi"}
 NOT_IN_OPENING = {"dodgy": "ad rule 1", "jack": "ad rule 2", "ryan": "ad rule 2"}
 OPENING_S = 5.0
+REPEAT_SHARE = 0.75  # share of the title's own words already in the first spoken line
+SMALL_WORDS = set("a an the and or but so to of in on at for with from by as is are was were be been am do does did have has had "
+                  "i me my we us our you your he she it its they them their this that these those there here just not no if "
+                  "i'm i've you're you've we're it's don't".split())
+
+
+def title_repeats(title, said):
+    """True when the hook title only says again what the first spoken line says (dreaming 270, Andy 22 Dec 2026)."""
+    def words(s):
+        return {re.sub(r"(?<=\w{3})(ing|ed|es|s)$", "", w) for w in re.findall(r"[a-z0-9$%']+", s.lower().replace("\u2019", "'"))
+                if w not in SMALL_WORDS}
+    t = words(title)
+    def denies(s):
+        return bool(re.search(r"\b(not|no|never|don'?t|doesn'?t|can'?t|isn'?t|won'?t|stop)\b", s.lower().replace("\u2019", "'")))
+    if denies(title) and not denies(said):  # turning the line around adds something
+        return False
+    return len(t) >= 2 and len(t & words(said)) / len(t) >= REPEAT_SHARE
+
+
+def first_line(words):
+    """The first spoken sentence, or its first 5 seconds."""
+    out = []
+    for w in words:
+        if w["t"] >= OPENING_S:
+            break
+        out.append(w["w"])
+        if re.search(r"[.?!]$", w["w"]) and len(out) >= 4:
+            break
+    return " ".join(out)
+
 
 
 def _words_in_cut(cfg, base):
@@ -161,6 +192,8 @@ def validate(cfg, brief=None, base="."):
     words = _words_in_cut(cfg, base)
     spoken = " ".join(w["w"] for w in words)
     opening = " ".join(w["w"] for w in words if w["t"] < OPENING_S)
+    if look != "legacy" and title_repeats(" ".join(title_lines), first_line(words)):
+        errors.append(f"hook title repeats the first spoken line ({first_line(words)!r}): it must add to it (editing-taste, Hooks)")
     if surface == "ad":
         for text, where in ((cfg["hook"], "hook"), (spoken, "spoken words")):
             for rx, why in AD_BANNED:
@@ -190,6 +223,13 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__)
         return 1
+    if argv[1] == "title":
+        if len(argv) != 4:
+            print(__doc__)
+            return 1
+        bad = title_repeats(argv[2], argv[3])
+        print("ERROR the title repeats the first spoken line; make it add to it" if bad else "ok")
+        return int(bad)
     cfg = json.load(open(argv[1]))
     brief = json.load(open(argv[2])) if len(argv) > 2 else None
     errors, warnings = validate(cfg, brief, base=os.path.dirname(os.path.abspath(argv[1])))

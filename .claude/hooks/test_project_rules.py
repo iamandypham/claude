@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import datetime, json, os, re, subprocess, sys, tempfile, unittest
+os.environ["META_REJECT_STORE"] = "/nonexistent/log.jsonl"  # rule MR1: never the live log
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, log_refusal, cl1, ob1, recipients
 
