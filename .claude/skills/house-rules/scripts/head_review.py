@@ -39,7 +39,9 @@ improving? -> the coordinator, through this review; "yes lets do every monday, w
              VERIFY/UNKNOWN/CONFLICT/TRUTH flags), its own moves nobody acted on yet (chase or drop), hand-off cards
              other heads sent it that are unanswered (answering them is the sender's "acted"), missed runs, the KPI gap,
              and the review's playbook change when it targets this head. It prints one SW-RERUN row per head so the
-             review wakes each head next ET hour to work its brief (rows go to swarm_events like any rerun).
+             review wakes each head next ET hour to work its brief (rows go to swarm_events like any rerun). The row's
+             payload carries that head's own brief as "brief", in the briefs file's shape ({date, heads: {head: ..}}), so
+             a head in the project that did not run the review can save it and pass it to follow-check (23 Dec 2026).
   HR-FOLLOW  every head run (daily, rerun or event) while a brief is at most FOLLOW_DAYS old ends with
              `follow-check <head> <verdict.json>`: the verdict carries hr_followup {review, items: {id: {status, note}}}
              with every brief item for that head, status done (note = evidence: id, row, card, version), held or cant
@@ -432,6 +434,18 @@ def brief(today, scores, runs_by_head, ledger_rows, changes=()):
     return out
 
 
+def brief_event(head, today, b, path, now=None):
+    """HR-BRIEF: the swarm_events row that wakes <head> next ET hour with its own brief in the payload, or None."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import sentinel
+    row = sentinel.rerun_event(head, f"HR review {today}: work your brief first ({path}); score {b['score']}, "
+                                     f"lowest part {b['lowest']}", now, blocked="hr-brief")
+    if row:  # own key: the head may already have a rerun queued for that hour (dedupe would drop ours)
+        row["event_key"] = row["event_key"].replace("rerun:", "hr-brief:", 1)
+        row["payload"] = json.dumps({**json.loads(row["payload"]), "brief": {"date": today, "heads": {head: b}}})
+    return row
+
+
 def follow_check(head, verdict, briefs, today=None):
     """HR-FOLLOW problems ([] = ok). briefs: the newest briefs file ({date, heads}) or None."""
     if not briefs or head not in (briefs.get("heads") or {}):
@@ -516,10 +530,7 @@ def main(argv):
         for head, b in heads.items():
             print(f"{head}: {b['score']} lowest {b['lowest']}, {len(b['items'])} item(s)")
             if head in sentinel.EVENT_KEYS.values() and b["items"]:
-                row = sentinel.rerun_event(head, f"HR review {today}: work your brief first ({path}); score {b['score']}, "
-                                                 f"lowest part {b['lowest']}", blocked="hr-brief")
-                if row:  # own key: the head may already have a rerun queued for that hour (dedupe would drop ours)
-                    row["event_key"] = row["event_key"].replace("rerun:", "hr-brief:", 1)
+                row = brief_event(head, today, b, path)
                 print(json.dumps(row) if row else f"  no rerun row (outside {sentinel.RERUN_FIRST_H}-{sentinel.RERUN_LAST_H} ET):"
                       " the head works the brief on its next daily run")
         print(f"briefs: {path}")
