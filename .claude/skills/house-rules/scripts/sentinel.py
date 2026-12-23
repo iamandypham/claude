@@ -3,7 +3,7 @@
 real events, not on 'still behind'" ... "as long as this can keep memory via slite"; 01:52Z: "auto pausing at $700
 with no booking as long as its verified and attribution is correct").
 
-  SW-SENTINEL  n8n "BG — Swarm sentinel" (BeiqAgsXeOCRoDZN, hourly :07) writes events to swarm_events. Fixed signals,
+  SW-SENTINEL  n8n "BG — Swarm sentinel" (BeiqAgsXeOCRoDZN, hourly :17) writes events to swarm_events. Fixed signals,
                one owner each (SIGNAL_OWNER). An event_key is written once (dedupe). "Still behind" is never an event:
                only new facts (kill line, payment, booking on a test, HQ card) and band CHANGES (CPBC band, ROAS band
                drop, leads behind pace by noon once a day). Baseline rows (owner "none") never wake anything.
@@ -15,6 +15,8 @@ with no booking as long as its verified and attribution is correct").
                TG-COVER; same thresholds as truth_gate.py), once per reason set per ET day. Real event? then fires the
                dispatcher, so the Data head wakes within the hour of the block instead of at its next daily run, and
                no longer depends on a head's once-a-week [X→Data] card.
+  DF-ASK       (Andy 23 Dec 2026) a head stuck on data pushes a "data_gap" event (datafix.py) for every new gap, card or no
+               card, then waits for the fix before it reports. The 5-min poll fires on it with a 5-min cooldown, not 20.
   SW-DISPATCH  the hourly dispatcher task (trig_01Ev3M5xUf6RvEtWwEJrbsVH, fresh session) runs `sentinel.py dispatch`
                and fires ONLY the owning head's own event task (HEAD_TRIGGERS), one wake per head per hour carrying all
                its pending events, never the coordinator (COORDINATOR_TRIGGERS, hook H5). Events older than 24h expire.
@@ -84,8 +86,9 @@ HQ_LABEL_OWNER = {"Ads": "ads-head", "Show": "show-head", "Close": "close-head",
 SIGNAL_OWNER = {"kill_line": "ads-head", "leads_pace": "ads-head", "test_booking": "ads-head", "cpbc_band": "ads-head",
                 "roas_band": "ads-head", "payment": "cash-head", "hq_card": None,  # hq_card: owner = card's target head
                 "cpbc_baseline": "none", "roas_baseline": "none", "rerun": None,
+                "data_gap": "data-head",  # DF-ASK 23 Dec (datafix.py): a head is holding its report for this fix
                 "data_block": "data-head"}  # SW-DATABLOCK 21 Dec: truth gate blocked on data -> Data head now  # rerun: owner = the head named
-PRIORITY = ["kill_line", "test_booking", "leads_pace", "cpbc_band", "roas_band", "payment", "hq_card", "rerun"]
+PRIORITY = ["data_gap", "kill_line", "test_booking", "leads_pace", "cpbc_band", "roas_band", "payment", "hq_card", "rerun"]
 EXPIRE_H = 24
 # SW-RERUN (15 Dec): one wake per head per ET hour is the real ceiling (event task claims by hour; the builder refreshes
 # hourly). Defaults allow 16 a head (7 AM-11 PM). The live swarm_control row overrides these.

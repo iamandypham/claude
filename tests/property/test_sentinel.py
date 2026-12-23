@@ -574,6 +574,20 @@ class SentinelDecide(unittest.TestCase):
         self.assertEqual(run(first["staticData"])["out"], [])  # within the 20-min cooldown
         self.assertEqual(len(run({"lastFireAt": NOW_MS - 21 * 60000})["out"]), 1)  # cooldown over (minute claim key)
 
+    def test_data_gap_skips_the_long_cooldown_once(self):
+        """DF-ASK (Andy 23 Dec): a head holds its report for a data_gap, so it fires 4 min after the last fire, once per key."""
+        ev = {"event_key": "datafix:ads-head:2026-12-23:ab", "signal": "data_gap", "owner": "data-head", "test": False,
+              "created_at": (NOW - dt.timedelta(minutes=3)).isoformat()}
+        run = lambda static, e=ev: n8n_node.run(n8n_node.code(SEN, "Undispatched?"), {"Pending events": [e], "Dispatched rows": []},
+                                                now_ms=NOW_MS, static=static, execution={"id": "1", "mode": "production"}, full=True)
+        ago = lambda m: {"lastFireAt": NOW_MS - m * 60000}
+        first = run(ago(5))
+        self.assertEqual(len(first["out"]), 1)
+        self.assertEqual(run(ago(3))["out"], [])
+        self.assertEqual(run({**first["staticData"], **ago(5)})["out"], [])  # same key again: back to 20 min
+        self.assertEqual(len(run({**first["staticData"], **ago(21)})["out"]), 1)
+        self.assertEqual(run(ago(5), {**ev, "signal": "hq_card"})["out"], [])
+
     def test_one_wake_with_many_cards_counts_once_without_run_ref(self):
         """15 Dec: the dispatcher wrote rows without run_ref; two cards in one Data head wake used up its cap of 2."""
         at = "2026-12-15T12:49:00Z"
