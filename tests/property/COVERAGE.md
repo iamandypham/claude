@@ -11,6 +11,7 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Fix | Workflow (version) | Test |
 |---|---|---|
 | SR-1 reschedule / can't make it = cancelled, never no-show | B1 outcome marker ekl0X6e0Y67H7bFn (b0e930b4) | test_b1_outcome: never_noshow_with_doubt, reschedule_is_cancelled |
+| PHONE-1223 (23 Dec): a demo held by phone (10+ min dial to the lead in the slot) is never auto no-show | B1 outcome marker ekl0X6e0Y67H7bFn (69c9d91f), node Phone Call Guard | test_b1_outcome: PhoneCallGuard |
 | OUTCOME-1125 fresh 45-180 min, final 6h-72h, final decides clean no-shows | same | CollectAppointments.test_windows, final_clean_noshow |
 | JOIN-1202 "i'm here / tried calling" in slot = showed + our miss | same | final_in_slot_join_text_is_our_miss |
 | MOVED-1203 move text, rebooking or upcoming booking never auto no-show | same | never_noshow_with_doubt, upcoming_booking_guard |
