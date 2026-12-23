@@ -255,6 +255,13 @@ class Keys(unittest.TestCase):
         self.assertIn("KY1", g.ky1("Bash", {"command": f"curl https://docs.google.com/spreadsheets/d/{self.SID}/export?format=csv"}))
         self.assertIsNone(g.ky1("Bash", {"command": f"echo {self.SID}"}))
         self.assertIn("KY1", g.ky1("Bash", {"command": "curl https://docs.google.com/x/$(cat /mnt/project-files/ops/key-guard/sheet-id.txt)/pub?output=csv"}))
+        path = "/mnt/project-files/ops/key-guard/sheet-id.txt"
+        for real in (f"export A=1; ID=$(cat {path}); curl -L https://docs.google.com/spreadsheets/d/$ID/export",
+                     f"python3 -c \"get(base + open('{path}').read() + '/export', params={{'format': 'csv'}})\"",
+                     f"curl https://docs.google.com/spreadsheets/d/{self.SID}/edit?exportFormat=csv"):
+            self.assertIn("KY1", g.ky1("Bash", {"command": real}) or "", real)
+        for shell in (f"export META_REJECT_STORE=/tmp/x; python3 save.py $(cat {path})", f"export A={self.SID}; echo set"):
+            self.assertIsNone(g.ky1("Bash", {"command": shell}), shell)
 
     def test_flow_runs(self):
         t = "mcp__n8n-aed53206__get_workflow_execution"

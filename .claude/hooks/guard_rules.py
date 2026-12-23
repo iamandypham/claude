@@ -272,7 +272,7 @@ def ky1(tool, inp):
     if tool == "Bash":
         cmd = inp.get("command") or ""
         named = "key-guard/sheet-id" in cmd or any(is_registry(t) for t in re.findall(r"[\w-]{44}", cmd))
-        if named and re.search(r"export|gviz|/values|/pub\b|output=|/htmlview", cmd):
+        if named and re.search(r"/export\b|\bexport(\?|Format)|gviz|/values|/pub\b|output=|/htmlview", cmd):  # not a shell export
             return "KY1: this would print the client registry, keys included. " + PEEK
         return None
     if tool.startswith("mcp__Google_Drive__") and is_registry(inp.get("fileId")):
