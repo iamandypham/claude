@@ -2,7 +2,7 @@
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import datetime, json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, log_refusal, cl1, ob1, recipients
+from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, log_refusal, cl1, ob1, recipients
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -543,6 +543,87 @@ class H9(unittest.TestCase):
         claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ads-head"})
         self.assertIsNone(h9(*self.RES, [claim], text='{"claimed": false}'))
         self.assertIsNone(h9("mcp__hearthbot__post_message", {"text": "x"}, [claim]))
+
+
+class H10(unittest.TestCase):
+    """DF-* (Andy 23 Dec 2026): a head stuck on data has the Data head fix it first, then posts one report with finals."""
+    TODAY = "2026-12-23"
+    CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ads-head"})
+    ASKED = ("mcp__n8n__add_data_table_rows", {"dataTableId": "kopo81BC6NG7pG17", "rows": [{"event_key": "datafix:ads-head:x:1"}]})
+    OPEN = "Still open: tracker 5 vs Callix 4 \u00b7 owner: Data head \u00b7 next check: 9 AM ET"
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.dirs = {"ads-head": self.root}
+        os.makedirs(os.path.join(self.root, self.TODAY))
+        self.now = datetime.datetime(2026, 12, 23, 12, 24, tzinfo=datetime.timezone.utc)
+
+    def write(self, held=True, asked_min=None):
+        why = "TG-ROW: tracker 5 vs Callix 4 bookings (life)"
+        v = {"date": self.TODAY, "run_card": "[Ads run 2026-12-23]", "held": [], "data_first": None}
+        if held:
+            v.update(held=[{"id": "1", "name": "RT", "held_because": [why]}], data_first={"reasons": [why], "do_now": ["x"]})
+        with open(os.path.join(self.root, self.TODAY, "verdict.json"), "w") as f:
+            json.dump(v, f)
+        if asked_min is not None:
+            import datafix
+            _, state = datafix.step("ads-head", v, now=self.now - datetime.timedelta(minutes=asked_min))
+            with open(os.path.join(self.root, self.TODAY, "datafix.json"), "w") as f:
+                json.dump(state, f)
+
+    def status(self, text, kind="plan"):
+        return ("mcp__n8n__execute_workflow", {"workflowId": "DbWsLlIWeT1sdSzj", "inputs": {"webhookData": {"body": {
+            "head": "ads-head", "kind": kind, "text": text}}}})
+
+    def card(self, notes, name="[Ads run 2026-12-23]"):
+        return ("mcp__Asana__create_tasks", {"tasks": [{"name": name, "notes": notes}]})
+
+    def h(self, call, uses=None):
+        return h10(*call, uses or [self.CLAIM], dirs=self.dirs, today=self.TODAY, now=self.now)
+
+    def test_no_report_before_the_fix(self):
+        h10("x", {}, [])  # puts the scripts folder on the path
+        for asked in (None, 10):
+            self.write(asked_min=asked)
+            for call in (self.status("Morning. I'm holding both."), self.card("holds"), ("mcp__hearthbot__set_thread_resolved", {"resolved": True})):
+                self.assertIn("H10", self.h(call))
+                ev = [("mcp__n8n__claim_routine_run", {"routine_key": "ads-head-event"})]
+                self.assertIn("H10", self.h(call, ev))
+            self.assertIsNone(self.h(self.status("x", "draft")))
+            self.assertIsNone(self.h(self.card("gap", "[Ads\u2192Data] reconcile-ads-2026-W52: x")))
+
+    def test_finals_pass_and_open_gaps_are_named(self):
+        self.write(held=False)
+        self.assertIsNone(self.h(self.status("Morning. Both ads stay on.")))
+        self.write(asked_min=61)
+        self.assertIn("still open", self.h(self.card("I'm holding one ad.")))
+        self.assertIsNone(self.h(self.card(self.OPEN)))
+        self.assertIsNone(self.h(self.status("Still open: one booking on the old opt-ins ads, the Data head has it.")))
+        self.assertIsNone(self.h(("mcp__hearthbot__set_thread_resolved", {"resolved": True})))
+
+    def test_other_sessions_untouched(self):
+        self.write()
+        self.assertIsNone(h10(*self.status("x"), [], dirs=self.dirs, today=self.TODAY))
+        data = [("mcp__n8n__claim_routine_run", {"routine_key": "data-head"})]
+        self.assertIsNone(self.h(self.status("x"), data))
+
+    def test_recheck_is_the_only_own_followup(self):
+        inp = {"delay_minutes": 10, "initiation": "own_followup", "message": "datafix recheck ads-head"}
+        go = lambda uses, i=inp: check("mcp__claude-code-remote__send_later", i, uses, "")
+        self.assertIsNone(go([self.CLAIM, self.ASKED]))
+        self.assertIn("P2", go([self.CLAIM]))          # must ask for the fix first
+        self.assertIn("P2", go([self.ASKED]))          # not a head run
+        self.assertIn("P2", go([self.CLAIM, self.ASKED], dict(inp, delay_minutes=90)))
+        self.assertIn("P2", go([self.CLAIM, self.ASKED], dict(inp, message="check the ads")))
+
+    def test_data_head_answers_with_the_script(self):
+        data = ("mcp__n8n__claim_routine_run", {"routine_key": "data-head-event"})
+        row = lambda note: ("mcp__n8n__add_data_table_rows", {"dataTableId": "6GPk1KYojJStCTsx", "rows": [
+            {"event_key": "datafix:ads-head:x:1", "outcome": "handled", "note": note}]})
+        ran = ("Bash", {"command": "python3 datafix.py answer e.json fixed 'row 710'"})
+        self.assertIn("H10", h10(*row("Traced, publishing waits"), [data, ran]))
+        self.assertIn("H10", h10(*row("fixed: row 710"), [data]))
+        self.assertIsNone(h10(*row("fixed: row 710"), [data, ran]))
 
 
 class H2(unittest.TestCase):

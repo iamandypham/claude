@@ -28,7 +28,7 @@ head to judge something on these numbers. Reading, scoreboards, status lines and
                decisions on and should look to resolve that ASAP") when anything is held, the verdict carries
                data_first: mood "disgusted", a plain status line that says the numbers can't be trusted and why, and
                do_now steps. Fixing the data is that run's first job: post the [<Head>→Data] card from the verdict,
-               push its hq-event (wakes the Data head now, not at 6:41 AM), and trace what the head can read itself
+               ask for the fix with datafix.py (wakes the Data head now, card or no card), and trace what the head can read itself
                (Callix per-ad journeys) before anything else. The Data head treats the card as its top fix.
 
 The thresholds are estimates (set 14 Dec 2026, not tuned on history); change them here with a test, never in a prompt.
@@ -151,10 +151,12 @@ def data_first(head, reasons, held):
         "status_line": (f"{name} head: I won't move on numbers I can't trust. {len(held)} move(s) held; "
                         + "; ".join(r.split(": ", 1)[-1] for r in why[:3]) + ". Fixing the data first."),
         "do_now": [
-            f"Post the verdict's [{name}→Data] reconcile card and push its hq-event so the Data head wakes now.",
+            f"Run `datafix.py check {head} <verdict.json>` and add its row to swarm_events: that wakes the Data head for "
+            f"this gap even when the week's [{name}→Data] card is already open. Post the card too if the verdict lists one.",
             "Trace what this head can read itself (Callix per-ad bookings / journeys, payments) and write each "
             "finding on the card.",
-            "Say it plainly in the run card and status post: no move today until tracker and Callix agree.",
+            "Hold the run card and status post, recheck as datafix.py says, and report once with the final answers. If time "
+            "runs out, post with a 'Still open:' line per gap (owner, next check).",
         ],
         "reasons": why,
     }

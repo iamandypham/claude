@@ -156,6 +156,13 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       them read the reviews, and also have them improve based on it"). In a session that claimed a head's daily or
       event routine, set_thread_resolved needs `head_review.py follow-check <head> <verdict.json>` to have printed
       "HR-FOLLOW ok <head>": the verdict says done/held/cant, with a note, for every item of the newest review brief.
+  H10 Stuck on data = the Data head fixes it before the report (DF-*, datafix.py; Andy 23 Dec 2026: "make it so that the
+      heads that get stuck on data wake the data head and have it fix it before continuing so the morning reports have
+      finals instead of just holds"). In an Ads, Show or Close head run whose newest verdict today has data_first, the
+      run card, a plan/update/eod status and set_thread_resolved are blocked until datafix.py check says "post"; a
+      report with a gap still open needs a "Still open: ... owner: ... next check: ..." line per gap. The head may set
+      its own recheck (send_later, up to 20 min, "datafix recheck") once its wake row is in swarm_events. The Data head
+      closes a datafix: event only with a "fixed:" or "unresolved:" row from datafix.py answer.
   AK1 Confirm before acting on a statement (dreaming 231; lesson 13 Dec booking window: Andy described how the
       window already works and a thread published a 24/48h cap). An n8n workflow update/publish/restore or a GHL
       workflow write is blocked while the latest message from Andy or Louis has no ask in it (no question mark, no
@@ -193,6 +200,7 @@ Fails open on its own errors (a bug here must not freeze every thread); a rule t
 always explains itself. Tests: .claude/hooks/test_project_rules.py.
 """
 import datetime
+import glob
 import json
 import os
 import re
@@ -1277,6 +1285,85 @@ def h8(tool, inp, uses, text=""):
     return None
 
 
+STUCK_HEADS = {"ads-head": "ads-head", "show-head": "show-head", "close-head": "close-head",
+               "ads-head-event": "ads-head", "show-head-event": "show-head", "close-head-event": "close-head"}
+
+
+def _datafix():
+    _swarm()
+    import datafix
+    return datafix
+
+
+def newest_verdict(head, today, dirs=None):
+    """(verdict, path) last written today: a rerun may use its own runs/<date>... folder."""
+    paths = glob.glob(os.path.join((dirs or HEAD_DIRS)[head], today + "*", "verdict.json"))
+    for path in sorted(paths, key=os.path.getmtime, reverse=True):
+        try:
+            with open(path) as f:
+                v = json.load(f)
+            return (v if isinstance(v, dict) else None), path
+        except (OSError, ValueError):
+            return None, path
+    return None, ""
+
+
+def datafix_asked(uses):
+    return any(n.endswith("add_data_table_rows") and i.get("dataTableId") == EVENTS_TABLE
+               and "datafix:" in json.dumps(i) for n, i in uses)
+
+
+def datafix_recheck(inp, uses):
+    """H10: a stuck head may set its own short recheck (the one own_followup P2 allows), after it asked for the fix."""
+    return bool(claim_of(uses, STUCK_HEADS)[0] and datafix_asked(uses) and "datafix recheck" in (inp.get("message") or "")
+                and isinstance(inp.get("delay_minutes"), int) and inp["delay_minutes"] <= 20)
+
+
+def h10(tool, inp, uses, dirs=None, today=None, text="", now=None):
+    """H10 (DF-*): a head stuck on data reports after the Data head's fix, once, with finals; the Data head answers."""
+    if tool.endswith("add_data_table_rows") and inp.get("dataTableId") == DISPATCH_TABLE \
+            and claim_of(uses, {"data-head", "data-head-event"})[0]:
+        df = _datafix()
+        for r in inp.get("rows") or []:
+            if str(r.get("event_key", "")).startswith("datafix:") and r.get("outcome") == "handled":
+                m = df.ANSWER.match(str(r.get("note") or ""))
+                if not m or not any(n == "Bash" and "datafix.py answer" in (i.get("command") or "") for n, i in uses):
+                    return ("H10 (DF-ANSWER): a head is holding its report for this fix. Make the row with `python3 <repo>/.claude/"
+                            "skills/house-rules/scripts/datafix.py answer <event.json> fixed \"<what>\"` (it re-reads the live "
+                            "record) or `... unresolved \"<why>\" --owner \"<who>\" --next \"<when, ET>\"`.")
+        return None
+    head = STUCK_HEADS.get(claim_of(uses, STUCK_HEADS)[0])
+    if not head or NOT_CLAIMED.search(text or ""):
+        return None
+    body = ((inp.get("inputs") or {}).get("webhookData") or {}).get("body") or {}
+    status = (tool.endswith("__execute_workflow") and inp.get("workflowId") == STATUS_WF
+              and body.get("kind") in ("plan", "update", "eod") and not body.get("test"))
+    closing = tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True
+    if not (status or closing or tool == "mcp__Asana__create_tasks"):
+        return None
+    v, path = newest_verdict(head, today or _et_today(), dirs)
+    if not v:
+        return None  # H2/H4 ask for the verdict
+    cards = [t for t in (inp.get("tasks") or [inp]) if isinstance(t, dict)
+             and str(v.get("run_card") or "\0") in str(t.get("name") or "")] if tool == "mcp__Asana__create_tasks" else []
+    if not (status or closing or cards):
+        return None
+    df = _datafix()
+    action, _ = df.step(head, v, df.load_state(df.state_path(path, v.get("date"))), now=now)
+    if closing:
+        problem = df.report_problem(action, "") if action["do"] != "post" else None
+    elif status:
+        problem = df.report_problem(action, str(body.get("text") or ""), need_lines=False)
+    else:
+        note = "\n".join(re.sub(r"<[^>]+>", "\n", str(t.get("notes") or "") + "\n" + str(t.get("html_notes") or "")) for t in cards)
+        problem = df.report_problem(action, note)
+    if not problem:
+        return None
+    return (f"H10 (DF-WAIT, Andy 23 Dec: \"wake the data head and have it fix it before continuing so the morning reports have "
+            f"finals\"): {problem}. Run `python3 <repo>/.claude/skills/house-rules/scripts/datafix.py check {head} {path} "
+            "[dispatch_rows.json]` and do its \"next\".")
+
+
 def h9(tool, inp, uses, text=""):
     """H9 (HR-FOLLOW): a head run says what it did on every item of the newest review brief before it ends."""
     if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
@@ -1446,12 +1533,15 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text) or k4(tool, inp, uses, text=text) or k5(tool, inp)
               or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
-              or h6(tool, inp, uses, text=text) or h8(tool, inp, uses, text=text) or h9(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
+              or h6(tool, inp, uses, text=text) or h8(tool, inp, uses, text=text) or h9(tool, inp, uses, text=text)
+              or h10(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
               or ob1(tool, inp, uses) or ak1(tool, inp, said) or sc1(tool, inp, uses) or cl1(tool, inp, uses, text) or dc1(tool, inp) or tc1(tool, inp)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     if reason:
         return reason
     if tool == "mcp__claude-code-remote__send_later":
+        if datafix_recheck(inp, uses):
+            return None
         if inp.get("initiation") in ("human_request", "human_schedule"):
             if usage is not None and usage < BIND_LIMIT:
                 return None
