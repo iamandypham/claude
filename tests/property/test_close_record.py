@@ -102,6 +102,18 @@ class CloseRecord(unittest.TestCase):
         self.assertFalse(by["2026-12-08"]["recorded"])
         self.assertTrue(all(c["showed"] is True for c in rec["calls"]))
 
+    @given(st.sampled_from(["non_sales_call", "no_show", "NO_SHOW", "closed", "no_close", "follow_up_scheduled", "lost", "", None]))
+    @settings(max_examples=12, deadline=None)
+    def test_call_the_lead_never_joined_is_not_a_followup(self, outcome):
+        """CR-FOLLOW-MET, 22 Dec: an internal review in the lead's Zoom room took an unpaid lead off the follow-up list."""
+        later = dict(call("c2", "pA", "2026-12-12"), outcome=outcome)
+        n = close_nodes([trow("a@zz.test", "2026-12-10")], jay=[call("c1", "pA", "2026-12-10"), later],
+                        prospects=[("pA", "a@zz.test")])
+        rec, _, _ = self.run_close(n)
+        a = rec["calls"][0]
+        self.assertEqual((a["recorded"], a["callix_call_id"]), (True, "c1"))
+        self.assertIs(a["followup_recorded"], str(outcome or "").lower() not in ("non_sales_call", "no_show"))
+
     def test_fathom_recording_counts_as_recorded(self):
         """CR-FATHOM (Close cards 1221523068094329 / 1221523047442136, 16 Dec): Jay and Louis record in Fathom only."""
         n = close_nodes([trow("a@zz.test", "2026-12-10"), trow("b@zz.test", "2026-12-09"), trow("c@zz.test", "2026-12-08"),
