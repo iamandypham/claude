@@ -649,8 +649,11 @@ class H10(unittest.TestCase):
             {"event_key": "datafix:ads-head:x:1", "outcome": "handled", "note": note}]})
         ran = ("Bash", {"command": "python3 datafix.py answer e.json fixed 'row 710'"})
         self.assertIn("H10", h10(*row("Traced, publishing waits"), [data, ran]))
-        self.assertIn("H10", h10(*row("fixed: row 710"), [data]))
-        self.assertIsNone(h10(*row("fixed: row 710"), [data, ran]))
+        import datafix
+        mark = datafix.answer_mark("datafix:ads-head:x:1", "fixed: row 710")
+        self.assertIn("H10", h10(*row("fixed: row 710"), [data, ran]))  # the script refused, so no mark
+        self.assertIn("H10", h10(*row("fixed: trust me"), [data, ran], text=mark))
+        self.assertIsNone(h10(*row("fixed: row 710"), [data, ran], text=mark))
 
 
 class H2(unittest.TestCase):

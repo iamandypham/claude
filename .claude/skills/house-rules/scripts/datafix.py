@@ -13,7 +13,7 @@ at 7:23 AM ET became a comment, nobody was woken, and the report went out with h
               No answer after REASK_MIN = one more wake, in a new ET hour (the Data head runs once per hour). The wait
               ends WAIT_MIN after the first ask of the report. A gap that turns up while waiting shares that deadline;
               one that turns up after it, or an old gap asked again, wakes the Data head but holds nothing.
-              Low call-recording coverage (CH-PARTIAL) is not a data gap: only time fixes it, so nobody waits for it.
+              Low call-recording coverage (CH-PARTIAL) is named as open but never waited for: only time fixes it.
   DF-FINAL    nothing held any more = post the final report. The hold is not mentioned as news.
   DF-OPEN     time is up, or the Data head said "unresolved" = post anyway, with one "Still open:" line per gap that says
               what disagrees, "owner:" and "next check:". Everything not touched by the gap is still final.
@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 ET = ZoneInfo("America/New_York")
 WAIT_MIN, RECHECK_MIN, REASK_MIN = 60, 10, 30
+CYCLE_MIN = 90           # an ask this old belonged to an earlier report; the next report gets its own wait
 STALE_ASK_H = 3          # an unanswered ask this old is asked again by a later run
 SETTLE_MIN = 15          # after "fixed", how long a record may still show the gap before it counts as open
 HEADS = {"ads-head": "ads", "show-head": "show", "close-head": "close"}
@@ -53,8 +54,8 @@ NO_WAIT_RULES = ("CH-PARTIAL",)               # held for lack of recordings, whi
 ANSWER = re.compile(r"^\s*(fixed|unresolved)\s*:\s*(\S.*)", re.I | re.S)
 PUBLISH_WAIT = re.compile(r"\b(andy|louis)\b.{0,60}\b(publish|yes|ok|go|approv\w*|tap)\b|\b(publish\w*|approv\w*)\b.{0,60}\b(andy|louis)\b",
                           re.I | re.S)
-OPEN_LINE = re.compile(r"still open:\s*(?=\w)(?=[^\n]*\bowner:\s*[A-Za-z])(?=[^\n]*\bnext check:\s*\w)[^\n]+", re.I)
-OPEN_SENTENCE = re.compile(r"still open:\s*\w[^\n]{8,}", re.I)
+OPEN_LINE = re.compile(r"still open:[\s*_]*(?=[$\w(\"'\u201c\u2018])(?=[^\n]*\bowner:\s*[A-Za-z])(?=[^\n]*\bnext check:\s*\w)[^\n]+", re.I)
+OPEN_SENTENCE = re.compile(r"still open:[\s*_]*[$\w(\"'\u201c\u2018][^\n]{8,}", re.I)
 INLINE_TAG = re.compile(r"</?(strong|em|u|s|code|a)\b[^>]*>", re.I)
 
 
@@ -99,6 +100,18 @@ def gaps(verdict):
     if not found and not known:
         add("account", "account", "held with no reason given")
     return list(found.values())
+
+
+def noted(verdict):
+    """Holds nobody waits for (NO_WAIT_RULES), still named in the report."""
+    held = [h for h in (verdict or {}).get("held") or [] if h.get("rule") in NO_WAIT_RULES]
+    return [{"key": "", "id": "", "name": str(h.get("closer") or h.get("name") or h["rule"]), "why": str(w),
+             "because": "only new recordings fix this"} for h in held for w in h.get("held_because") or []]
+
+
+def answer_mark(key, note):
+    """Proof the script made this row; hook H10 looks for it in the session."""
+    return "DF-ANSWER ok " + hashlib.sha256(f"{key}|{note}".encode()).hexdigest()[:12]
 
 
 def _live(ask, now):
@@ -147,8 +160,11 @@ def step(head, verdict, state=None, rows=None, now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     state = answers(json.loads(json.dumps(state or {"asks": []})), rows)
     found = gaps(verdict)
+    extra = noted(verdict)
     if not found:
-        return {"do": "post", "final": True, "open": []}, state
+        for a in state["asks"]:   # everything asked so far is fixed: that report's wait is over
+            a["held"] = False
+        return {"do": "post", "final": not extra, "open": extra}, state
     date, record = verdict.get("date"), str(verdict.get("inputs_stamp") or "")[:12]
     asks, latest = state["asks"], {}
     for a in asks:
@@ -169,9 +185,9 @@ def step(head, verdict, state=None, rows=None, now=None):
         still.append(dict(g, because=why))
     out = {}
     if fresh or again:
-        # one deadline per report: the held asks of the last STALE_ASK_H share it, and once it has passed nothing holds
+        # one deadline per report: the held asks of the last CYCLE_MIN share it, and once it has passed nothing holds
         cycle = [_ts(a["deadline"]) for a in asks if a.get("held", True)
-                 and now - _ts(a["at"]) < dt.timedelta(hours=STALE_ASK_H)]
+                 and now - _ts(a["at"]) < dt.timedelta(minutes=CYCLE_MIN)]
         end = min(cycle) if cycle else now + dt.timedelta(minutes=WAIT_MIN)
         hold = bool(fresh) and now < end
         end = (end if hold else now).isoformat()
@@ -200,7 +216,7 @@ def step(head, verdict, state=None, rows=None, now=None):
                 out["row"] = dict(_event(head, date, mine, 1, record, a["deadline"], now), event_key=key)
                 break
         return out, state
-    return dict(out, do="post", final=False, open=still), state
+    return dict(out, do="post", final=False, open=still + extra), state
 
 
 def report_problem(action, body, need_lines=True):
@@ -332,6 +348,7 @@ def main(argv):
             print(e)
             return 1
         print(json.dumps(row, ensure_ascii=False))
+        print(answer_mark(row["event_key"], row["note"]), file=sys.stderr)
         return 0
     if cmd == "precheck":
         bad = 0

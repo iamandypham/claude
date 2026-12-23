@@ -90,6 +90,8 @@ class Wake(unittest.TestCase):
         held = [{"rule": "CH-PARTIAL", "closer": "all", "held_because": [why]}]
         v = {"date": "2026-12-23", "held": held, "data_first": tg.data_first("close-head", [], held)}
         self.assertEqual(df.gaps(v), [])
+        a, _ = df.step("close-head", v, now=T0)
+        self.assertEqual((a["do"], a["final"], a["open"][0]["why"]), ("post", False, why))  # no wait, but named
         v["data_first"] = {"reasons": ["TG-HEALTH: health 60", "CH-MATCH: 12% unknown"]}
         v["truth_gate"] = {"reasons": ["TG-HEALTH: health 60"]}
         self.assertEqual({g["why"][:7] for g in df.gaps(v)}, {"TG-HEAL", "CH-MATC"})
@@ -112,6 +114,15 @@ class Wait(unittest.TestCase):
         a, _ = df.step("ads-head", verdict(), s, now=later(24))
         self.assertEqual((a["do"], a["final"]), ("post", True))
 
+    def test_an_early_event_run_leaves_the_morning_its_own_wait(self):
+        for ask_min in (-175, -95):
+            _, s = df.step("ads-head", verdict(RT), now=later(ask_min))
+            self.assertEqual(df.step("ads-head", verdict(RT, US), s, now=T0)[0]["do"], "ask")
+        _, s = df.step("ads-head", verdict(RT), now=later(-70))
+        _, s = df.step("ads-head", verdict(), s, now=later(-50))   # fixed, so that report went out
+        a, _ = df.step("ads-head", verdict(US), s, now=T0)
+        self.assertEqual((a["do"], a["deadline"]), ("ask", later(60).isoformat()))
+
     def test_unresolved_ends_the_wait_and_is_named(self):
         a, s = df.step("ads-head", verdict(RT), now=T0)
         b, _ = df.step("ads-head", verdict(RT), s, said(a["row"]["event_key"], "unresolved: needs Jay"), later(21))
@@ -123,6 +134,8 @@ class Wait(unittest.TestCase):
         self.assertIsNotNone(df.report_problem(b, "Still open: things · owner: ? · next check: ?"))
         self.assertIsNone(df.report_problem(b, "<li><strong>Still open:</strong> 5 vs 4 · owner: Jay · next check: 10 AM ET</li>"))
         self.assertIsNotNone(df.report_problem(b, "Morning. I'm holding everything, still open.", need_lines=False))
+        for start in ("$1,200 in Callix vs $0", "** tracker 5 vs 4", "\u201cold opt-ins\u201d 5 vs 4"):
+            self.assertIsNone(df.report_problem(b, f"Still open: {start} · owner: Jay · next check: noon ET"))
         good = "Still open: tracker 5 vs Callix 4 on the old opt-ins ads · owner: Jay · next check: 10 AM ET"
         self.assertIsNone(df.report_problem(b, good))
         self.assertIsNone(df.report_problem(b, "Still open: one booking.", need_lines=False))
@@ -149,7 +162,7 @@ class Wait(unittest.TestCase):
                 self.assertIn(a["do"], ("ask", "wait"))
                 self.assertIsNotNone(df.report_problem(a, "x"))
                 self.assertLessEqual(df._ts(a["deadline"]), later(60))
-            elif t < 180:
+            elif t < 90:
                 self.assertEqual((a["do"], a["final"]), ("post", False))
             t += step
 

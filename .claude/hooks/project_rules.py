@@ -1345,11 +1345,11 @@ def h10(tool, inp, uses, dirs=None, today=None, text="", now=None):
         df = _datafix()
         for r in inp.get("rows") or []:
             if str(r.get("event_key", "")).startswith("datafix:") and r.get("outcome") == "handled":
-                m = df.ANSWER.match(str(r.get("note") or ""))
-                if not m or not any(n == "Bash" and "datafix.py answer" in (i.get("command") or "") for n, i in uses):
+                note = str(r.get("note") or "")
+                if not df.ANSWER.match(note) or df.answer_mark(r["event_key"], note) not in (text or ""):
                     return ("H10 (DF-ANSWER): a head is holding its report for this fix. Make the row with `python3 <repo>/.claude/"
                             "skills/house-rules/scripts/datafix.py answer <event.json> fixed \"<what>\"` (it re-reads the live "
-                            "record) or `... unresolved \"<why>\" --owner \"<who>\" --next \"<when, ET>\"`.")
+                            "record) or `... unresolved \"<why>\" --owner \"<who>\" --next \"<when, ET>\"`, and add that row word for word.")
         return None
     key = claim_of(uses, STUCK_HEADS)[0]
     head = STUCK_HEADS.get(key)
