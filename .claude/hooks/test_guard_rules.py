@@ -272,6 +272,61 @@ class Keys(unittest.TestCase):
         self.assertEqual(key_peek.main(["x", "A1:Z9"]), 2)
 
 
+class ConnectorNames(unittest.TestCase):
+    """N8N-NAMES (23 Dec 2026): the n8n connector is "n8n-<hex>" in BG Marketing and plain "n8n" in bg-clone. Same verdict for both."""
+    NAMES = ("mcp__n8n-aed53206__", "mcp__n8n__")
+
+    def both(self, tool, inp, uses=lambda p: [], text="", **kw):
+        got = [pr.check(p + tool, inp, uses(p), text, **kw) for p in self.NAMES]
+        self.assertEqual(got[0], got[1], tool)
+        return got[1]
+
+    def test_settings_send_both_names(self):
+        with open(os.path.join(HERE, "..", "settings.json")) as f:
+            rx = [m["matcher"] for m in json.load(f)["hooks"]["PreToolUse"] if "project_rules.py" in json.dumps(m)]
+        for p in self.NAMES:
+            for t in ("create_workflow_from_code", "update_workflow", "publish_workflow", "restore_workflow_version", "execute_workflow",
+                      "test_workflow", "get_workflow_execution", "add_data_table_rows"):
+                self.assertTrue(any(re.fullmatch(m, p + t) for m in rx), p + t)
+            for t in ("search_workflows", "get_data_table_rows", "get_workflow_details", "claim_routine_run"):
+                self.assertFalse(any(re.fullmatch(m, p + t) for m in rx), p + t)
+
+    def test_blocks(self):
+        callix = ("mcp__Callix_io__get_tracking_setup", {})
+        self.assertIn("S1", self.both("create_workflow_from_code", {"code": HTTP}))
+        self.assertIn("MR1", self.both("create_workflow_from_code", {"code": HTTP}, lambda p: [callix], "DISAPPROVED"))
+        self.assertIn("T1", self.both("publish_workflow", {"workflowId": "x"}))
+        self.assertIn("AK1", self.both("update_workflow", {"workflowId": "x"}, lambda p: [callix], said="the tracker is wrong"))
+        self.assertIn("KY1", self.both("get_workflow_execution", {"workflowId": "OqFDH4dfzWiYn8fz", "includeData": True}))
+        for p in self.NAMES:
+            self.assertTrue(pr.DC1_TOOLS.match(p + "update_workflow") and pr.H10_ONLY.match(p + "add_data_table_rows"))
+
+    def test_a_signal_read_counts_under_both_names(self):
+        read = lambda p: [(p + "execute_workflow", {"workflowId": "a", "inputs": "adspixels stats"})]
+        self.assertNotIn("S1", self.both("create_workflow_from_code", {"code": HTTP}, read) or "")
+        # BG Marketing's bridge is also called "n8n": asking Grokbot about a pixel is still not a read
+        self.assertFalse(pr.signal_checked([("mcp__n8n__ask_grokbot", {"question": "validate_pixel"})]))
+
+    def test_bridge_tools_named_n8n_get_no_workflow_rule(self):
+        # BG Marketing's bridge and Grokbot server is "n8n" too: only the listed n8n tool names may match
+        rx = [pr.BUILD_TOOLS, pr.N8N_ANY, pr.N8N_RUN, pr.LIVE_WRITE, pr.DC1_TOOLS, pr.H10_ONLY, g.N8N_WRITE, g.N8N_START, g.N8N_READ]
+        with open(os.path.join(HERE, "..", "settings.json")) as f:
+            wired = [m["matcher"] for m in json.load(f)["hooks"]["PreToolUse"] if "project_rules.py" in json.dumps(m)]
+        for t in ("send_to_claude_project", "answer_claude_bridge_request", "list_claude_bridge_requests", "get_claude_bridge_reply",
+                  "claim_routine_run", "list_grokbot_jobs", "get_grokbot_reply", "kb_question", "research"):
+            tool = "mcp__n8n__" + t
+            self.assertFalse(any(r.match(tool) for r in rx) or any(re.fullmatch(m, tool) for m in wired), t)
+            self.assertIsNone(pr.check(tool, {"task": "validate_pixel, publish_workflow, act_%s/ads" % ACT, "action": "claim"}, [], ""), t)
+
+    def test_a_scheduled_run_does_its_normal_n8n_work(self):
+        text = test_project_rules.ROUTINE
+        self.assertIsNone(self.both("add_data_table_rows", {"dataTableId": pr.EVENTS_TABLE, "rows": [{"event_key": "x:1"}]}, text=text))
+        self.assertIsNone(self.both("execute_workflow", {"workflowId": pr.STATUS_WF, "executionMode": "production", "inputs": {
+            "webhookData": {"body": {"kind": "eod", "text": "Two ads stay on, one paused."}}}}, text=text))
+        self.assertIsNone(self.both("execute_workflow", {"workflowId": "SZo0v2n9LVC5BxlH", "executionMode": "production"}, text=text))
+        self.assertIsNone(self.both("get_workflow_execution", {"workflowId": "SZo0v2n9LVC5BxlH", "executionId": "1"}, text=text))
+
+
 class Wiring(unittest.TestCase):
     def test_settings_send_the_tools_here(self):
         with open(os.path.join(HERE, "..", "settings.json")) as f:

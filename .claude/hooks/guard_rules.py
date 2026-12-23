@@ -22,7 +22,7 @@ import re
 import sys
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts")
-N8N = r"^mcp__n8n-[0-9a-f]+__"
+N8N = r"^mcp__n8n(-[0-9a-f]+)?__"
 
 # --- MR1
 NODE_SPLIT = re.compile(r"node\(\{|\"parameters\"\s*:")

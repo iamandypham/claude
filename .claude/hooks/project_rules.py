@@ -252,7 +252,7 @@ CALLIX_READ = re.compile(
     r"|list_contact_conversion_events|list_conversion_events|find_sessions_by_ip|get_account_health"
     r"|create_url_rule|update_url_rule|create_tracked_link|update_tracked_link|list_integrations)$")
 BUILD_TOOLS = re.compile(
-    r"^mcp__(n8n-[0-9a-f]+__(create_workflow_from_code|update_workflow|publish_workflow|restore_workflow_version)"
+    r"^mcp__(n8n(-[0-9a-f]+)?__(create_workflow_from_code|update_workflow|publish_workflow|restore_workflow_version)"
     r"|Netlify__netlify-deploy-services-updater"
     r"|Higgsfield__(create_website|deploy_website|publish_website)"
     r"|Typeform__(forms-public_create_form|forms-public_publish_form|pages-public_create_page|pages-public_publish_variant)"
@@ -476,8 +476,11 @@ META_CHANGE = re.compile(r"\b(launch|load|create|duplicate|swap|publish|turn on|
 SIGNAL_TEXT = re.compile(r"validate_pixel|adspixels|test_event|events_received|/events\b|pixel[_ ]?(check|events|read)"
                          r"|conversion[_ ]?events?|capi[_ ]log", re.I)
 # The bridge connector is "n8n" in BG Marketing and "BG bridge" in bg-clone (BRIDGE-NAMES).
+# The n8n connector itself is "n8n-<hex>" in BG Marketing and plain "n8n" in bg-clone (N8N-NAMES), so the rules accept both.
+# N8N_ANY takes a plain "n8n" tool only when it works on workflows or data tables: BG Marketing's bridge tools share that name.
+N8N_ANY = re.compile(r"^mcp__n8n(-[0-9a-f]+__|__\w*(workflow|data_table))")
 GROKBOT_JOB = {"mcp__n8n__operate", "mcp__n8n__ask_grokbot", "mcp__BG_bridge__operate", "mcp__BG_bridge__ask_grokbot"}
-N8N_RUN = re.compile(r"^mcp__n8n-[0-9a-f]+__(test_workflow|execute_workflow|publish_workflow|create_workflow_from_code|update_workflow)$")
+N8N_RUN = re.compile(r"^mcp__n8n(-[0-9a-f]+)?__(test_workflow|execute_workflow|publish_workflow|create_workflow_from_code|update_workflow)$")
 
 
 def signal_checked(uses):
@@ -486,7 +489,7 @@ def signal_checked(uses):
             return True
         blob = json.dumps(i)
         if (n.startswith("mcp__Whop__") or n.startswith("mcp__Higgsfield__meta_ads_read")
-                or n.startswith("mcp__n8n-") or n == "Bash") and SIGNAL_TEXT.search(blob):
+                or N8N_ANY.match(n) or n == "Bash") and SIGNAL_TEXT.search(blob):
             if n.startswith("mcp__Whop__") or n.endswith("meta_ads_read") or not AD_EDGE.search(blob):
                 return True
     return False
@@ -635,7 +638,7 @@ ASK = re.compile(r"\?|\b(please|pls|can (you|we|u)|could (you|we)|would you|let'
                  r"|cut|create|put|use|try|run|start|stop|ship|approved?|revert|roll ?back|undo|restore|enable|disable"
                  r"|need (you|it|this|that) to|want (you|it) to|go ahead|proceed|confirm(ed)?|lower|increase|decrease|edit)\b",
                  re.I)
-LIVE_WRITE = re.compile(r"^mcp__n8n-[0-9a-f]+__(update_workflow|publish_workflow|restore_workflow_version)$")
+LIVE_WRITE = re.compile(r"^mcp__n8n(-[0-9a-f]+)?__(update_workflow|publish_workflow|restore_workflow_version)$")
 
 
 def ak1(tool, inp, said):
@@ -670,7 +673,7 @@ DISCORD_POST = re.compile(r"discord(?:app)?\.com/api(?:/v\d+)?/channels/[^\s\"']
 CHUNKING = re.compile(r"\bchunks?\b|\bsplitInBatches\b|\bsplitOut\b|\.match\(\s*/[^/]{0,12}\{1,\s*\d{3,4}\}"
                       r"|\.slice\(\s*\w+\s*,\s*\w+\s*\+\s*(1[5-9]\d\d|2000|\w+)\s*\)|\bfor\s*\(.{0,60}(1900|2000)\b", re.I)
 LONG_CONTENT = re.compile(r'"content"\s*:\s*"((?:[^"\\]|\\.){1900,})"')
-DC1_TOOLS = re.compile(r"^mcp__n8n-[0-9a-f]+__(create_workflow_from_code|update_workflow)$")
+DC1_TOOLS = re.compile(r"^mcp__n8n(-[0-9a-f]+)?__(create_workflow_from_code|update_workflow)$")
 
 
 def dc1(tool, inp):
@@ -1313,7 +1316,7 @@ STUCK_HEADS = {"ads-head": "ads-head", "show-head": "show-head", "close-head": "
 
 # These reach the hook for H10 alone (settings.json matcher, 23 Dec 2026), except create_tasks, which also runs H4's
 # hand-off check since 23 Dec 2026 (dreaming 269, Andy "do all").
-H10_ONLY = re.compile(r"^mcp__Asana__(create_tasks|create_project)$|^mcp__n8n-[0-9a-f]+__add_data_table_rows$")
+H10_ONLY = re.compile(r"^mcp__Asana__(create_tasks|create_project)$|^mcp__n8n(-[0-9a-f]+)?__add_data_table_rows$")
 
 
 def _datafix():
