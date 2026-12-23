@@ -1289,6 +1289,11 @@ STUCK_HEADS = {"ads-head": "ads-head", "show-head": "show-head", "close-head": "
                "ads-head-event": "ads-head", "show-head-event": "show-head", "close-head-event": "close-head"}
 
 
+# These reach the hook for H10 alone (settings.json matcher, 23 Dec 2026). H4's hand-off check also names create_tasks but
+# has never run live on it; switching that on is its own change.
+H10_ONLY = re.compile(r"^mcp__Asana__(create_tasks|create_project)$|^mcp__n8n-[0-9a-f]+__add_data_table_rows$")
+
+
 def _datafix():
     _swarm()
     import datafix
@@ -1313,10 +1318,24 @@ def datafix_asked(uses):
                and "datafix:" in json.dumps(i) for n, i in uses)
 
 
-def datafix_recheck(inp, uses):
-    """H10: a stuck head may set its own short recheck (the one own_followup P2 allows), after it asked for the fix."""
-    return bool(claim_of(uses, STUCK_HEADS)[0] and datafix_asked(uses) and "datafix recheck" in (inp.get("message") or "")
-                and isinstance(inp.get("delay_minutes"), int) and inp["delay_minutes"] <= 20)
+def datafix_live(head, dirs=None, now=None):
+    """True while an ask of this head, made by any of its runs today, still holds the report."""
+    v, path = newest_verdict(head, _et_today(), dirs)
+    if not v:
+        return False
+    df = _datafix()
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    return any(a.get("held", True) and now < df._ts(a["deadline"])
+               for a in df.load_state(df.state_path(path, v.get("date")))["asks"])
+
+
+def datafix_recheck(inp, uses, dirs=None, now=None):
+    """H10: a stuck head may set its own short recheck (the one own_followup P2 allows) while its ask is running, whether
+    this session or another run of the same head made the ask."""
+    head = STUCK_HEADS.get(claim_of(uses, STUCK_HEADS)[0])
+    return bool(head and "datafix recheck" in (inp.get("message") or "")
+                and isinstance(inp.get("delay_minutes"), int) and inp["delay_minutes"] <= 20
+                and (datafix_asked(uses) or datafix_live(head, dirs, now)))
 
 
 def h10(tool, inp, uses, dirs=None, today=None, text="", now=None):
@@ -1332,20 +1351,26 @@ def h10(tool, inp, uses, dirs=None, today=None, text="", now=None):
                             "skills/house-rules/scripts/datafix.py answer <event.json> fixed \"<what>\"` (it re-reads the live "
                             "record) or `... unresolved \"<why>\" --owner \"<who>\" --next \"<when, ET>\"`.")
         return None
-    head = STUCK_HEADS.get(claim_of(uses, STUCK_HEADS)[0])
+    key = claim_of(uses, STUCK_HEADS)[0]
+    head = STUCK_HEADS.get(key)
     if not head or NOT_CLAIMED.search(text or ""):
         return None
+    if key in EVENT_HEADS and not any(n == "Bash" and ("datafix.py check" in (i.get("command") or "")
+                                                       or head.replace("-", "_") + ".py" in (i.get("command") or "")) for n, i in uses):
+        return None  # an event run that never judged the numbers (a test booking, one paused ad) isn't stuck on them
     body = ((inp.get("inputs") or {}).get("webhookData") or {}).get("body") or {}
     status = (tool.endswith("__execute_workflow") and inp.get("workflowId") == STATUS_WF
               and body.get("kind") in ("plan", "update", "eod") and not body.get("test"))
+    if status and body.get("kind") == "update" and any(EXEC_HOOK in json.dumps(i) for _, i in uses):
+        return None  # reporting an ad change that already ran
     closing = tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True
-    if not (status or closing or tool == "mcp__Asana__create_tasks"):
+    if not (status or closing or tool in ("mcp__Asana__create_tasks", "mcp__Asana__create_project")):
         return None
     v, path = newest_verdict(head, today or _et_today(), dirs)
     if not v:
         return None  # H2/H4 ask for the verdict
     cards = [t for t in (inp.get("tasks") or [inp]) if isinstance(t, dict)
-             and str(v.get("run_card") or "\0") in str(t.get("name") or "")] if tool == "mcp__Asana__create_tasks" else []
+             and str(v.get("run_card") or "\0") in str(t.get("name") or "")] if tool.startswith("mcp__Asana__") else []
     if not (status or closing or cards):
         return None
     df = _datafix()
@@ -1355,7 +1380,7 @@ def h10(tool, inp, uses, dirs=None, today=None, text="", now=None):
     elif status:
         problem = df.report_problem(action, str(body.get("text") or ""), need_lines=False)
     else:
-        note = "\n".join(re.sub(r"<[^>]+>", "\n", str(t.get("notes") or "") + "\n" + str(t.get("html_notes") or "")) for t in cards)
+        note = "\n".join(str(t.get("notes") or "") + "\n" + str(t.get("html_notes") or "") for t in cards)
         problem = df.report_problem(action, note)
     if not problem:
         return None
@@ -1529,6 +1554,8 @@ def cl1(tool, inp, uses, text):
 
 def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False):
     """Return a block reason, or None to allow."""
+    if H10_ONLY.match(tool):
+        return h10(tool, inp, uses, text=text)
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text) or k4(tool, inp, uses, text=text) or k5(tool, inp)

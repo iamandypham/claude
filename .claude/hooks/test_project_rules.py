@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
-import datetime, json, os, subprocess, sys, tempfile, unittest
+import datetime, json, os, re, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, log_refusal, cl1, ob1, recipients
 
@@ -566,6 +566,7 @@ class H10(unittest.TestCase):
         with open(os.path.join(self.root, self.TODAY, "verdict.json"), "w") as f:
             json.dump(v, f)
         if asked_min is not None:
+            h10("mcp__hearthbot__set_thread_resolved", {"resolved": True}, [self.CLAIM], dirs=self.dirs, today=self.TODAY)  # scripts on path
             import datafix
             _, state = datafix.step("ads-head", v, now=self.now - datetime.timedelta(minutes=asked_min))
             with open(os.path.join(self.root, self.TODAY, "datafix.json"), "w") as f:
@@ -588,7 +589,8 @@ class H10(unittest.TestCase):
             for call in (self.status("Morning. I'm holding both."), self.card("holds"), ("mcp__hearthbot__set_thread_resolved", {"resolved": True})):
                 self.assertIn("H10", self.h(call))
                 ev = [("mcp__n8n__claim_routine_run", {"routine_key": "ads-head-event"})]
-                self.assertIn("H10", self.h(call, ev))
+                self.assertIsNone(self.h(call, ev))  # never judged the numbers this run
+                self.assertIn("H10", self.h(call, ev + [("Bash", {"command": "python3 x/ads_head.py check i.json"})]))
             self.assertIsNone(self.h(self.status("x", "draft")))
             self.assertIsNone(self.h(self.card("gap", "[Ads\u2192Data] reconcile-ads-2026-W52: x")))
 
@@ -600,6 +602,31 @@ class H10(unittest.TestCase):
         self.assertIsNone(self.h(self.card(self.OPEN)))
         self.assertIsNone(self.h(self.status("Still open: one booking on the old opt-ins ads, the Data head has it.")))
         self.assertIsNone(self.h(("mcp__hearthbot__set_thread_resolved", {"resolved": True})))
+
+    def test_settings_send_every_h10_tool_to_the_hook(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")) as f:
+            pre = json.load(f)["hooks"]["PreToolUse"]
+        rx = [m["matcher"] for m in pre if "project_rules.py" in json.dumps(m)]
+        for t in ("mcp__Asana__create_tasks", "mcp__Asana__create_project", "mcp__n8n-aed53206__add_data_table_rows",
+                  "mcp__n8n-aed53206__execute_workflow", "mcp__hearthbot__set_thread_resolved", "mcp__claude-code-remote__send_later"):
+            self.assertTrue(any(re.fullmatch(m, t) for m in rx), t)
+
+    def test_another_run_of_the_same_head_can_recheck(self):
+        import project_rules as pr
+        self.write(asked_min=10)
+        inp = {"delay_minutes": 10, "message": "datafix recheck ads-head"}
+        old, pr._et_today = pr._et_today, lambda: self.TODAY
+        try:
+            self.assertTrue(pr.datafix_recheck(inp, [self.CLAIM], self.dirs, self.now))
+            self.assertFalse(pr.datafix_recheck(inp, [self.CLAIM], self.dirs, self.now + datetime.timedelta(minutes=51)))
+        finally:
+            pr._et_today = old
+
+    def test_an_executed_pause_can_be_reported(self):
+        self.write(asked_min=10)
+        ran = ("mcp__n8n__execute_workflow", {"x": "swarm-meta-exec"})
+        self.assertIsNone(self.h(self.status("Paused one ad at $700.", "update"), [self.CLAIM, ran]))
+        self.assertIn("H10", self.h(self.status("Morning.", "plan"), [self.CLAIM, ran]))
 
     def test_other_sessions_untouched(self):
         self.write()

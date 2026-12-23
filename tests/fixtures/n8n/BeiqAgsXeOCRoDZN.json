@@ -1,7 +1,7 @@
 {
   "id": "BeiqAgsXeOCRoDZN",
   "name": "BG — Swarm sentinel (hourly events)",
-  "versionId": "3f692038-7277-4016-a44d-c9677f7dd742",
+  "versionId": "06f5c9b2-2859-4b65-8f6c-015a2a55c9f6",
   "copied": "2026-12-21",
   "note": "Code nodes copied from live n8n, then redacted for this public repo: the executor key is replaced with KEY_PLACEHOLDER. sha256_live is the hash of the live source at versionId.",
   "codeNodes": {

@@ -10,8 +10,10 @@ at 7:23 AM ET became a comment, nobody was woken, and the report went out with h
               the Data head, keyed datafix:<head>:<ET date>:<hash>, whether or not a card is open. Booking counts are
               left out of the hash, so a gap whose numbers move by one is still the same gap.
   DF-WAIT     the head holds its run card and status post and looks again every RECHECK_MIN minutes on a FRESH record.
-              No answer after REASK_MIN = one more wake. The wait ends WAIT_MIN after the first ask; a gap that turns up
-              while waiting shares that deadline, so a chain of new gaps can't keep a report back.
+              No answer after REASK_MIN = one more wake, in a new ET hour (the Data head runs once per hour). The wait
+              ends WAIT_MIN after the first ask of the report. A gap that turns up while waiting shares that deadline;
+              one that turns up after it, or an old gap asked again, wakes the Data head but holds nothing.
+              Low call-recording coverage (CH-PARTIAL) is not a data gap: only time fixes it, so nobody waits for it.
   DF-FINAL    nothing held any more = post the final report. The hold is not mentioned as news.
   DF-OPEN     time is up, or the Data head said "unresolved" = post anyway, with one "Still open:" line per gap that says
               what disagrees, "owner:" and "next check:". Everything not touched by the gap is still final.
@@ -47,14 +49,18 @@ EVENTS_TABLE, DISPATCH_TABLE = "kopo81BC6NG7pG17", "6GPk1KYojJStCTsx"
 PROJECT_ID = "iet55MyAYP5swTew"
 NEEDS = ("message", "discord", "delete", "pause", "spend", "access", "vendor", "outcome")
 DERIVED = "id or its set is held this run"   # a knock-on of another gap, never its own
+NO_WAIT_RULES = ("CH-PARTIAL",)               # held for lack of recordings, which no data fix can bring back
 ANSWER = re.compile(r"^\s*(fixed|unresolved)\s*:\s*(\S.*)", re.I | re.S)
 PUBLISH_WAIT = re.compile(r"\b(andy|louis)\b.{0,60}\b(publish|yes|ok|go|approv\w*|tap)\b|\b(publish\w*|approv\w*)\b.{0,60}\b(andy|louis)\b",
                           re.I | re.S)
-OPEN_LINE = re.compile(r"still open:(?=[^\n]*\bowner:\s*\S)(?=[^\n]*\bnext check:\s*\S)[^\n]+", re.I)
+OPEN_LINE = re.compile(r"still open:\s*(?=\w)(?=[^\n]*\bowner:\s*[A-Za-z])(?=[^\n]*\bnext check:\s*\w)[^\n]+", re.I)
+OPEN_SENTENCE = re.compile(r"still open:\s*\w[^\n]{8,}", re.I)
+INLINE_TAG = re.compile(r"</?(strong|em|u|s|code|a)\b[^>]*>", re.I)
 
 
 def _ts(s):
-    return dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    t = dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
 
 def _norm(why):
@@ -76,16 +82,22 @@ def gaps(verdict):
     account = [str(r) for r in (v.get("truth_gate") or {}).get("reasons") or []]
     for r in account:
         add("account", "account", r)
+    known = set(account)
     for h in v.get("held") or []:
+        known.update(str(w) for w in h.get("held_because") or [])
+        if h.get("rule") in NO_WAIT_RULES:
+            continue
         for w in h.get("held_because") or []:
             if DERIVED in w or str(w) in account:
                 continue
             gid = str(h.get("id") or "")
             # a reason with no id of its own (a head-wide truth rule) is one gap, however many moves it holds
             add(gid or "account", (h.get("name") if gid else None) or gid or "account", w)
-    if not found:
-        for r in v["data_first"].get("reasons") or ["held with no reason given"]:
+    for r in v["data_first"].get("reasons") or []:   # a head's own rule that holds no move (CH-MATCH and the like)
+        if str(r) not in known:
             add("account", "account", r)
+    if not found and not known:
+        add("account", "account", "held with no reason given")
     return list(found.values())
 
 
@@ -142,41 +154,53 @@ def step(head, verdict, state=None, rows=None, now=None):
     for a in asks:
         for g in a["gaps"]:
             latest[g] = a
-    new, wait, still = [], [], []
+    fresh, again, wait, still = [], [], [], []
     for g in found:
         a = latest.get(g["key"])
-        stale = a and now - _ts(a["at"]) >= dt.timedelta(hours=STALE_ASK_H)
-        if a is None or (stale and a.get("answer") != "unresolved"):
-            new.append(g)
+        if a is None:
+            fresh.append(g)
             continue
         why = _settled(a, now)
         if why is None:
             wait.append((g, a))
-        else:
-            still.append(dict(g, because=why))
-    if new:
-        running = [_ts(a["deadline"]) for a in asks if _live(a, now)]
-        end = (min(running) if running else now + dt.timedelta(minutes=WAIT_MIN)).isoformat()
+            continue
+        if a.get("answer") != "unresolved" and now - _ts(a["at"]) >= dt.timedelta(hours=STALE_ASK_H):
+            again.append(g)
+        still.append(dict(g, because=why))
+    out = {}
+    if fresh or again:
+        # one deadline per report: the held asks of the last STALE_ASK_H share it, and once it has passed nothing holds
+        cycle = [_ts(a["deadline"]) for a in asks if a.get("held", True)
+                 and now - _ts(a["at"]) < dt.timedelta(hours=STALE_ASK_H)]
+        end = min(cycle) if cycle else now + dt.timedelta(minutes=WAIT_MIN)
+        hold = bool(fresh) and now < end
+        end = (end if hold else now).isoformat()
         used = {k for a in asks for k in a["events"]}
         n = 1
-        while (row := _event(head, date, new, n, record, end, now))["event_key"] in used:
+        while (row := _event(head, date, fresh + again, n, record, end, now))["event_key"] in used:
             n += 1
-        asks.append({"events": [row["event_key"]], "gaps": [g["key"] for g in new], "at": now.isoformat(),
-                     "deadline": end})
-        return {"do": "ask", "row": row, "recheck_min": RECHECK_MIN, "deadline": end}, state
+        asks.append({"events": [row["event_key"]], "gaps": [g["key"] for g in fresh + again], "at": now.isoformat(),
+                     "deadline": end, "held": hold})
+        if hold:
+            return {"do": "ask", "row": row, "recheck_min": RECHECK_MIN, "deadline": end}, state
+        out["row"] = row
+        still += [dict(g, because="found after the wait ended; the Data head has it now") for g in fresh]
     if wait:
         end = min(_ts(a["deadline"]) for _, a in wait)
-        out = {"do": "wait", "deadline": end.isoformat(), "waiting_on": [g["why"] for g, _ in wait],
-               "recheck_min": max(1, min(RECHECK_MIN, int((end - now).total_seconds() // 60) + 1))}
+        out |= {"do": "wait", "deadline": end.isoformat(), "waiting_on": [g["why"] for g, _ in wait],
+                "recheck_min": max(1, min(RECHECK_MIN, int((end - now).total_seconds() // 60) + 1))}
         for _, a in wait:   # one more wake when the first got no answer (its hour's Data run may already have ended)
-            if not a.get("answer") and len(a["events"]) == 1 and now - _ts(a["at"]) >= dt.timedelta(minutes=REASK_MIN):
+            age, at = now - _ts(a["at"]), _ts(a["at"])
+            new_hour = at.astimezone(ET).strftime("%d%H") != now.astimezone(ET).strftime("%d%H")
+            if (not a.get("answer") and len(a["events"]) == 1 and "row" not in out
+                    and age >= dt.timedelta(minutes=REASK_MIN) and (new_hour or age >= dt.timedelta(minutes=REASK_MIN + 15))):
                 key = a["events"][0] + ":again"
                 a["events"].append(key)
                 mine = [g for g, b in wait if b is a]
                 out["row"] = dict(_event(head, date, mine, 1, record, a["deadline"], now), event_key=key)
                 break
         return out, state
-    return {"do": "post", "final": False, "open": still}, state
+    return dict(out, do="post", final=False, open=still), state
 
 
 def report_problem(action, body, need_lines=True):
@@ -186,11 +210,12 @@ def report_problem(action, body, need_lines=True):
     if action["final"]:
         return None
     if need_lines:
-        have = len(OPEN_LINE.findall(body or ""))
+        text = re.sub(r"<[^>]+>", "\n", INLINE_TAG.sub("", body or ""))
+        have = len({" ".join(m.group(0).lower().split()) for m in OPEN_LINE.finditer(text)})   # the same line twice is one
         if have < len(action["open"]):
             return (f"{len(action['open'])} gap(s) are still open and the report names {have}. Add one line each: "
                     "'Still open: <what disagrees and by how much> · owner: <who> · next check: <when, ET>'")
-    elif "still open" not in (body or "").lower():
+    elif not OPEN_SENTENCE.search(body or ""):
         return "say in one sentence what is still open, who has it and when it's checked next ('Still open: ...')"
     return None
 
@@ -208,7 +233,9 @@ def instructions(head, action, verdict_path="<verdict.json>"):
         return ("Add `row` to swarm_events first (second wake). " if action.get("row") else "") + again
     if action["final"]:
         return "Nothing is held on data. Post the run card and status with the final answers."
-    return ("Post now. Give final answers on everything the open gaps don't touch, and one line per gap: 'Still open: <what "
+    first = (f"Add `row` to swarm_events ({EVENTS_TABLE}, project {PROJECT_ID}) so the Data head gets it; don't wait for it. "
+             if action.get("row") else "")
+    return (first + "Post now. Give final answers on everything the open gaps don't touch, and one line per gap: 'Still open: <what "
             "disagrees> · owner: <who> · next check: <when, ET>'. The status post says it in one sentence.")
 
 
@@ -226,13 +253,13 @@ def load_state(path):
         return {"asks": []}
 
 
-def live_gaps(head, fetch=None):
-    """The gaps this head would hit on the builder's newest record."""
+def live_verdict(head, fetch=None):
+    """(this head's verdict on the builder's newest record, the record)."""
     import importlib
     import data_head
     short = HEADS[head]
     rec = (fetch or data_head.fetch)(short)
-    return gaps(importlib.import_module(short + "_head").decide(data_head.make_inputs(rec))), rec
+    return importlib.import_module(short + "_head").decide(data_head.make_inputs(rec)), rec
 
 
 def answer(event, kind, why, owner="", nxt="", needs="", fetch=None, now=None):
@@ -246,9 +273,11 @@ def answer(event, kind, why, owner="", nxt="", needs="", fetch=None, now=None):
     if not (why or "").strip():
         raise ValueError("say what was fixed, or why it isn't")
     if kind == "fixed":
-        now_open, rec = live_gaps(head, fetch)
+        v, rec = live_verdict(head, fetch)
         asked = {g["key"] for g in p.get("gaps", [])}
-        left = [g for g in now_open if g["key"] in asked]
+        ids = {g["id"] for g in p.get("gaps", [])} - {"account"}
+        # an account-wide block replaces each move's own reason, so the asked gap can be hidden behind it: not provably fixed
+        left = [g for g in gaps(v) if g["key"] in asked or g["id"] in ids or g["id"] == "account"]
         if left:
             raise ValueError("DF-ANSWER: still open on record " + rec["stamp"][:12] + " (built " + str(rec.get("built_at")) + "): "
                              + "; ".join(f"{g['name']}: {g['why']}" for g in left)
@@ -282,7 +311,10 @@ def main(argv):
         if len(argv) == 5:
             with open(argv[4]) as f:
                 rows = json.load(f)
-            rows = rows.get("rows", []) if isinstance(rows, dict) else rows
+            rows = rows.get("rows", rows.get("data")) if isinstance(rows, dict) else rows
+            if not isinstance(rows, list):
+                print("dispatch_rows.json must be a list of rows, or an object with rows or data")
+                return 2
         path = state_path(argv[3], verdict.get("date"))
         action, state = step(argv[2], verdict, load_state(path), rows)
         if state["asks"]:
@@ -304,7 +336,8 @@ def main(argv):
     if cmd == "precheck":
         bad = 0
         for short in argv[2:] or list(HEADS.values()):
-            found, rec = live_gaps(short + "-head")
+            v, rec = live_verdict(short + "-head")
+            found = gaps(v)
             bad += len(found)
             print(f"{short}: {len(found)} gap(s) on record {rec['stamp'][:12]} built {rec.get('built_at')}")
             for g in found:

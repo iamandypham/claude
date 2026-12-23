@@ -71,14 +71,42 @@ class Wake(unittest.TestCase):
 
     def test_second_wake_once_when_nobody_answers(self):
         a, s = df.step("ads-head", verdict(RT), now=T0)
-        b, s = df.step("ads-head", verdict(RT), s, now=later(31))
+        b, s = df.step("ads-head", verdict(RT), s, now=later(40))
         self.assertEqual(b["row"]["event_key"], a["row"]["event_key"] + ":again")
-        self.assertNotIn("row", df.step("ads-head", verdict(RT), s, now=later(41))[0])
-        c, _ = df.step("ads-head", verdict(RT), s, said(b["row"]["event_key"], "unresolved: x · owner: Jay · next check: noon", 42), later(43))
+        self.assertNotIn("row", df.step("ads-head", verdict(RT), s, now=later(50))[0])
+        c, _ = df.step("ads-head", verdict(RT), s, said(b["row"]["event_key"], "unresolved: x · owner: Jay · next check: noon", 52), later(53))
         self.assertEqual(c["do"], "post")  # an answer to the second wake counts
 
 
+    def test_second_wake_waits_for_a_new_hour(self):
+        """The Data head runs once per ET hour, so a second wake in the same hour would be lost."""
+        early = T0.replace(minute=2)
+        _, s = df.step("ads-head", verdict(RT), now=early)
+        self.assertNotIn("row", df.step("ads-head", verdict(RT), s, now=early + dt.timedelta(minutes=31))[0])
+        self.assertIn("row", df.step("ads-head", verdict(RT), s, now=early + dt.timedelta(minutes=46))[0])
+
+    def test_recording_coverage_is_never_waited_for(self):
+        why = "CH-FIT on 45% recorded held calls"
+        held = [{"rule": "CH-PARTIAL", "closer": "all", "held_because": [why]}]
+        v = {"date": "2026-12-23", "held": held, "data_first": tg.data_first("close-head", [], held)}
+        self.assertEqual(df.gaps(v), [])
+        v["data_first"] = {"reasons": ["TG-HEALTH: health 60", "CH-MATCH: 12% unknown"]}
+        v["truth_gate"] = {"reasons": ["TG-HEALTH: health 60"]}
+        self.assertEqual({g["why"][:7] for g in df.gaps(v)}, {"TG-HEAL", "CH-MATC"})
+
+
 class Wait(unittest.TestCase):
+    def test_new_gaps_after_the_deadline_wake_but_never_hold(self):
+        _, s = df.step("ads-head", verdict(RT), now=T0)
+        a, s = df.step("ads-head", verdict(RT, US), s, now=later(61))
+        self.assertEqual((a["do"], a["row"]["owner"], len(a["open"])), ("post", "data-head", 2))
+        b, s = df.step("ads-head", verdict(RT, US), s, now=later(70))
+        self.assertEqual(b["do"], "post")
+        self.assertNotIn("row", b)
+        c, s = df.step("ads-head", verdict(RT, US), s, now=later(181))  # hours later: asked again, nothing held
+        self.assertEqual(c["do"], "post")
+        self.assertIn("row", c)
+
     def test_fixed_means_final(self):
         _, s = df.step("ads-head", verdict(RT), now=T0)
         a, _ = df.step("ads-head", verdict(), s, now=later(24))
@@ -89,6 +117,12 @@ class Wait(unittest.TestCase):
         b, _ = df.step("ads-head", verdict(RT), s, said(a["row"]["event_key"], "unresolved: needs Jay"), later(21))
         self.assertEqual((b["do"], b["final"], len(b["open"])), ("post", False, 1))
         self.assertIn("still open", df.report_problem(b, "All good"))
+        twice = "Still open: tracker 5 vs Callix 4 · owner: Jay · next check: 10 AM ET"
+        two = dict(b, open=b["open"] * 2)
+        self.assertIsNotNone(df.report_problem(two, twice + "\n" + twice))
+        self.assertIsNotNone(df.report_problem(b, "Still open: things · owner: ? · next check: ?"))
+        self.assertIsNone(df.report_problem(b, "<li><strong>Still open:</strong> 5 vs 4 · owner: Jay · next check: 10 AM ET</li>"))
+        self.assertIsNotNone(df.report_problem(b, "Morning. I'm holding everything, still open.", need_lines=False))
         good = "Still open: tracker 5 vs Callix 4 on the old opt-ins ads · owner: Jay · next check: 10 AM ET"
         self.assertIsNone(df.report_problem(b, good))
         self.assertIsNone(df.report_problem(b, "Still open: one booking.", need_lines=False))
@@ -115,8 +149,8 @@ class Wait(unittest.TestCase):
                 self.assertIn(a["do"], ("ask", "wait"))
                 self.assertIsNotNone(df.report_problem(a, "x"))
                 self.assertLessEqual(df._ts(a["deadline"]), later(60))
-            elif t < 180 and a["do"] == "post":
-                self.assertFalse(a["final"])
+            elif t < 180:
+                self.assertEqual((a["do"], a["final"]), ("post", False))
             t += step
 
     @given(st.lists(st.text(max_size=20), max_size=4))
@@ -129,20 +163,26 @@ class Wait(unittest.TestCase):
 class Answer(unittest.TestCase):
     def setUp(self):
         self.event = df.step("ads-head", verdict(RT), now=T0)[0]["row"]
-        self.real = df.live_gaps
-        self.addCleanup(lambda: setattr(df, "live_gaps", self.real))
+        real = df.live_verdict
+        self.addCleanup(lambda: setattr(df, "live_verdict", real))
 
-    def live(self, found):
-        df.live_gaps = lambda head, fetch=None: (found, {"stamp": "b" * 64, "built_at": "now"})
+    def live(self, v):
+        df.live_verdict = lambda head, fetch=None: (v, {"stamp": "b" * 64, "built_at": "now"})
 
     def test_fixed_needs_the_live_record_to_agree(self):
-        self.live(df.gaps(verdict(RT)))
+        self.live(verdict(RT))
         with self.assertRaisesRegex(ValueError, "still open"):
             df.answer(self.event, "fixed", "row 710")
-        self.live(df.gaps(verdict(US)))  # another gap doesn't block this answer
+        self.live(verdict(US))  # another gap doesn't block this answer
         row = df.answer(self.event, "fixed", "row 710", now=later(20))
         self.assertTrue(df.ANSWER.match(row["note"]))
         self.assertEqual((row["event_key"], row["outcome"]), (self.event["event_key"], "handled"))
+
+    def test_a_bigger_failure_cannot_hide_the_gap(self):
+        block = "TG-HEALTH: data health 10 under 70"
+        self.live(verdict(("120", "RT-OLD", block), reasons=[block]))
+        with self.assertRaisesRegex(ValueError, "still open"):
+            df.answer(self.event, "fixed", "x")
 
     def test_waiting_on_andy_to_publish_is_refused(self):
         """23 Dec: the tested fix sat overnight on 'publishing waits on Andy's card'."""
@@ -171,6 +211,7 @@ class Files(unittest.TestCase):
             sys.stdout = out
         self.assertEqual(len(df.load_state(df.state_path(path, "2026-12-23"))["asks"]), 1)
         self.assertEqual(df.load_state("/nonexistent"), {"asks": []})
+        self.assertIsNotNone(df._ts("2026-12-23T08:00:00").tzinfo)
 
 
 if __name__ == "__main__":
