@@ -341,6 +341,24 @@ class Builder(unittest.TestCase):
         out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
         self.assertEqual({str(a["id"]): a["callix_bookings_14d"] for a in out["ads"]["ads"]}[a1], 1)
 
+    def test_book_manual_ad_is_not_a_later_click(self):
+        """DH-BOOK-MANUAL (Data head 22 Dec 2026, card [Ads->Data] reconcile-ads-2026-W52, tracker row 934): Callix missed an in-app
+        click, the ad was set by hand from the Typeform response, and that edit changed the campaign after the booking. The
+        campaign check read it as a later click, so the ad set showed tracker 5 vs Callix 4."""
+        nd = nodes(cx14=5)
+        mk = lambda i, created: {"id": i, "name": "ad " + i, "adset_id": "9", "effective_status": "ACTIVE", "created_time": created + "T00:00:00+0000"}
+        nd["Meta ads"] = [{"data": [mk("1", "2026-12-01"), mk("2", "2026-12-12")]}]
+        pids = ("pA", "pB", "pC", "pD")
+        nd["Callix booked 14d"] = [{"data": [{"eventType": "call_booked", "prospectId": p, "occurredAt": NOW - 5 * 86400000, "lastUtmCampaign": ""} for p in pids]}]
+        px = lambda pid, ad, first, src: {"_id": pid, "email": f"zztest-{pid}@example.com", "lastAdId": ad, "firstAdId": first, "lastAdIdSource": src, "lastUtmCampaign": "C1"}
+        # pA set by hand -> ad 1. pB tracked click after the booking -> none. pC set by hand to an ad created after the booking
+        # -> none. pD set by hand over another first ad -> none.
+        nd["Booker prospects"] = [px("pA", "1", "1", "manual"), px("pB", "1", "1", "click"), px("pC", "2", "2", "manual"), px("pD", "1", "3", "manual")]
+        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)
+        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        self.assertEqual({str(a["id"]): a["callix_bookings_14d"] for a in out["ads"]["ads"]}, {"1": 1, "2": 0})
+        self.assertEqual(out["data"]["booker_match"]["after_booking"], 3)
+
     def test_booker_ids_reads_visits_once_per_booking(self):
         """DH-BOOK-CLICK: page visits are read up to the latest booking, once per booking, newest 80 a run."""
         code = n8n_node.code(WF, "Booker ids")
