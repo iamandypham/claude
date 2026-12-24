@@ -2,6 +2,7 @@
 """Tests for plan_first.py (PF1). Run: python3 .claude/hooks/test_plan_first.py -q"""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,31 @@ import plan_first as pf  # noqa: E402
 
 POST = "mcp__hearthbot__post_message"
 WRITE = "mcp__Slite__create-note"
-NORMAL = "**Plan (normal)**\nGoal: more shows\n**Why this way:** it worked in Oct\nSteps: 1. x\nDone when: tested"
+PLAN = """**Plan**
+**Goal:** more people show up to calls. A failure is more cancels.
+**Why this way:** the reminder is the only step every booker sees
+**Research** (where I look, and what it has to answer)
+1. Tracker tab "Per booking", last 60 days: which hour do no-shows book in?
+2. The texts sent before 20 calls that showed and 20 that didn't: what differs?
+3. Calendly's reminder docs: how late can a reminder go out?
+**Creative angles:**
+1. Dentists, who lose money on every empty chair. How: search "dental no-show reminder trial". Adapt: their timing.
+2. Airlines. How: read how check-in opens 24 hours before. Adapt: a "check in for your call" step.
+3. People who came back after missing a call. How: Fathom search "sorry I missed". Adapt: use their reason.
+**References:**
+1. Our October reminder, 61% showed. Take: the first line.
+2. Our November reminder, which flopped. Take: what it left out.
+**Steps:**
+1. Read the sources, write what they say, check each has a link
+2. Write the reminder
+   * Research says: keep it short
+3. Test it on a test contact
+**Quality checks:** the text names the time and the closer
+**Could go wrong:** it sends twice, so check the log first
+**Done when:** one real reminder is read back"""
+SHORT_ONES = ["Plan (quick) Draft the email. Why: he asked today.",
+              "**Plan (normal)**\nGoal: more shows\n**Why this way:** it worked\nSteps: 1. x\nDone when: tested",
+              "**Plan (big)**\nGoal: a\nWhy: b\nSteps: 1. x\nDone when: c\nChecked: a\nCopying: b\nCould go wrong: c"]
 
 
 def load(path):
@@ -56,23 +81,23 @@ class PF1(unittest.TestCase):
         self.assertIn("PF1", self.call(WRITE))
         self.call(POST, {"text": "On it, checking."})
         self.assertIn("PF1", self.call(WRITE))
-        self.call(POST, {"text": NORMAL})
+        self.call(POST, {"text": PLAN})
         self.assertIsNone(self.call(WRITE))
 
     def test_new_task_needs_new_plan_but_yes_stop_question_do_not(self):
         self.ask("build me a page")
-        self.call(POST, {"text": NORMAL})
+        self.call(POST, {"text": PLAN})
         for n, t in enumerate(["yes do all of it", "stop", "Pause that ad now", "why is that?", "thanks"]):
             self.assertEqual(self.ask(t, "k%d" % n), "", t)
             self.assertIsNone(self.call(WRITE), t)
         self.assertTrue(self.ask("Now write the email for Nathan", "n1"))
         self.assertIn("PF1", self.call(WRITE))
-        self.call(POST, {"text": "**Plan (quick)** Draft the email. Why: he asked today."})
+        self.call(POST, {"text": PLAN})
         self.assertIsNone(self.call(WRITE))
 
     def test_same_message_relayed_again_is_not_a_new_ask(self):
         self.ask("build me a page")
-        self.call(POST, {"text": NORMAL})
+        self.call(POST, {"text": PLAN})
         again = '<relay from="coordinator"><cited id="cmsg_1" author="user" name="K">build me a page</cited></relay>'
         self.assertEqual(pf.on_prompt("s", again), "")
         self.assertIsNone(self.call(WRITE))
@@ -91,7 +116,7 @@ class PF1(unittest.TestCase):
             s = "sp%d" % n
             self.assertIn("mcp__hearthbot__post_message", pf.on_prompt(s, p))
             self.assertIn("post it with", self.call(WRITE, session_id=s))
-            self.call(POST, {"text": NORMAL}, session_id=s)
+            self.call(POST, {"text": PLAN}, session_id=s)
             self.assertIsNone(self.call(WRITE, session_id=s))
             note = '<relay from="coordinator" session="x"><note>Now also fix the page</note></relay>'
             self.assertEqual(pf.on_prompt(s, note), "")  # same goal, no new words from a person
@@ -102,12 +127,12 @@ class PF1(unittest.TestCase):
         self.assertIn("scheduled run", pf.on_prompt("s", prompt))
         self.say(("user", prompt), ("assistant", "Reading."))
         self.assertIn("PF1", self.call(WRITE))
-        self.say(("user", prompt), ("assistant", "**Plan (quick)** Fill the row. Why: daily job."))
+        self.say(("user", prompt), ("assistant", PLAN))
         self.assertIsNone(self.call(WRITE))
 
     def test_run_can_show_its_plan_in_a_tool_call_when_its_text_is_lost(self):
         prompt = "This thread is " + pf.ROUTINE_MARK + " below. Update the sheet."
-        plan = "Plan (quick) Fill the row. Why: daily job."
+        plan = PLAN
         show = "python3 /x/.claude/hooks/plan_first.py show <<'PLAN'\n" + plan + "\nPLAN"
         for n, (tool, inp) in enumerate([("mcp__hearthbot__update_progress_checklist", {"text": plan + "\n\n\u2731 Fill it"}),
                                          ("Bash", {"command": show}), (POST, {"text": plan})]):
@@ -122,20 +147,20 @@ class PF1(unittest.TestCase):
 
     def test_thread_plan_must_be_a_message(self):
         self.ask("build me a page")
-        self.call("mcp__hearthbot__update_progress_checklist", {"text": NORMAL})
+        self.call("mcp__hearthbot__update_progress_checklist", {"text": PLAN})
         self.assertIn("post it with", self.call(WRITE))
 
     def test_plain_session_old_plan_does_not_count(self):
         pf.on_prompt("s", "fix the header")
-        self.say(("user", "build x"), ("assistant", "Plan (quick) x. Why: y"), ("user", "fix the header"))
+        self.say(("user", "build x"), ("assistant", PLAN), ("user", "fix the header"))
         self.assertIn("PF1", self.call("Edit", {"file_path": "/home/user/r/a.py"}))
-        self.say(("user", "fix the header"), ("assistant", "Plan (quick) fix it. Why: broken"))
+        self.say(("user", "fix the header"), ("assistant", PLAN))
         self.assertIsNone(self.call("Edit", {"file_path": "/home/user/r/a.py"}))
 
     def test_plan_that_reaches_the_transcript_late_still_counts(self):
         pf.on_prompt("s", "fix the header")
         self.say(("user", "fix the header"))
-        late = threading.Timer(0.2, self.say, [("user", "fix the header"), ("assistant", "Plan (quick) fix it. Why: broken")])
+        late = threading.Timer(0.2, self.say, [("user", "fix the header"), ("assistant", PLAN)])
         late.start()
         self.assertIsNone(self.call("Edit", {"file_path": "/home/user/r/a.py"}))
         late.join()
@@ -148,12 +173,45 @@ class PF1(unittest.TestCase):
         self.ask("build me a page")
         self.assertIsNone(self.call(WRITE, agent_id="a1"))
 
-    def test_plan_parts(self):
-        self.assertIsNone(pf.plan_gap(NORMAL))
-        self.assertIn("steps", pf.plan_gap("Plan (normal)\nGoal: a\nWhy: b\nDone when: c"))
-        self.assertIn("copying", pf.plan_gap(NORMAL.replace("normal", "big")))
-        self.assertIsNone(pf.plan_gap(NORMAL.replace("normal", "big") + "\nChecked: a\nCopying: b\nCould go wrong: c"))
-        self.assertTrue(pf.plan_gap("The plan is to go"))
+    def test_full_plan_passes_and_the_old_short_ones_do_not(self):
+        self.assertIsNone(pf.plan_gap(PLAN))
+        self.assertIsNone(pf.plan_gap("Study done.\n\n" + PLAN.replace("**Plan**", "**Plan (normal)**, as asked")))
+        self.assertIsNone(pf.plan_gap(PLAN.replace("**Research** (", "## Research (").replace("**Steps:**", "### Steps")))
+        for old in SHORT_ONES:
+            self.assertIn("research:", pf.plan_gap(old))
+        self.assertIn("no plan found", pf.plan_gap("The plan is to go"))
+
+    def test_every_section_is_needed(self):
+        for name in pf.SECTIONS:
+            cut = re.sub(r"(?ims)^\*\*%s\b.*?(?=^\*\*|\Z)" % name, "", PLAN)
+            self.assertIn("missing: " + name + ":", pf.plan_gap(cut))
+
+    def test_vague_items_do_not_count(self):
+        for a, b, want in [("which hour do no-shows book in?", "look at it", "research has 2 of the 3"),
+                           ("How: search", "Search", "creative angles has 2 of the 3"),
+                           ("Take: the first line.", "It's good.", "references has 1 of the 2"),
+                           ("3. Test it on a test contact\n", "", "steps has 2 of the 3")]:
+            self.assertIn(want, pf.plan_gap(PLAN.replace(a, b)))
+
+    def test_table_rows_count_as_items(self):
+        start, end = PLAN.index("1. Tracker"), PLAN.index("**Creative")
+        table = "| Where | Question |\n|---|---|\n| tab A | x? |\n| tab B | y? |\n| tab C | z? |\n"
+        self.assertIsNone(pf.plan_gap(PLAN[:start] + table + PLAN[end:]))
+
+    def test_what_claude_is_told_passes_on_the_owners_words(self):
+        told = self.ask("write the contract")
+        for part in ["no short version", "agency space", "REA tools", "athletes", "How:", "Take:"]:
+            self.assertIn(part, told)
+        blocked = self.call(WRITE)
+        self.assertIn(pf.TEMPLATE, blocked)
+        self.call(POST, {"text": SHORT_ONES[0]})
+        self.assertIn("too thin", self.call(WRITE))
+
+    def test_plain_question_as_first_message_can_be_answered(self):
+        self.ask("what's our show rate?")
+        self.assertIsNone(self.call("mcp__Google_Sheets__get_values"))
+        self.assertIsNone(self.call(POST, {"text": "61% this month."}))
+        self.assertIsNone(self.call("mcp__hearthbot__set_thread_resolved", {"resolved": True}))
 
     def test_what_counts_as_a_change(self):
         yes = [WRITE, "mcp__Slite__append-blocks", "mcp__n8n-aed53206__publish_workflow", "mcp__Gmail__send_message",
