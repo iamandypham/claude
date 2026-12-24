@@ -11,9 +11,9 @@ usage:
   research.py read LINK ... [--find "WORD|WORD"] [--chars 2500]
         Opens pages, threads or a local file in one go, saves the full text, prints the start or only the parts that match.
         A Whop store link opens its dated buyer reviews (find stores with WebSearch "site:whop.com ... reviews").
-  research.py note LINK "exact fact, number or quote" --use "what it changed in the work" [--flop] [--via virlo|browser|...]
-        Keeps a source. --flop: it failed or did badly. --via: you opened it with another tool (video, browser, connector).
-  research.py check [FILE ...] [--small] [--sources 20] [--sites 8] [--social 6] [--places 3] [--flops 1]
+  research.py note LINK "exact fact, number or quote" --use "what it changed in the work" [--winner "big name or result"] [--flop] [--via virlo|browser|...]
+        Keeps a source. --winner: the high performer the work is ripped from, and why it is one. --flop: it failed or did badly. --via: you opened it with another tool (video, browser, connector).
+  research.py check [FILE ...] [--small] [--sources 20] [--sites 8] [--social 6] [--places 3] [--flops 1] [--winners 1]
         Before you deliver, with the finished files: counts sources they link to that were really opened (plus notes), and lists
         links nobody opened, linked files that are missing, and quotes that aren't in any opened page. Social: at most 3 count per
         site, from 3 different places. Exit 1 lists what is missing; a pass is kept with the files' hashes, and hook HO1 looks for
@@ -48,7 +48,7 @@ SOCIAL = re.compile(r"(^|\.)(reddit\.com|x\.com|twitter\.com|tiktok\.com|instagr
                     r"|linkedin\.com|facebook\.com|bsky\.app|news\.ycombinator\.com|quora\.com|producthunt\.com|trustpilot\.com|g2\.com"
                     r"|capterra\.com|discord\.com|stackoverflow\.com|stackexchange\.com|github\.com|dribbble\.com|behance\.net"
                     r"|teamblind\.com|glassdoor\.com|lemmy\.\w+|mastodon\.\w+|podcasts\.apple\.com|apps\.apple\.com|elitetrader\.com|trade2win\.com)$", re.I)
-TARGET = {"sources": 20, "sites": 8, "social": 6, "places": 3, "flops": 1}
+TARGET = {"sources": 20, "sites": 8, "social": 6, "places": 3, "flops": 1, "winners": 1}
 PER_SITE = 3  # 24 Dec: a test run "found" 31 social sources, 29 of them from one shop
 PASSES = os.path.join(os.path.expanduser("~"), ".claude", "research-checks.jsonl")  # plan_first.py (HO1) reads it
 STORE = re.compile(r"^https?://(?:www\.)?whop\.com/(?:(?:marketplace|discover)/)?(?!blog\b|docs\b|trends\b|network\b|discover\b|marketplace\b|careers\b"
@@ -324,7 +324,7 @@ def read(links, find, chars):
 
 
 # ---- keep and count --------------------------------------------------------------------------------------------------
-def note(link, fact, use, flop, via):
+def note(link, fact, use, flop, via, winner=None):
     opened = {key(r["link"]) for r in rows() if r["kind"] == "open"}
     if key(link) not in opened and not via:
         print("not opened yet: research.py read it first, or say how you opened it with --via")
@@ -332,7 +332,10 @@ def note(link, fact, use, flop, via):
     if len(fact.strip()) < 15 or len(use.strip()) < 8:
         print("say the exact fact, and what it changed in the work (a source that changed nothing isn't worth keeping)")
         return 1
-    add({"kind": "note", "link": link, "fact": fact.strip(), "use": use.strip(), "flop": flop, "via": via or "read"})
+    if winner is not None and (flop or not re.search(r"\d|[A-Z]\w", winner)):
+        print("--winner needs the big name behind it or the result it got, and can't be the flop")
+        return 1
+    add({"kind": "note", "winner": winner, "link": link, "fact": fact.strip(), "use": use.strip(), "flop": flop, "via": via or "read"})
     return 0
 
 
@@ -424,7 +427,8 @@ def count(files=()):
     links.update({k: x for k, x in cited(files).items() if k in opened})
     talk = collections.Counter(place(x) for x in links.values() if social(x))
     return {"sources": len(links), "sites": len({host(x) or "our own files" for x in links.values()}),
-            "social": sum(min(n, PER_SITE) for n in talk.values()), "places": len(talk), "all_social": sum(talk.values()), "flops": sum(bool(r["flop"]) for r in kept().values())}
+            "social": sum(min(n, PER_SITE) for n in talk.values()), "places": len(talk), "all_social": sum(talk.values()), "flops": sum(bool(r["flop"]) for r in kept().values()),
+            "winners": sum(bool(r.get("winner")) for r in kept().values())}
 
 
 def check(want, files=()):
@@ -442,6 +446,9 @@ def check(want, files=()):
     bad = [f"{k}: {have[k]} of {v}" for k, v in want.items() if have[k] < v]
     if bad:
         print("SHORT " + "; ".join(bad) + ". Look in a new kind of place rather than for more of the same.")
+        if have["winners"] < want.get("winners", 0):
+            print("NO WINNER: everything we make is ripped from a high performer. Which big name or proven result is this built on? "
+                  "note it with --winner (ask Jeremy AI if you have none).")
     never = [x for k, x in cited(files).items() if k not in opened and k not in kept()]
     if never:
         print("LINKED BUT NEVER OPENED (read them, note --via how, or take them out): " + " ".join(never))
@@ -463,7 +470,7 @@ def check(want, files=()):
 
 def table():
     for n, r in enumerate(kept().values(), 1):
-        print(f"{n}. {r['link']}{' (failed)' if r['flop'] else ''}: {r['fact']} Used for: {r['use']}")
+        print(f"{n}. {r['link']}{' (failed)' if r['flop'] else ' (winner: ' + r['winner'] + ')' if r.get('winner') else ''}: {r['fact']} Used for: {r['use']}")
     return 0
 
 
@@ -488,6 +495,7 @@ def main(argv):
     a.add_argument("fact")
     a.add_argument("--use", required=True)
     a.add_argument("--flop", action="store_true")
+    a.add_argument("--winner")
     a.add_argument("--via")
     a = sub.add_parser("check")
     a.add_argument("files", nargs="*")
@@ -506,7 +514,7 @@ def main(argv):
     if o.cmd == "read":
         return read(o.links, o.find, o.chars)
     if o.cmd == "note":
-        return note(o.link, o.fact, o.use, o.flop, o.via)
+        return note(o.link, o.fact, o.use, o.flop, o.via, o.winner)
     return check({} if o.small else {k: getattr(o, k) for k in TARGET}, o.files) if o.cmd == "check" else table()
 
 

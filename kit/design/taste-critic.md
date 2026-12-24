@@ -9,12 +9,13 @@ design stuff"). Hook rule TC1 refuses to attach, publish or deploy design output
 `.claude/skills/taste-critic/scripts/taste_critic.py`.
 
 ## 1. Pick the winner first
-A real, proven reference of the same kind, never one of ours that has not won:
+A high performer of the same kind: a big name or a proven result (Andy, 24 Dec), never one of ours that has not won.
+Looking nice is not a reason. No idea who? Ask Jeremy AI for names, then open them:
 - Ad static: a long-running competitor or BG winner (Meta ad library id, or our ad id with its CPBC).
 - Page: a live high-converting page in the same job (lead magnet, VSL, application), screenshot at desktop and at
   360 px wide.
 - Graphic / video graphic: a top post or reel in the niche (url, views).
-Record where it came from (`--source`).
+Record where it came from (`--source`) and why it is a winner (`--winner`).
 
 ## 2. Render ours as the viewer sees it
 - Photo-real ad formats (newspaper, whiteboard, notepad, phone screen, desk, plaque): Higgsfield gpt_image_2_6, 4:5,

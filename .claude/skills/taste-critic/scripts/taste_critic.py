@@ -4,7 +4,7 @@ before anyone sees it or it goes live. Hook rule TC1 (project_rules.py) refuses 
 that no passing record covers. Rubric and hard fails: kit/design/taste-critic.md.
 
 usage:
-  taste_critic.py init OURS --kind ad-static|page|graphic|video-graphic --reference WINNER_IMAGE --source WHERE
+  taste_critic.py init OURS --kind ad-static|page|graphic|video-graphic --reference WINNER_IMAGE --source WHERE --winner "BIG NAME OR RESULT"
                   [--mobile SHOT_360PX] [--covers FILE ...] [--target ID_OR_URL ...] [--attempt N]
       Writes a record to the critic folder with every file's sha256 and empty scores; prints its path.
       OURS is the image the critic looks at (render, page screenshot, video still). --covers adds every file that
@@ -160,6 +160,9 @@ def problems(rec):
     ref, asset = rec.get("reference") or {}, rec.get("asset") or {}
     if not str(ref.get("source") or "").strip():
         out.append("TC-REF: name where the winner comes from (ad library id/url, live page url, top reel)")
+    if judged(rec) and not re.search(r"\d|[A-Z]\w", str(ref.get("winner") or "")):
+        out.append("TC-WINNER: we only rip from high performers: say why this one is (init --winner: the big name behind it or "
+                   "the result it got). A page that only looks nice doesn't count; Jeremy AI can name some")
     if not str(ref.get("path") or "").lower().endswith(IMAGE_EXT):
         out.append("TC-REF: the winner must be an image file the critic looked at")
     if not str(asset.get("path") or "").lower().endswith(IMAGE_EXT):
@@ -240,7 +243,7 @@ def _record_path(ours, critic_dir):
 
 def init(a, critic_dir):
     rec = {"kind": a.kind, "made": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-           "asset": _entry(a.ours), "reference": dict(_entry(a.reference), source=a.source),
+           "asset": _entry(a.ours), "reference": dict(_entry(a.reference), source=a.source, winner=a.winner),
            "covers": {e["path"]: e["sha256"] for e in map(_entry, a.covers or [])},
            "target": a.target or [], "attempt": a.attempt,
            "hard_fails": None, "gaps": ""}
@@ -349,6 +352,7 @@ def main(argv):
     i.add_argument("--kind", required=True, choices=KINDS)
     i.add_argument("--reference", required=True)
     i.add_argument("--source", required=True)
+    i.add_argument("--winner", required=True, help="why it counts as a winner: the big name behind it or the result it got")
     i.add_argument("--mobile")
     i.add_argument("--covers", nargs="*")
     i.add_argument("--target", nargs="*")

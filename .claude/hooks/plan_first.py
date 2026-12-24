@@ -54,8 +54,9 @@ the search words or filter, and the question it answers, ending in "?". At least
 Reddit, X, TikTok, YouTube, Instagram, reviews, forums, comments, GitHub issues
 **Creative angles:** at least 3 numbered items. Each: a neighbouring field, group of people or odd source that has \
 already solved this problem; "How:" the way to find it; how it would be adapted for us
-**References:** at least 3 numbered items. Each: name and link or path, why that one (its proof), and "Take:" exactly what \
-we copy. One is a flop: say what sank it, and "Take:" what we avoid
+**References:** at least 3 numbered items. We always rip from high performers, whatever we make. Each: name and link \
+or path; "Winner:" the big name behind it or the result it got (stuck? ask Jeremy AI for some); "Take:" exactly what we \
+copy. One is a flop: "Flop:" what sank it, and "Take:" what we avoid
 **Steps:** at least 3 numbered items. Each: what is done, what it produces, how we know it's right
 **Judge:** who checks it that didn't make it, on what topic, and when. Or "none, because ..." for a small job
 **Quality checks:** pass/fail checks a stranger could run, taken from the references
@@ -211,13 +212,15 @@ ITEM = re.compile(r"^([ \t]*)(?:[-*\u2022][ \t]+|\d+[.)][ \t]*|\|(?![\s:|-]*$))[
 ITEMS = {"options": (3, r"\w", ""),
          "research": (5, r"\?", "the question it answers, ending in \"?\""),
          "creative angles": (3, r"\bhow\b", "\"How:\" and the way to find it"),
-         "references": (3, r"\btak(e|es|en|ing)\b", "\"Take:\" and what we copy from it"),
+         "references": (3, r"^(?=[\s\S]*\btak(e|es|en|ing)\b)(?=[\s\S]*(\bwinner\W{0,4}:\W*\w|\bflop|\bsank\b|\bfailed\b))",
+                        "\"Winner:\" (the big name or the result it got; or \"Flop:\") and \"Take:\" what we copy from it"),
          "steps": (3, r"", "")}
 # section: what must appear somewhere in it, and how to say it
 WITHIN = {"options": [(r"\bunusual\b", "one marked \"Unusual:\""), (r"\b(picked|pick|my pick)\W{0,3}:", "a last line \"Picked:\"")],
           "research": [(r"reddit|\bx\.com|\bx\b(?=[ ,.:]*(\(|posts?|search|threads?|and\b|,|tiktok|youtube))|twitter|tik ?tok|youtube|instagram"
                         r"|linkedin|facebook|threads|discord|forum|comments?|reviews?|github issues?|stack ?overflow|hacker news|quora|virlo",
                         "one place where real people talk about it (Reddit, X, TikTok, YouTube, reviews, comments, forums)")],
+          "references": [(r"\bwinner\W{0,4}:\W*\w", "at least one \"Winner:\", a big name or proven high performer we rip from")],
           "judge": [(r"^(?!\W*(none|no|n/a|me|myself|self)\W*$)", "a judge, or \"none, because ...\"")]}
 
 

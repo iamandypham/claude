@@ -185,7 +185,7 @@ class Verdict(Base):
         self.assertEqual(C.verdict_problems(verdict(fixes=[must], verdict="fix"), r, True), [])
 
     def record(self, made="2026-12-25T09:00:00+00:00"):
-        a = type("A", (), dict(ours=self.ours, kind="graphic", reference=self.win, source="saaslandingpage.com", mobile=None,
+        a = type("A", (), dict(ours=self.ours, kind="graphic", reference=self.win, source="saaslandingpage.com", winner="Stripe", mobile=None,
                                covers=None, target=None, attempt=1, force=True))
         path = T.init(a, os.path.join(self.d, "critic"))
         rec = C.load(path)
@@ -211,6 +211,15 @@ class Verdict(Base):
         other = self.record()
         T.judge(other, self.job)
         self.assertIn("different version", " ".join(T.problems(C.load(other))))
+
+    def test_a_design_must_be_ripped_from_a_high_performer(self):
+        self.assertEqual(self.judged(verdict()), [])
+        rec = C.load(self.record())
+        for why, bad in (("Stripe", False), ("top ad for 90 days", False), ("it looks nice", True), (None, True)):
+            rec["reference"]["winner"] = why
+            self.assertEqual("TC-WINNER" in " ".join(T.problems(rec)), bad, why)
+        rec["made"], rec["reference"]["winner"] = "2026-12-20T09:00:00+00:00", None  # older records stay valid
+        self.assertNotIn("TC-WINNER", " ".join(T.problems(rec)))
 
     def test_fix_verdict_blocks_until_the_owner_overrules(self):
         must = {"must": True, "problem": "Looks like a template", "evidence": "three icon cards", "source": 1, "fix": "Use the real screenshot"}
