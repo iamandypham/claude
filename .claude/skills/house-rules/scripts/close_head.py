@@ -66,15 +66,24 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
   CH-REMIND   (Andy 24 Dec 2026: "in the future just automate a reminder to sales team channel at 9:55 ET") re-close
               texts never ask Andy or Louis for a yes: each near-miss in reminder_queue becomes a row in the n8n table
               sales_followup_reminders, posted to #sales-team Mon-Fri 9:55 AM ET by n8n xou9RgprQYiIc1Ge; the closer
-              sends it. Nothing is queued while the data is held (a payer must never be on the list). Price, terms and
+              sends it. Nothing is queued while the data is held (a payer must never be on the list; CH-TRACK keeps each one until paid, no or dated). Price, terms and
               who we take on still go to Andy or Louis. card_allowed is always false (replaces CH-ANDY).
+  CH-TRACK    (Andy 24 Dec 2026, card "Make all five": "tracks each unpaid lead until they pay, say no or have a date")
+              track() reads the whole reminder table, newest row per lead, and says who is paid, who said no, who has a
+              date ahead and who needs a next step (posted on an earlier day, past due, blocked, cancelled, or stopped
+              with no reason). NEAR_DAYS only decides who gets in; nobody ever ages out. A "stopped" row's note must start
+              "paid" or "no". Leads with a warning sign come after the clean ones; their next step is the partner on a
+              call. Fathom-keyed rows are unpaid leads; the rest (missed or moved demos) are counted apart. The run card
+              carries the printed "Unpaid leads:" line (hook H2).
   SW-*        joint cards, answers, run card, research, memory, onboarding, projections: swarm.py.
 
 Usage: close_head.py check <inputs.json> [verdict.json]
+       close_head.py track <reminder-rows.json> <YYYY-MM-DD> [flagged-lead-keys.json]
 """
 import datetime as dt
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -510,14 +519,76 @@ def decide(inp):
         "hq_cards": cards, "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "run_card": f"[Close run {inp['date']}]", "flags": flags,
         "research_required": swarm.stuck("close-head", cash_history(calls, day), inp.get("changes", []), inp["date"],
-                                         has_move=bool(moves), current=cash_30d),
+                                         current=cash_30d),
         "memory_pages": [swarm.MEMORY["close-head"], swarm.MEMORY["shared"]],
         **swarm.onboarding("close-head"),
         "card_allowed": False, "card_question": None,
     }
 
 
+def lead_key(row):
+    """One lead per Fathom call, as the 9:55 AM reminder counts them."""
+    m = re.search(r"fathom\.video/calls/(\d+)", str(row.get("call_url") or "")) \
+        or re.match(r"fathom-(\d+)$", str(row.get("lead_key") or "").strip(), re.I)
+    return "fathom-" + m.group(1) if m else str(row.get("lead_key") or "").strip()
+
+
+def lead_state(row, today):
+    """CH-TRACK: (state, why) of a lead's deciding row; state is paid, no, dated or next."""
+    st, note = str(row.get("status") or "").strip().lower(), str(row.get("note") or "").strip().lower()
+    if st == "stopped":
+        if re.match(r"paid\b", note):
+            return "paid", ""
+        return ("no", "") if re.match(r"no\b(?!-)", note) else ("next", "stopped with no reason: say paid or no")
+    due = str(row.get("due_date") or "")
+    dated = bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", due))
+    if st == "queued" and dated and due >= today:
+        return "dated", due
+    if st == "posted" and str(row.get("posted_on") or "") >= today:
+        return "dated", "text went to the closer today"
+    return "next", {"posted": "text was posted, no answer recorded", "queued": "its date has passed"}.get(st, st or "no status")
+
+
+def track(rows, today, flagged=()):
+    """CH-TRACK: every tracked lead once, with a state; "next" lists clean leads first, then oldest row first."""
+    newest, final = {}, {}
+    for r in rows:
+        k = lead_key(r)
+        if not k or k.lower().startswith("zztest"):
+            continue
+        if str(r.get("status") or "").strip().lower() == "stopped":
+            if k not in final or int(r["id"]) > int(final[k]["id"]):
+                final[k] = r  # paid or no is final, as in the 9:55 AM reminder
+        if k not in newest or int(r["id"]) > int(newest[k]["id"]):
+            newest[k] = r
+    flagged = set(flagged)
+    leads = []
+    for k, r in newest.items():
+        state, why = lead_state(final.get(k, r), today)
+        leads.append({"lead_key": k, "state": state, "why": why, "flagged": k in flagged, "row": int(r["id"]),
+                      "unpaid_lead": k.startswith("fathom-")})
+    mine = [x for x in leads if x["unpaid_lead"]]
+    n = {s: sum(x["state"] == s for x in mine) for s in ("paid", "no", "dated", "next")}
+    line = (f"Unpaid leads: {len(mine)} tracked, {n['paid']} paid, {n['no']} said no, {n['dated']} have a date, "
+            f"{n['next']} need a next step")
+    todo = sorted((x for x in leads if x["state"] == "next"), key=lambda x: (not x["unpaid_lead"], x["flagged"], x["row"]))
+    return {"line": line, "counts": n, "next": todo, "other_rows": len(leads) - len(mine), "leads": leads}
+
+
 def main(argv):
+    if len(argv) in (4, 5) and argv[1] == "track":
+        with open(argv[2]) as f:
+            rows = json.load(f)
+        flagged = []
+        if len(argv) == 5:
+            with open(argv[4]) as f:
+                flagged = json.load(f)
+        t = track(rows["rows"] if isinstance(rows, dict) else rows, d(argv[3]).isoformat(), flagged)
+        print(t["line"])
+        for x in t["next"]:
+            print(f"  {x['lead_key']} (row {x['row']}{', partner first' if x['flagged'] else ''}): {x['why']}")
+        print(f"Other rows (missed or moved demos): {t['other_rows']}")
+        return 0
     if len(argv) < 3 or argv[1] != "check":
         print(__doc__.split("Usage:")[1].strip())
         return 2

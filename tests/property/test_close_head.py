@@ -215,6 +215,38 @@ class TruthHandoff(unittest.TestCase):
         v = run([dict(c, cash=None) for c in calls])
         self.assertFalse([c for c in v["hq_cards"] if c["key"].startswith("decider-")])
 
+class Track(unittest.TestCase):
+    """CH-TRACK (Andy 24 Dec 2026: each unpaid lead tracked "until they pay, say no or have a date")."""
+    def row(self, i, status, key=None, **k):
+        return {"id": i, "status": status, "lead_key": key or f"fathom-{900 + i}", "note": "", "due_date": "", "posted_on": "", **k}
+
+    def test_nobody_ages_out(self):
+        rows = [self.row(1, "posted", posted_on="2026-11-20"), self.row(2, "queued", due_date="2026-12-01"),
+                self.row(3, "queued", due_date="2026-12-30"), self.row(4, "stopped", note="paid 23 Dec, row 412"),
+                self.row(5, "stopped", note="no: wants a job, not a program"), self.row(6, "stopped", note="no-show again"),
+                self.row(7, "posted", posted_on="2026-12-24"), self.row(8, "queued", key="zztest-1", due_date="2026-12-01"),
+                self.row(9, "queued", key="ghl-abc", due_date="2026-12-01")]
+        t = ch.track(rows, "2026-12-24", ["fathom-901"])
+        self.assertEqual(t["counts"], {"paid": 1, "no": 1, "dated": 2, "next": 3})
+        self.assertEqual([x["row"] for x in t["next"]], [2, 6, 1, 9])  # clean, then partner first, then other rows
+        self.assertEqual(t["line"], "Unpaid leads: 7 tracked, 1 paid, 1 said no, 2 have a date, 3 need a next step")
+        self.assertEqual(t["other_rows"], 1)
+
+    def test_same_call_is_one_lead_and_paid_is_final(self):
+        url = "https://fathom.video/calls/901"
+        rows = [self.row(1, "stopped", note="Paid in full, payment_id abc123456"), self.row(2, "queued", key="x", call_url=url)]
+        self.assertEqual(ch.track(rows, "2026-12-24")["counts"]["paid"], 1)
+
+    @given(st.lists(st.tuples(st.integers(1, 6), st.sampled_from(["queued", "posted", "blocked", "cancelled", "stopped", ""]),
+                              st.sampled_from(["", "2026-12-01", "2026-12-24", "2027-01-05", "soon"]),
+                              st.sampled_from(["", "paid", "no", "waiting"])), max_size=25))
+    def test_counts_add_up(self, raw):
+        rows = [self.row(i, s, key=f"fathom-{k}", due_date=due, posted_on=due, note=n) for i, (k, s, due, n) in enumerate(raw, 1)]
+        t = ch.track(rows, "2026-12-24")
+        self.assertEqual(sum(t["counts"].values()), len({k for k, *_ in raw}))
+        self.assertEqual(len(t["next"]), t["counts"]["next"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

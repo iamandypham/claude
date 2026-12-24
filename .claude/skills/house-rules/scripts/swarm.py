@@ -63,8 +63,8 @@
               two consecutive windows move the same way (cash and cash_2 in volume_before/after), else showed calls
               (the leading indicator) decide.
   SW-STUCK    a head must research before proposing when its KPI missed target on the last 3 runs, or a change
-              made 7+ days ago did not move its KPI the right way, or it has no move: identify the exact constraint,
-              then ask Jeremy AI and study at least one outside source that fits our business type (DFY growth
+              made 7+ days ago did not move its KPI the right way: identify the exact constraint,
+              then ask Jeremy AI, on top of the run's own research (SW-RESEARCH), and study at least one outside source that fits our business type (DFY growth
               agency for trading educators, high-ticket calls): YouTube transcripts from Hormozi, Ravi Abuvala,
               Jeremy Haynes, Cole Gordon or anyone else on point (Andy 14 Dec), and log the sources (hook H2).
   SW-ONBOARD  a head with no onboarding audit file acts like a new C-suite hire on its first run (Andy 14 Dec: "audit
@@ -94,12 +94,17 @@
   SW-ACT      MASSIVE ACTION doctrine (Andy 14 Dec 03:47Z: "make the behavior of the bots aggressive ... massive action
               grant cardone hormozi style ... find what works and then double down and again and again and again"; doctrine
               /mnt/project-files/swarm/doctrine/massive-action.md, Hormozi notes videos-2026-12-14.md):
-    SW-ACT-MIN   every run leaves at least MIN_MOVES[head] concrete next moves, numbered under "Next moves" on its HQ run card
-                 (hook H2). Short lists are padded from LEVERS (non-ad levers while R10 holds). When the verdict carries
-                 data_first (truth gate), its do_now steps are the moves: fixing bad data comes first (Andy: "disgusted").
-    SW-ACT-NONE  "nothing to do", "no move", "no action" are never a run result; the Slite line needs a projection, a
-                 "data fix: <what>" / "fix data: <issue>" or "HOLD <id> (truth gate)" (MOVE_LINE). Holds and data fixes
-                 count as moves: when the data is bad, fixing it is the work, not padding with ad changes (audit 14 Dec).
+    SW-ACT-ONE   (Andy 24 Dec 2026, card "Make all five": replaces SW-ACT-MIN and SW-ACT-NONE, his own 14 Dec rule of 3
+                 moves a run) a run names at most MAX_MOVES = 1 move under "Next move" on its HQ run card, aimed at the one
+                 constraint, or "No move because <why>". Never padded. When the verdict carries data_first (truth gate) its
+                 do_now steps are that one move. Standing duties (auto-pause, card answers, reminder rows, the data fix
+                 queue, unpaid-lead tracking) are work, not moves: they go under their own heading. A rerun carries on the
+                 day's move and names a new one only when that is done or blocked.
+                 The Slite line needs a projection, a "data fix: <what>", "HOLD <id> (truth gate)" or "no move because
+                 <why>" (MOVE_LINE), and at most one projection. Hook H2 / H6 read the newest card text and line.
+    SW-RESEARCH  (Andy 24 Dec 2026: "use our research model in every single run") every daily, event and rerun session of a
+                 head answers one question about its constraint with outside sources: `research.py start` before, `research.py
+                 done` after (sizes in its RUN table), and "research: <question> -> <what it changed>" in the Slite line.
     SW-ACT-SCALE a proven set (5+ bookings 14d, 14d CPBC <= $250, a $5K+ show) gets a +30% step proposed every run while
                  its 3-day CPBC also holds <= $250 (scale_step; cap ads_math.RAISE_CAP); at most one step per 24h from
                  the last applied raise (row last_raise_date, builder DH-RAISE; last_raise_read false = hold); never 23 Dec-1 Jan (Andy's Christmas ~50% cut). Still a
@@ -373,7 +378,7 @@ def cash_mtd(tracker, callix=None, other=None, tol=0.10):
             "reconcile": higher or lower}
 
 
-def stuck(head, history, changes=(), today=None, has_move=True, current=None):
+def stuck(head, history, changes=(), today=None, current=None):
     """history: main-KPI values of earlier runs, oldest first. changes: [{date, before, after}] approved moves.
     current: this run's own KPI value. SW-STUCK-NOW (17 Dec 2026): it counts as the newest of the last STUCK_RUNS
     runs, so a KPI that meets its goal today clears the flag (Ads 17 Dec: CPBC $234 vs history 292/272/274 kept
@@ -398,47 +403,22 @@ def stuck(head, history, changes=(), today=None, has_move=True, current=None):
             if before is not None and after is not None and not (after > before if cup else after < before):
                 reasons.append(f"change of {c['date']} did not move {ckpi} (rate only: add volume_before/volume_after, "
                                "SW-VOLUME)")
-    if not has_move:
-        reasons.append("no move found")
     return reasons
 
 
 # SW-ACT: massive action
-MIN_MOVES = {"ads-head": 3, "show-head": 3, "close-head": 3, "cash-head": 3, "data-head": 2, "creative": 5, "ceo-letter": 3}
+MAX_MOVES = 1  # SW-ACT-ONE
 SCALE_STEP = 0.30  # = ads_math.RAISE_CAP (Andy 6 Dec: 30% per set per day)
 NO_RAISE = ("12-23", "01-01")  # Christmas ~50% cut window (Andy's Christmas card), inclusive, wraps the new year
-NONE_RESULT = re.compile(r"\b(nothing to do|no moves?|no action|nothing to propose|nothing needed)\b", re.I)
 DOC_LINK = re.compile(r"https://(docs\.google\.com/\S+|claude\.ai/(artifact|public)/\S+)")
 ASANA_LINK = re.compile(r"https://app\.asana\.com/\S+")
 PING = re.compile(r"@(everyone|here)|<@[!&]?\d+>|<#\d+>")
 PII = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}")
-NEXT_MOVES = re.compile(r"next moves", re.I)
-MOVE_ITEM = re.compile(r"^\s*(?:\d+[.)]|[-*\u2022])\s+\S.{10,}$", re.M)
-# Default levers (Hormozi V1/V2 mapped onto BG); used to pad a short list, never to replace the verdict's own moves.
-LEVERS = {
-    "ads-head": ["Fill the 2 Jan test queue: 2 new concepts from the top cash-ROAS ad's angle (draft, R10 holds launches)",
-                 "Quantify the ideal buyer (loved / paid most / most profit / easiest) from closed deals and write the targeting + copy change",
-                 "Ask 'what would it take to book 10x?' on today's constraint and hand the best answer to the change day",
-                 "Fatigue check on every SCALE ad (7d frequency, 7d vs 30d CPBC); swap list for the change day"],
-    "show-head": ["Put the pre-call video in every reminder that lacks it (draft for approval)",
-                  "Closer opener 'did you watch the video?' + 10-minute watch rule: draft for Louis",
-                  "Same-day no-show / cancel recovery texts: draft for approval",
-                  "Add one more reminder touch for calls booked 48h+ out: draft the step"],
-    "close-head": ["Re-close drafts for every near-miss from the last 14 days (doc + card, Louis/Andy send)",
-                   "Sales motion before price (close under 40%): one script fix drafted from the top near-miss pattern",
-                   "Militant qualification: BANT + $5K+/mo binary check list for setters, drafted",
-                   "Fast cash: reactivation draft for every lead that didn't close in 60 days"],
-    "cash-head": ["Prepay offer draft for current clients (future months at a discount)",
-                  "Win-back draft for past clients (5 scarce slots)",
-                  "Collect open balances: list + drafted reminders",
-                  "Reconcile tracker vs Callix cash: list every unlinked payment"],
-    "data-head": ["Link every unlinked payment to its booking", "Trace unknown-source bookings to an ad or source",
-                  "Close the biggest tracker vs Callix gap"],
-    "creative": ["New concept from the top cash-ROAS ad's angle", "Variant of the top ad with a new hook",
-                 "Proof-led static from the newest client result", "Insider-language static", "Before->after static"],
-    "ceo-letter": ["Name next month's constraint and its 10x question", "Winners to keep doubling and by how much",
-                   "Losers to kill on day one"],
-}
+NEXT_MOVE = re.compile(r"next moves?\b[^\S\n]*:?", re.I)
+NO_MOVE = re.compile(r"\bno move because\b\s*\S.{11,}", re.I)
+NUMBERED = re.compile(r"^\s*(?:[-*\u2022]\s*)?\d+[.)]\s+\S", re.M)
+BULLET = re.compile(r"^\s*[-*\u2022]\s+\S", re.M)
+NEW_PART = re.compile(r"^\s*(#+\s|[A-Z][A-Z0-9 /&'-]{3,}(\b|:)|[A-Z][\w /&'-]{2,40}:\s*$)", re.M)  # the next heading on a run card
 
 
 def in_no_raise(today):
@@ -473,38 +453,30 @@ def scale_step(row, today, budget=None):
     return out
 
 
-def next_moves(head, verdict=None):
-    """SW-ACT-MIN: the run's moves, data fixes first, padded from LEVERS to MIN_MOVES[head]."""
-    v = verdict or {}
-    df = v.get("data_first") or {}
-    moves = [str(m) for m in (df.get("do_now") or []) if str(m).strip()]
-    for key in ("next_moves", "hq_cards", "handoff", "proposals"):
-        for m in v.get(key) or []:
-            text = m if isinstance(m, str) else (m.get("move") or m.get("ask") or m.get("name") or m.get("note") or "")
-            if text and text not in moves:
-                moves.append(str(text))
-    for lever in LEVERS.get(head, []):
-        if len(moves) >= MIN_MOVES.get(head, 1):
-            break
-        if lever not in moves:
-            moves.append(lever)
-    return moves
-
-
-def moves_problem(head, text, verdict=None):
-    """SW-ACT-MIN/NONE on a run card body: None when it lists enough moves."""
+def moves_problem(text, verdict=None):
+    """SW-ACT-ONE on a run card body: None when it names one move at most, or says why there is none."""
     text = text or ""
-    df = (verdict or {}).get("data_first") or {}
-    need = MIN_MOVES.get(head, 1)
-    if df.get("do_now"):
-        need = min(need, max(1, len(df["do_now"])))  # truth gate first: its fix steps are the moves
-    m = NEXT_MOVES.search(text)
-    items = MOVE_ITEM.findall(text[m.end():]) if m else []
-    if len(items) < need:
-        return f"list at least {need} concrete moves under 'Next moves' (SW-ACT-MIN; found {len(items)})"
-    if NONE_RESULT.search(text[m.end():]) and len(items) < need + 1:
-        return "'nothing to do' is never a run result (SW-ACT-NONE)"
+    fixes = ((verdict or {}).get("data_first") or {}).get("do_now") or []
+    allowed = max(MAX_MOVES, len(fixes))  # truth gate first: its fix steps are the one move
+    m = NEXT_MOVE.search(text)
+    if not m:
+        return None if NO_MOVE.search(text) else "say 'Next move:' with one move, or 'No move because <why>' (SW-ACT-ONE)"
+    part = text[m.end():]
+    stop = NEW_PART.search(part, part.find("\n") + 1) if "\n" in part else None
+    part = part[:stop.start()] if stop else part
+    n = len(NUMBERED.findall(part)) or len(BULLET.findall(part))
+    if n > allowed:
+        return (f"name one move under 'Next move', not {n} (SW-ACT-ONE): keep the one aimed at the constraint, put duties "
+                "under their own heading, and correct the card with update_tasks")
+    if n == 0 and len(part.strip()) < 12 and not NO_MOVE.search(text):
+        return "say the one move, or 'No move because <why>' (SW-ACT-ONE)"
     return None
+
+
+def line_problem(text):
+    """SW-ACT-ONE on a Slite line: None when it carries at most one projection."""
+    n = len(re.findall(r"\bprojection:", text or "", re.I))
+    return f"one move means one projection, not {n} (SW-ACT-ONE); append a corrected line" if n > MAX_MOVES else None
 
 
 def draft_post_ok(text):
@@ -521,7 +493,7 @@ LETTER_PATH = "/mnt/project-files/swarm/letters/{month}.md"
 LETTER_SECTIONS = ["How I feel", "The numbers vs goals", "What happened and why", "What we got wrong", "What worked",
                    "Projections vs actuals", "Shots on goal", "Verified against", "Plan for next month", "What I need from Andy"]
 CALIBRATION = 1.25  # raise/add plans ran ~25% worse CPBC than projected (10 Dec read)
-MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\b(data fix|fix data):\s*\S.{8,}|\bhold\s+\S+.{0,40}\(truth gate\)", re.I | re.S)
+MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\b(data fix|fix data):\s*\S.{8,}|\bhold\s+\S+.{0,40}\(truth gate\)|\bno move because\b\s*\S.{11,}", re.I | re.S)
 SOURCES = re.compile(r"\b(tracker|callix|meta|ghl|gohighlevel|whop|stripe|calendly|closers\.io|fathom)\b", re.I)
 MOODS = ("distressed", "concerned", "proud")
 

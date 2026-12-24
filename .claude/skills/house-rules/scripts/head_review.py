@@ -42,12 +42,20 @@ improving? -> the coordinator, through this review; "yes lets do every monday, w
              review wakes each head next ET hour to work its brief (rows go to swarm_events like any rerun). The row's
              payload carries that head's own brief as "brief", in the briefs file's shape ({date, heads: {head: ..}}), so
              a head in the project that did not run the review can save it and pass it to follow-check (23 Dec 2026).
+  HR-FREEZE  (Andy 24 Dec 2026, card "Make all five, pause building") until FREEZE_UNTIL (Mon 11 Jan 2027) the review
+             only grades: its scorecard says "Change: none" and "Frozen until 2027-01-11". A change is allowed only for a
+             breakage, with a "Breakage: <what broke, with the run or id>" line. `frozen` compares the head prompts with
+             the fingerprints taken at the freeze and prints every file that changed (exit 1).
+  HR-WORKED  (same card) a move counts as worked only when its evidence names the payment, showed call or booking that
+             proves it, with a tracker row or payment id (proof_ok). Otherwise it is "shipped, not proven": it counts as
+             acted, never as worked.
   HR-FOLLOW  every head run (daily, rerun or event) while a brief is at most FOLLOW_DAYS old ends with
              `follow-check <head> <verdict.json>`: the verdict carries hr_followup {review, items: {id: {status, note}}}
              with every brief item for that head, status done (note = evidence: id, row, card, version), held or cant
              (note = why and who it waits on). Hook H9 blocks resolving until it printed "HR-FOLLOW ok <head>".
 
-Usage: head_review.py sync <YYYY-MM-DD> [ledger.jsonl]            add new moves from verdicts to the ledger
+Usage: head_review.py frozen [manifest.json]                       did a head prompt change during the freeze?
+       head_review.py sync <YYYY-MM-DD> [ledger.jsonl]            add new moves from verdicts to the ledger
        head_review.py grade <YYYY-MM-DD> <out.json> [ledger] [refusals] [extra.json]
        head_review.py classify <target_path> <change_text_file>
        head_review.py lint <scorecard.md> <scores.json>
@@ -95,6 +103,10 @@ CHANGES = f"{HR_DIR}/changes.jsonl"
 FOLLOW_DAYS = 3  # Fri -> Mon is the longest gap between reviews
 SHORT = {"data-head": "Data", "ads-head": "Ads", "show-head": "Show", "close-head": "Close", "creative": "Creative"}
 FOLLOW_STATUS = ("done", "held", "cant")
+FREEZE_UNTIL = "2027-01-11"  # HR-FREEZE: the first day changes are open again
+FROZEN = f"{HR_DIR}/frozen.json"  # {path: sha256} taken when the freeze began
+RESULT = re.compile(r"\b(payments?(?:_id)?|paid|showed|booking|booked)\b", re.I)
+PROOF_ID = re.compile(r"\brow \d+|\bpay_\w+|\b(ch|py|pi|in)_\w{8,}|\bpayment[ _]id[:= ]*\w{6,}", re.I)
 WEIGHTS = {"kpi": 35, "moves": 30, "reliability": 20, "data": 15}
 WINDOW = 7
 MIN_JUDGED = 3
@@ -220,12 +232,21 @@ def sync(ledger_rows, runs_by_head):
     return new
 
 
+def proof_ok(row):
+    """HR-WORKED: the evidence names a payment, showed call or booking and its row or id."""
+    e = str(row.get("evidence") or "")
+    return bool(RESULT.search(e) and PROOF_ID.search(e))
+
+
 def moves_part(rows, today):
     """rows: this head's ledger rows. acted share + worked share (judged only after the horizon)."""
     flags = []
     acted = [r for r in rows if r.get("acted") is not None]
     end = dt.date.fromisoformat(today)
-    judged = [r for r in rows if r.get("acted") and r.get("worked") is not None
+    unproven = [r for r in rows if r.get("worked") and not proof_ok(r)]
+    if unproven:
+        flags.append(f"{len(unproven)} shipped, not proven")
+    judged = [r for r in rows if r.get("acted") and r.get("worked") is not None and r not in unproven
               and (end - dt.date.fromisoformat(r["date"])).days >= int(r.get("horizon_days") or 7)]
     if len(acted) >= MIN_JUDGED:
         a = sum(1 for r in acted if r["acted"]) / len(acted)
@@ -344,6 +365,17 @@ def sections(text):
     return out
 
 
+def changed_files(manifest, digest=None):
+    """HR-FREEZE: the frozen files whose content is not what it was when the freeze began."""
+    def sha(p):
+        try:
+            with open(p, "rb") as f:
+                return hashlib.sha256(f.read()).hexdigest()
+        except OSError:
+            return None
+    return [p for p, h in sorted(manifest.items()) if (digest or sha)(p) != h]
+
+
 def lint(text, scores, exists=os.path.exists):
     """HR-CARD problems; [] = passes. scores: the grade file ({heads, weakest, ...})."""
     secs = sections(text or "")
@@ -355,6 +387,12 @@ def lint(text, scores, exists=os.path.exists):
         if v.get("score") is not None and h not in secs.get("Scores", ""):
             probs.append(f"'## Scores' must list {h}")
     ch = secs.get("Change", "")
+    frozen = str(scores.get("date") or "") < FREEZE_UNTIL if scores.get("date") else False
+    if frozen and not re.search(r"^Breakage:\s*\S.{14,}", ch, re.M):  # HR-FREEZE
+        if not re.search(r"^Change:\s*none\b", ch, re.M | re.I) or FREEZE_UNTIL not in ch:
+            probs.append(f"HR-FREEZE: '## Change' must say 'Change: none' and 'Frozen until {FREEZE_UNTIL}'; only a breakage "
+                         "may be fixed, with 'Breakage: <what broke, with the run or id>'")
+        return probs + lint_rest(secs)
     m = re.search(r"^Change:\s*(apply|pr|propose)\b", ch, re.M | re.I)
     t = re.search(r"^Target:\s*(\S+)", ch, re.M)
     if not m or not t:
@@ -369,6 +407,11 @@ def lint(text, scores, exists=os.path.exists):
                 probs.append("an applied change needs 'Backup: <path>' to an existing copy")
         if m.group(1).lower() == "pr" and not re.search(r"github\.com/\S+/pull/\d+|PR \d+", ch):
             probs.append("a pr change needs the PR link")
+    return probs + lint_rest(secs)
+
+
+def lint_rest(secs):
+    probs = []
     if not re.search(r"\bshort\b.*\d", secs.get("Projection", ""), re.I | re.S) or "because" not in secs.get(
             "Projection", "").lower():
         probs.append("'## Projection' needs short/long numbers and a because (SW-PROJECT)")
@@ -494,6 +537,17 @@ def all_runs(today, window=WINDOW):
 
 
 def main(argv):
+    if len(argv) in (2, 3) and argv[1] == "frozen":
+        path = argv[2] if len(argv) == 3 else FROZEN
+        try:
+            with open(path) as f:
+                manifest = json.load(f)
+        except (OSError, ValueError) as e:
+            print(f"HR-FREEZE: no fingerprints at {path} ({type(e).__name__})")
+            return 1
+        changed = changed_files(manifest)
+        print("\n".join("CHANGED since the freeze: " + p for p in changed) or f"HR-FREEZE ok: {len(manifest)} files unchanged")
+        return 1 if changed else 0
     if len(argv) in (3, 4) and argv[1] == "sync":
         path = argv[3] if len(argv) == 4 else LEDGER
         rows = read_jsonl(path)
