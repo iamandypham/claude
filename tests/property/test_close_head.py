@@ -121,7 +121,9 @@ class Near(unittest.TestCase):
         self.assertEqual(len(v["near_misses"]), len(want))
         win = [c for c in calls if 0 < (DAY - dt.date.fromisoformat(c["call_date"])).days <= 30 and c["showed"]]
         unmatched_ok = not win or sum(c["cash"] is None for c in win) / len(win) <= 0.10
-        self.assertEqual(v["reminder_queue"], v["near_misses"] if unmatched_ok else [])
+        queue = v["reminder_queue"]
+        self.assertEqual(queue[:len(want)], v["near_misses"] if unmatched_ok else [])
+        self.assertTrue(all((DAY - dt.date.fromisoformat(n["call_date"])).days > 21 for n in queue[len(want):]))
         self.assertFalse(v["card_allowed"])
         self.assertIsNone(v["card_question"])
 
@@ -223,14 +225,31 @@ class Track(unittest.TestCase):
     def test_nobody_ages_out(self):
         rows = [self.row(1, "posted", posted_on="2026-11-20"), self.row(2, "queued", due_date="2026-12-01"),
                 self.row(3, "queued", due_date="2026-12-30"), self.row(4, "stopped", note="paid 23 Dec, row 412"),
-                self.row(5, "stopped", note="no: wants a job, not a program"), self.row(6, "stopped", note="no-show again"),
+                self.row(5, "stopped", note="no: wants a job, not a program"), self.row(6, "stopped", note="no reply after 2 texts"),
                 self.row(7, "posted", posted_on="2026-12-24"), self.row(8, "queued", key="zztest-1", due_date="2026-12-01"),
                 self.row(9, "queued", key="ghl-abc", due_date="2026-12-01")]
         t = ch.track(rows, "2026-12-24", ["fathom-901"])
         self.assertEqual(t["counts"], {"paid": 1, "no": 1, "dated": 2, "next": 3})
         self.assertEqual([x["row"] for x in t["next"]], [2, 6, 1, 9])  # clean, then partner first, then other rows
-        self.assertEqual(t["line"], "Unpaid leads: 7 tracked, 1 paid, 1 said no, 2 have a date, 3 need a next step")
+        self.assertEqual(t["line"], "Unpaid leads: 7 tracked, 1 paid, 1 said no, 5 open: 2 have a text or call dated, 3 need a next step")
         self.assertEqual(t["other_rows"], 1)
+
+    def test_silence_is_not_a_no_and_paid_needs_its_payment(self):
+        for note, want in (("no: no reply after 2 texts", "next"), ("no money until March, call then", "next"), ("paid nothing yet", "next"),
+                           ("no-show again", "next"), ('no: "nah, im good"', "no"), ("paid: pay_6HYja4ZGpkQvRY", "paid")):
+            self.assertEqual(ch.lead_state(self.row(1, "stopped", note=note), "2026-12-24")[0], want, note)
+        for day, want in (("2026-12-27", "dated"), ("2026-12-20", "next")):
+            self.assertEqual(ch.lead_state(self.row(1, "cancelled", note=f"call {day} 2 PM ET"), "2026-12-24")[0], want)
+
+    def test_old_unpaid_calls_reach_the_list(self):
+        old = {"call_date": "2026-11-13", "showed": True, "fit": True, "money_stated": True, "wants_now": True, "cash": 0.0}
+        v = run([old])
+        self.assertFalse(v["near_misses"])
+        self.assertEqual(len(v["reminder_queue"]), 1)
+
+    def test_call_id_key_is_an_unpaid_lead(self):
+        t = ch.track([self.row(1, "queued", key="d8a1c5c654dd", due_date="2026-12-30")], "2026-12-24")
+        self.assertEqual((t["counts"]["dated"], t["other_rows"]), (1, 0))
 
     def test_same_call_is_one_lead_and_paid_is_final(self):
         url = "https://fathom.video/calls/901"

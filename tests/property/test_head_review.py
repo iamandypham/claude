@@ -265,11 +265,14 @@ class Freeze(unittest.TestCase):
             f.write(" edited")
         self.assertEqual(hr.main(["x", "frozen", m]), 1)
         self.assertEqual(hr.main(["x", "frozen", m + ".gone"]), 1)
+        self.assertEqual(hr.changed_files({"repo:kit/swarm/head-rules.md": "0"}), ["repo:kit/swarm/head-rules.md"])
 
     def test_worked_needs_a_result_and_its_row(self):
         for e, ok in (("tracker row 412: booking from S2", True), ("showed 23 Dec, row 398", True), ("CPBC fell to $241", False),
-                      ("booked more", False), ("", False), (None, False), ("payment_id abc12345", True)):
+                      ("booked more", False), ("", False), (None, False), ("payment_id abc12345", True), ("no showed call yet, tracker row 12", False)):
             self.assertEqual(hr.proof_ok({"evidence": e}), ok, e)
+        for day, ok in (("2026-12-23", True), ("2026-12-10", False)):  # a payment before the move doesn't prove it
+            self.assertEqual(hr.proof_ok({"date": "2026-12-20", "evidence": f"payment pay_abc123 on {day}"}), ok)
 
 
 if __name__ == "__main__":

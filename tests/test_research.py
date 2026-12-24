@@ -62,6 +62,15 @@ class Research(unittest.TestCase):
             R.add({"kind": "refused", "link": f"https://x.com/{n}", "why": "blocked"})
         self.assertEqual(cmd("done", "data-head", "every search failed for this run", "--down")[0], 0)
         self.assertEqual(len(R.jsonl(log)), 2)
+        self.assertRegex(out, r"changed: yes \u00b7 build [0-9a-f]{8}")
+        self.assertEqual(cmd("start", "close-head", "rerun", "why do partners say no after the call?", "--first", first)[0], 0)
+        keep(["https://c.com/9"])  # one page opened, then the web failed
+        for n in range(4):
+            self.assertEqual(cmd("done", "close-head", "only one page opened today", "--short")[0], 1)
+            R.add({"kind": "refused", "link": f"https://y.com/{n}", "why": "blocked"})
+        self.assertEqual(cmd("done", "close-head", "only one page opened today", "--down")[0], 1)
+        self.assertIn("RESEARCH short", cmd("done", "close-head", "only one page opened today", "--short")[1])
+        self.assertTrue(R.jsonl(log)[-1]["down"])
 
     def run_(self, *a):
         out = io.StringIO()

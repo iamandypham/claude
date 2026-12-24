@@ -395,7 +395,12 @@ def decide(inp):
                 and not c.get("followup_recorded"):
             near.append({"call_id": c.get("call_id"), "call_date": c["call_date"], "closer": c.get("closer"),
                          "stopper": c.get("stopper") or "unknown", "followup_dated": bool(c.get("followup_dated"))})
+    # CH-TRACK: an unpaid good-fit call of any age goes on the list, not only the last NEAR_DAYS (18 were lost, 24 Dec)
+    older = [{"call_id": c.get("call_id"), "call_date": c["call_date"], "closer": c.get("closer"), "stopper": c.get("stopper") or "unknown"}
+             for c in calls if (day - d(c["call_date"])).days > NEAR_DAYS and closable(c) and matched(c) and not is_paid(c)
+             and not c.get("final_no")]
     near.sort(key=lambda x: x["call_date"], reverse=True)
+    older.sort(key=lambda x: x["call_date"], reverse=True)
     if near:
         moves.append({"move": "re-close drafts", "gated": False, "n": len(near),
                       "projection": projection_reclose(len(near), cpd or 0.0)})
@@ -515,7 +520,7 @@ def decide(inp):
         "qualified_share": qualified, "grade": grade, "coverage_14d": coverage, "levers": levers, "rubric": rubric,
         "truth_gate": tg, "held": held_moves, "unmatched_30d": len(unmatched),
         "data_first": truth_gate.data_first("close-head", hold, held_moves),
-        "near_misses": near, "reminder_queue": [] if hold else near, "rules_in_force": rif, "moves": moves, "morning_asks": asks, "sends_allowed": False,
+        "near_misses": near, "reminder_queue": [] if hold else near + older, "rules_in_force": rif, "moves": moves, "morning_asks": asks, "sends_allowed": False,
         "hq_cards": cards, "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "run_card": f"[Close run {inp['date']}]", "flags": flags,
         "research_required": swarm.stuck("close-head", cash_history(calls, day), inp.get("changes", []), inp["date"],
@@ -536,10 +541,15 @@ def lead_key(row):
 def lead_state(row, today):
     """CH-TRACK: (state, why) of a lead's deciding row; state is paid, no, dated or next."""
     st, note = str(row.get("status") or "").strip().lower(), str(row.get("note") or "").strip().lower()
-    if st == "stopped":
-        if re.match(r"paid\b", note):
+    if st == "stopped":  # silence is not a no, and "paid" needs its payment
+        if re.match(r"paid\b", note) and re.search(r"\bpay_\w{6}|\bx57\w{8}|payment_id\s*\w{6}|\brow \d", note):
             return "paid", ""
-        return ("no", "") if re.match(r"no\b(?!-)", note) else ("next", "stopped with no reason: say paid or no")
+        if re.match(r"no:\s*\S.{4,}", note) and not re.match(r"no:\s*(no )?(reply|answer|response|money until)", note):
+            return "no", ""
+        return "next", 'stopped without proof: note "paid: <payment id>" or "no: <their words>"'
+    call = re.match(r"call (\d{4}-\d{2}-\d{2})", note)
+    if call and call.group(1) >= today:
+        return "dated", "call " + call.group(1)
     due = str(row.get("due_date") or "")
     dated = bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", due))
     if st == "queued" and dated and due >= today:
@@ -566,11 +576,11 @@ def track(rows, today, flagged=()):
     for k, r in newest.items():
         state, why = lead_state(final.get(k, r), today)
         leads.append({"lead_key": k, "state": state, "why": why, "flagged": k in flagged, "row": int(r["id"]),
-                      "unpaid_lead": k.startswith("fathom-")})
+                      "unpaid_lead": bool(re.match(r"fathom-|[0-9a-f]{12}$", k))})  # hex = call_id, no recording
     mine = [x for x in leads if x["unpaid_lead"]]
     n = {s: sum(x["state"] == s for x in mine) for s in ("paid", "no", "dated", "next")}
-    line = (f"Unpaid leads: {len(mine)} tracked, {n['paid']} paid, {n['no']} said no, {n['dated']} have a date, "
-            f"{n['next']} need a next step")
+    line = (f"Unpaid leads: {len(mine)} tracked, {n['paid']} paid, {n['no']} said no, {n['dated'] + n['next']} open: "
+            f"{n['dated']} have a text or call dated, {n['next']} need a next step")
     todo = sorted((x for x in leads if x["state"] == "next"), key=lambda x: (not x["unpaid_lead"], x["flagged"], x["row"]))
     return {"line": line, "counts": n, "next": todo, "other_rows": len(leads) - len(mine), "leads": leads}
 

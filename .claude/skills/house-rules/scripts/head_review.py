@@ -235,6 +235,10 @@ def sync(ledger_rows, runs_by_head):
 def proof_ok(row):
     """HR-WORKED: the evidence names a payment, showed call or booking and its row or id."""
     e = str(row.get("evidence") or "")
+    if re.search(r"\b(no|not|never|without)\b[^.;|]{0,20}\b(payment|paid|showed|booking|booked)\b|\byet\b", e, re.I):
+        return False
+    if any(x < str(row.get("date") or "") for x in re.findall(r"\b20\d\d-\d\d-\d\d\b", e)):
+        return False  # it happened before the move
     return bool(RESULT.search(e) and PROOF_ID.search(e))
 
 
@@ -368,6 +372,8 @@ def sections(text):
 def changed_files(manifest, digest=None):
     """HR-FREEZE: the frozen files whose content is not what it was when the freeze began."""
     def sha(p):
+        if p.startswith("repo:"):  # the rules page and the code travel with the repo, wherever it is cloned
+            p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", p[5:])
         try:
             with open(p, "rb") as f:
                 return hashlib.sha256(f.read()).hexdigest()
@@ -388,7 +394,7 @@ def lint(text, scores, exists=os.path.exists):
             probs.append(f"'## Scores' must list {h}")
     ch = secs.get("Change", "")
     frozen = str(scores.get("date") or "") < FREEZE_UNTIL if scores.get("date") else False
-    if frozen and not re.search(r"^Breakage:\s*\S.{14,}", ch, re.M):  # HR-FREEZE
+    if frozen and not re.search(r"^Breakage:(?=.*\d)\s*\S.{14,}", ch, re.M):  # HR-FREEZE
         if not re.search(r"^Change:\s*none\b", ch, re.M | re.I) or FREEZE_UNTIL not in ch:
             probs.append(f"HR-FREEZE: '## Change' must say 'Change: none' and 'Frozen until {FREEZE_UNTIL}'; only a breakage "
                          "may be fixed, with 'Breakage: <what broke, with the run or id>'")

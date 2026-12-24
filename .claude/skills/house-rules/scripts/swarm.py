@@ -326,7 +326,7 @@ def _cash_up(text):
 
 def volume_problem(text):
     """SW-VOLUME on a projection / move line: None when it is judged on totals, else what is missing."""
-    text = text or ""
+    text = re.sub(r"\bresearch:.*?(\bbuild \w+|$)", "", text or "", flags=re.I | re.S)  # the question is not a move
     if not RATE_TALK.search(text) or not re.search(r"projection:", text, re.I):
         return None
     if not all(r.search(text) for r in VOLUME_TALK):
@@ -418,7 +418,7 @@ NEXT_MOVE = re.compile(r"next moves?\b[^\S\n]*:?", re.I)
 NO_MOVE = re.compile(r"\bno move because\b\s*\S.{11,}", re.I)
 NUMBERED = re.compile(r"^\s*(?:[-*\u2022]\s*)?\d+[.)]\s+\S", re.M)
 BULLET = re.compile(r"^\s*[-*\u2022]\s+\S", re.M)
-NEW_PART = re.compile(r"^\s*(#+\s|[A-Z][A-Z0-9 /&'-]{3,}(\b|:)|[A-Z][\w /&'-]{2,40}:\s*$)", re.M)  # the next heading on a run card
+NEW_PART = re.compile(r"^\s*(#+\s|[*_]*(?:Duties|Data fixes|Unpaid leads|Research)\b|[A-Z][A-Z0-9 /&'-]{3,}(\b|:)|[A-Z][\w /&'-]{2,40}:\s*$)", re.M)  # the next heading on a run card
 
 
 def in_no_raise(today):
@@ -461,6 +461,8 @@ def moves_problem(text, verdict=None):
     m = NEXT_MOVE.search(text)
     if not m:
         return None if NO_MOVE.search(text) else "say 'Next move:' with one move, or 'No move because <why>' (SW-ACT-ONE)"
+    if len(re.findall(r"^\W*(?:next|second|third|2nd|3rd|other|another|extra) move\b", text, re.M | re.I)) > MAX_MOVES:
+        return "name one move, under one 'Next move' heading (SW-ACT-ONE)"
     part = text[m.end():]
     stop = NEW_PART.search(part, part.find("\n") + 1) if "\n" in part else None
     part = part[:stop.start()] if stop else part

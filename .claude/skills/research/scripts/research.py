@@ -19,11 +19,12 @@ usage:
         site, from 3 different places. Exit 1 lists what is missing; a pass is kept with the files' hashes, and hook HO1 looks for
         it. --small: only the links, files and quotes.
   research.py start HEAD daily|rerun "QUESTION?" --first "the move you would make now"
-  research.py done HEAD "what the research changed" --changed yes|no        or:  done HEAD "why" --down
+  research.py done HEAD "what the research changed" --changed yes|no        or:  done HEAD "why" --down|--short
         SW-RESEARCH: the research every swarm head run does. start before opening anything, then search, read and note, then
         done. It counts only sources noted since start: daily = the full count above, rerun or event = 3 on 2 sites, 1 from
         where people talk, none this head used earlier. --down: the web is out (4+ tries failed, nothing opened), so the run ends with
-        "No move because research is down". Hooks H2 and H6 look for the "RESEARCH ok" line's record.
+        "No move because research is down". --short: some pages opened but the web failed 4+ times, so the count can't be met; the
+        same ending. Hooks H2 and H6 look for the record, for its line in Slite, and for each --via page in this session's own tools.
   research.py table                     The kept sources as a markdown list, for the end of the work.
 
 Not reachable from here: Reddit (refuses cloud machines), TikTok, Instagram, X. Use WebSearch limited to that site for leads and
@@ -494,6 +495,17 @@ def runs_log():
     return os.environ.get("RESEARCH_RUNS") or RUNS_LOG
 
 
+def build_id():
+    """SW-BUILD: a short fingerprint of the head rules and their code, so both projects can show they run the same version."""
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..")
+    h = hashlib.sha256()
+    for p in ("kit/swarm/head-rules.md", ".claude/hooks/project_rules.py", ".claude/skills/research/scripts/research.py",
+              *(f".claude/skills/house-rules/scripts/{n}.py" for n in ("swarm", "close_head", "head_review", "sentinel"))):
+        with open(os.path.join(root, p), "rb") as f:
+            h.update(f.read())
+    return h.hexdigest()[:8]
+
+
 def start(head, kind, question, first):
     """SW-RESEARCH: the question and the move the head would make before any research."""
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -512,7 +524,7 @@ def start(head, kind, question, first):
     return 0
 
 
-def done(head, what, changed, down):
+def done(head, what, changed, down, short=False):
     r = rows()
     at = max((i for i, x in enumerate(r) if x["kind"] == "start" and x["head"] == head), default=None)
     if at is None:
@@ -523,14 +535,15 @@ def done(head, what, changed, down):
         print("say in a sentence what the research changed, or why it changed nothing")
         return 1
     row = {"head": head, "run": s["run"], "question": s["question"], "first": s["first"], "what": what.strip()}
-    if down:
+    if down or short:
         tries = [x for x in new if x["kind"] == "refused" or x["kind"] == "search" and not x["hits"]]
-        if len(tries) < 4 or any(x["kind"] == "open" for x in new):
-            print(f"not down: {len(tries)} failed tries of 4 needed, {sum(x['kind'] == 'open' for x in new)} pages opened. Try WebSearch, or finish the research.")
+        if len(tries) < 4 or down and any(x["kind"] == "open" for x in new):
+            print(f"not down: {len(tries)} failed tries of 4 needed, {sum(x['kind'] == 'open' for x in new)} pages opened. Try WebSearch, finish the research, or --short when pages opened but 4+ tries failed.")
             return 1
-        row.update(changed=False, down=True, sources=[])
+        row.update(changed=False, down=True, sources=sorted({key(x["link"]) for x in new if x["kind"] == "note"}))
     else:
-        used = {k for x in jsonl(runs_log()) if x.get("head") == head for k in x.get("sources", [])}
+        used = {k for x in jsonl(runs_log()) if x.get("head") == head and x.get("question") != s["question"]
+                for k in x.get("sources", [])}
         links = {key(x["link"]): x for x in new if x["kind"] == "note" and key(x["link"]) not in used}
         talk = collections.Counter(place(x["link"]) for x in links.values() if social(x["link"]))
         have = {"sources": len(links), "sites": len({host(x["link"]) for x in links.values()}),
@@ -540,8 +553,10 @@ def done(head, what, changed, down):
         if bad or changed is None:
             print("SHORT " + "; ".join(bad) if bad else "say --changed yes or --changed no")
             return 1
-        row.update(changed=changed == "yes", down=False, sources=sorted(links))
+        row.update(changed=changed == "yes", down=False, sources=sorted(links),
+                   via=sorted(k for k, x in links.items() if x.get("via") != "read"))
     row["at"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    row["build"] = build_id()
     for where in (run_passes(), runs_log()):
         try:
             os.makedirs(os.path.dirname(where), exist_ok=True)
@@ -549,8 +564,8 @@ def done(head, what, changed, down):
                 h.write(json.dumps(row, ensure_ascii=False) + "\n")
         except OSError as e:
             print(f"(not saved to {where}: {e})")
-    print(f"RESEARCH {'down' if down else 'ok'} {head} {s['run']}: {len(row['sources'])} new sources\n"
-          f"For the Slite line: research: {s['question']} -> {what.strip()}")
+    print(f"RESEARCH {'short' if short else 'down' if down else 'ok'} {head} {s['run']}: {len(row['sources'])} new sources\n"
+          f"For the Slite line: research: {s['question']} -> {what.strip()} · changed: {'yes' if row['changed'] else 'no'} · build {row['build']}")
     return 0
 
 
@@ -598,6 +613,7 @@ def main(argv):
     a.add_argument("what")
     a.add_argument("--changed", choices=("yes", "no"))
     a.add_argument("--down", action="store_true")
+    a.add_argument("--short", action="store_true")
     sub.add_parser("table")
     o = ap.parse_args(argv[1:])
     if o.cmd == "search":
@@ -614,7 +630,7 @@ def main(argv):
     if o.cmd == "start":
         return start(o.head, o.run, o.question, o.first)
     if o.cmd == "done":
-        return done(o.head, o.what, o.changed, o.down)
+        return done(o.head, o.what, o.changed, o.down, o.short)
     return check({} if o.small else {k: getattr(o, k) for k in TARGET}, o.files) if o.cmd == "check" else table()
 
 
