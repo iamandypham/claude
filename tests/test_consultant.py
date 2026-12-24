@@ -47,6 +47,9 @@ def verdict(scored=True, **kw):
     return dict(v, **kw)
 
 
+JOB = "3e8d341a-8ccb-4d36-80f2-ce9bf77f507d"
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
@@ -185,7 +188,7 @@ class Verdict(Base):
         self.assertEqual(C.verdict_problems(verdict(fixes=[must], verdict="fix"), r, True), [])
 
     def record(self, made="2026-12-25T09:00:00+00:00"):
-        a = type("A", (), dict(ours=self.ours, kind="graphic", reference=self.win, source="saaslandingpage.com", winner="Stripe", mobile=None,
+        a = type("A", (), dict(ours=self.ours, kind="graphic", reference=self.win, source="saaslandingpage.com", winner="Stripe", mobile=None, graphics=JOB,
                                covers=None, target=None, attempt=1, force=True))
         path = T.init(a, os.path.join(self.d, "critic"))
         rec = C.load(path)
@@ -220,6 +223,16 @@ class Verdict(Base):
             self.assertEqual("TC-WINNER" in " ".join(T.problems(rec)), bad, why)
         rec["made"], rec["reference"]["winner"] = "2026-12-20T09:00:00+00:00", None  # older records stay valid
         self.assertNotIn("TC-WINNER", " ".join(T.problems(rec)))
+
+    def test_pictures_come_from_higgsfield_or_are_real(self):
+        self.assertEqual(self.judged(verdict()), [])
+        rec = C.load(self.record())
+        for art, bad in ((JOB, False), ("none: real client photos and Discord screenshots", False), ("none: drew boxes in CSS", True),
+                         ("none", True), (None, True), ("made in higgsfield", True)):
+            rec["graphics"] = art
+            self.assertEqual("TC-GRAPHICS" in " ".join(T.problems(rec)), bad, art)
+        rec["made"], rec["graphics"] = "2026-12-20T09:00:00+00:00", None  # older records stay valid
+        self.assertNotIn("TC-GRAPHICS", " ".join(T.problems(rec)))
 
     def test_fix_verdict_blocks_until_the_owner_overrules(self):
         must = {"must": True, "problem": "Looks like a template", "evidence": "three icon cards", "source": 1, "fix": "Use the real screenshot"}
