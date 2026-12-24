@@ -5,6 +5,7 @@ that no passing record covers. Rubric and hard fails: kit/design/taste-critic.md
 
 usage:
   taste_critic.py init OURS --kind ad-static|page|graphic|video-graphic --reference WINNER_IMAGE --source WHERE --winner "BIG NAME OR RESULT"
+                  --graphics "HIGGSFIELD JOB IDS" (or "none: real photos of the client", only when real material does the job)
                   [--mobile SHOT_360PX] [--covers FILE ...] [--target ID_OR_URL ...] [--attempt N]
       Writes a record to the critic folder with every file's sha256 and empty scores; prints its path.
       OURS is the image the critic looks at (render, page screenshot, video still). --covers adds every file that
@@ -120,6 +121,11 @@ def text_sha(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+# Andy, 24 Dec 2026: "notice how their graphics are much better than ours, can we implement higgsfield always?"
+JOB_ID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
+REAL_ART = re.compile(r"none:.*\b(photos?|screenshots?|footage|recording|scans?|logos?)\b", re.I)
+
+
 def covered(rec):
     """{path: sha} of every file this record lets through (ours, extra covers, mobile shot, sheet, the winner)."""
     out = dict(rec.get("covers") or {})
@@ -163,6 +169,9 @@ def problems(rec):
     if judged(rec) and not re.search(r"\d|[A-Z]\w", str(ref.get("winner") or "")):
         out.append("TC-WINNER: we only rip from high performers: say why this one is (init --winner: the big name behind it or "
                    "the result it got). A page that only looks nice doesn't count; Jeremy AI can name some")
+    if judged(rec) and not (JOB_ID.search(str(rec.get("graphics") or "")) or REAL_ART.match(str(rec.get("graphics") or ""))):
+        out.append("TC-GRAPHICS: the pictures are made in Higgsfield (init --graphics: its job ids), never drawn out of boxes in "
+                   "code. Real photos, screenshots or footage instead? --graphics \"none: which real material\"")
     if not str(ref.get("path") or "").lower().endswith(IMAGE_EXT):
         out.append("TC-REF: the winner must be an image file the critic looked at")
     if not str(asset.get("path") or "").lower().endswith(IMAGE_EXT):
@@ -246,7 +255,7 @@ def init(a, critic_dir):
            "asset": _entry(a.ours), "reference": dict(_entry(a.reference), source=a.source, winner=a.winner),
            "covers": {e["path"]: e["sha256"] for e in map(_entry, a.covers or [])},
            "target": a.target or [], "attempt": a.attempt,
-           "hard_fails": None, "gaps": ""}
+           "graphics": a.graphics, "hard_fails": None, "gaps": ""}
     rec["scores"] = {side: {k: None for k in rubric(rec)} for side in ("winner", "ours")}
     if a.mobile:
         rec["mobile"] = _entry(a.mobile)
@@ -352,6 +361,7 @@ def main(argv):
     i.add_argument("--kind", required=True, choices=KINDS)
     i.add_argument("--reference", required=True)
     i.add_argument("--source", required=True)
+    i.add_argument("--graphics", required=True, help="Higgsfield job ids of the pictures in it, or 'none: which real material'")
     i.add_argument("--winner", required=True, help="why it counts as a winner: the big name behind it or the result it got")
     i.add_argument("--mobile")
     i.add_argument("--covers", nargs="*")

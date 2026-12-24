@@ -1683,7 +1683,7 @@ def tc1(tool, inp, critic_dir=None):
             "use that and its required for design stuff\"). No passing critic record covers: " + "; ".join(missing[:4])
             + ". Score a real winning reference first, then ours, on kit/design/taste-critic.md: python3 "
             ".claude/skills/taste-critic/scripts/taste_critic.py init OURS --kind ad-static|page|graphic|video-graphic "
-            "--reference WINNER --source WHERE --winner BIG_NAME_OR_RESULT [--mobile 360PX_SHOT] [--covers FILES] [--target ID]. The scores come from "
+            "--reference WINNER --source WHERE --winner BIG_NAME_OR_RESULT --graphics HIGGSFIELD_JOB_IDS [--mobile 360PX_SHOT] [--covers FILES] [--target ID]. The scores come from "
             "the independent consultant, never from you (Andy 24 Dec): .claude/skills/consultant/scripts/consultant.py new "
             "--topic design, reveal with --winner, then taste_critic.py judge RECORD JOB, check and sheet. It must say ship, "
             "and ours must total >= the winner and score 4+ on real and legible, 3+ on original. Edited after "

@@ -17,7 +17,8 @@ Removing the AI look is half the job. A clean page that would fit any company is
    (`page_look.py`), look, pick, and carry the best part of the others over.
 5. **Show, don't describe.** The main visual is the thing itself, working if it can: the actual result, a real question to answer, a
    before and after of the visitor's own problem. Draw it properly (SVG, CSS, canvas, or an image tool) with believable detail.
-   Label samples as samples. No blank frames, no stock icons standing in for an idea.
+   **Pictures come from Higgsfield, always** (Andy, 24 Dec: "their graphics are much better than ours"): covers, icons, scenes, product
+   shots. Code draws only charts and the working parts. How: section Pictures. Label samples as samples. No blank frames, no stock icons standing in for an idea.
    The first screen says one thing: headline, that picture, the action. The action is the loudest thing on it: filled fields and a button in
    the accent colour, not white or outlined. A picture that needs reading time goes under the action on a phone.
 6. **Spend the boldness in one place.** One element carries colour, scale and craft. Everything around it is quiet: one text column edge,
@@ -29,6 +30,17 @@ Removing the AI look is half the job. A clean page that would fit any company is
 
 **Length.** Depth and calm both matter. On a phone keep a page near 6 screens (`page_look.py` counts them): fold detail away behind a
 tap, show one example instead of three, and cut any section that repeats the first screen.
+
+## Pictures (Higgsfield)
+
+- `balance` first, then `estimate_image_cost`. On 24 Dec: gpt_image_2_6, high, 2k = 2 credits; `auto` = 0.75. Over 40 credits a piece: ask.
+- One key picture first, 3 or more different ideas side by side, pick at phone size. Then every other picture takes its job id as
+  `image_references` ("use the reference only for its style"), so the set matches.
+- Say the object (a softcover book, a printed report, a screen-print poster), the 2 or 3 brand colours as hex, and what is NOT in it. One joke or idea
+  per picture that reads in half a second. `background: transparent` for cut-outs.
+- Words: put them in quotes, end with "no other text", then read every letter at full size. Prices, guarantees and labels that change are set in code.
+- Real people only: our team or clients who said yes, from real photos. Never an invented face, member, quote or result.
+- Give the job ids to `taste_critic.py init --graphics`. Ship as WebP at twice the shown size.
 
 ## Documents
 

@@ -1526,7 +1526,7 @@ class TC1(unittest.TestCase):
         self.tc.CRITIC_DIR = self.old
 
     def record(self, kind="ad-static", winner=(4, 4, 4, 4, 4), ours=(5, 4, 4, 4, 4), sheet=True, **kw):
-        a = type("A", (), dict(ours=self.ours, kind=kind, reference=self.win, source="Meta ad library 1234", winner="Hormozi, live 90 days",
+        a = type("A", (), dict(ours=self.ours, kind=kind, reference=self.win, source="Meta ad library 1234", winner="Hormozi, live 90 days", graphics="22aaf429-020f-453e-b7aa-a4803d28de3a",
                                mobile=kw.get("mobile"), covers=kw.get("covers"), target=kw.get("target"), attempt=1,
                                force=True))
         path = self.tc.init(a, self.cdir)
@@ -1660,7 +1660,7 @@ class TC1(unittest.TestCase):
 
     def test_init_keeps_filled_scores(self):
         p = self.record()
-        a = type("A", (), dict(ours=self.ours, kind="ad-static", reference=self.win, source="x", winner="Hormozi", mobile=None,
+        a = type("A", (), dict(ours=self.ours, kind="ad-static", reference=self.win, source="x", winner="Hormozi", graphics="22aaf429-020f-453e-b7aa-a4803d28de3a", mobile=None,
                                covers=None, target=None, attempt=1, force=False))
         with self.assertRaises(SystemExit):
             self.tc.init(a, self.cdir)
