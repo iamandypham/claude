@@ -18,11 +18,18 @@ POST = "mcp__hearthbot__post_message"
 WRITE = "mcp__Slite__create-note"
 PLAN = """**Plan**
 **Goal:** more people show up to calls. A failure is more cancels.
+**Options:**
+1. A better reminder text. Wins if people forget.
+2. A call from the closer an hour before. Wins if people don't trust us yet.
+3. Unusual: ask them to pick a new time first. Wins if they were never going to come.
+Picked: 1, with the question from 3
 **Why this way:** the reminder is the only step every booker sees
 **Research** (where I look, and what it has to answer)
 1. Tracker tab "Per booking", last 60 days: which hour do no-shows book in?
 2. The texts sent before 20 calls that showed and 20 that didn't: what differs?
 3. Calendly's reminder docs: how late can a reminder go out?
+4. Reddit r/sales, search "no show": what do reps say works?
+5. Our cancel replies in GHL since October: what reason do people give?
 **Creative angles:**
 1. Dentists, who lose money on every empty chair. How: search "dental no-show reminder trial". Adapt: their timing.
 2. Airlines. How: read how check-in opens 24 hours before. Adapt: a "check in for your call" step.
@@ -30,11 +37,13 @@ PLAN = """**Plan**
 **References:**
 1. Our October reminder, 61% showed. Take: the first line.
 2. Our November reminder, which flopped. Take: what it left out.
+3. A dentist chain's text, from the trial above. Take: the confirm question.
 **Steps:**
 1. Read the sources, write what they say, check each has a link
 2. Write the reminder
    * Research says: keep it short
 3. Test it on a test contact
+**Judge:** a consultant on "copy", started after this plan, sees the text before the test
 **Quality checks:** the text names the time and the closer
 **Could go wrong:** it sends twice, so check the log first
 **Done when:** one real reminder is read back"""
@@ -187,15 +196,33 @@ class PF1(unittest.TestCase):
             self.assertIn("missing: " + name + ":", pf.plan_gap(cut))
 
     def test_vague_items_do_not_count(self):
-        for a, b, want in [("which hour do no-shows book in?", "look at it", "research has 2 of the 3"),
+        for a, b, want in [("which hour do no-shows book in?", "look at it", "research has 4 of the 5"),
                            ("How: search", "Search", "creative angles has 2 of the 3"),
-                           ("Take: the first line.", "It's good.", "references has 1 of the 2"),
-                           ("3. Test it on a test contact\n", "", "steps has 2 of the 3")]:
+                           ("Take: the first line.", "It's good.", "references has 2 of the 3"),
+                           ("3. Test it on a test contact\n", "", "steps has 2 of the 3"),
+                           ("3. Unusual: ask them to pick a new time first. Wins if they were never going to come.\n", "",
+                            "options has 2 of the 3"),
+                           ("Unusual: ask", "Ask", "Unusual:"), ("Picked: 1", "So 1", "Picked:"),
+                           ("Reddit r/sales, search", "A sales blog, search", "where real people talk"),
+                           ("a consultant on \"copy\", started after this plan, sees the text before the test", "none", "because")]:
             self.assertIn(want, pf.plan_gap(PLAN.replace(a, b)))
+
+    def test_small_job_can_skip_the_judge_with_a_reason(self):
+        self.assertIsNone(pf.plan_gap(re.sub(r"(?m)^\*\*Judge:.*$", "**Judge:** none, because it is one typo", PLAN)))
+
+    def test_judge_step_names_the_tool_or_explains_it_without_the_repo(self):
+        self.assertIn(pf.CONSULT, self.ask("design a page"))
+        keep, pf.CONSULT = pf.CONSULT, "/nowhere/consultant.py"
+        try:
+            told = pf.on_prompt("s9", wake("design a page", "z"))
+        finally:
+            pf.CONSULT = keep
+        self.assertIn("never your plan", told)
+        self.assertNotIn("/nowhere", told)
 
     def test_table_rows_count_as_items(self):
         start, end = PLAN.index("1. Tracker"), PLAN.index("**Creative")
-        table = "| Where | Question |\n|---|---|\n| tab A | x? |\n| tab B | y? |\n| tab C | z? |\n"
+        table = "| Where | Question |\n|---|---|\n| tab A | x? |\n| tab B | y? |\n| tab C | z? |\n| X posts | w? |\n| tab D | v? |\n"
         self.assertIsNone(pf.plan_gap(PLAN[:start] + table + PLAN[end:]))
 
     def test_what_claude_is_told_passes_on_the_owners_words(self):

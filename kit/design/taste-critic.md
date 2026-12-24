@@ -24,6 +24,9 @@ Record where it came from (`--source`).
 - Video graphics: a still at the graphic's peak frame, plus the .mp4 (`--covers`).
 
 ## 3. Score (winner first, same rubric, 1-5 each)
+The independent consultant scores, never the maker (Andy, 24 Dec 2026: "an independent judge ... especially for things
+like design"). Why: 38 of the 39 designs their makers had scored tied or beat the winner, 31 on the first try. It
+researches the topic before it sees ours (skill consultant, topic design); `taste_critic.py judge RECORD JOB` copies its scores.
 1. real: would a viewer take it for a real photo / screenshot / premium live page, not a template or mockup?
 2. faithful: same format, density, proof object and focal point as the winner? (Andy: "are they even like the
    winners anymore?")
@@ -31,6 +34,8 @@ Record where it came from (`--source`).
    contrast 4.5:1 (design_rules.py D-C1).
 4. one_idea: one angle, one proof, one call to action, nothing competing.
 5. authority: looks like a high-authority professional brand, subject fully visible, nothing covered or cropped.
+6. original: deliberate choices made for this brand, no tell-tale AI or template look (list: kit/consultant/topics.md, design).
+   Copying a winner's format is fine; looking like a default template is not.
 
 Hard fails (any one = reject): guarantee under 48 px; a number not in bank.md's cleared figures; any invented quote
 or claim, small text included; a misspelt word at full size (AI typos like "buill"); a real newspaper or brand
@@ -38,7 +43,8 @@ name; 3M Trading; "you film" / "we script" / "we don't run ads" (we do run ads, 
 or a button off-screen on mobile; a font outside design_rules.py FONTS.
 
 ## 4. Gate
-- Pass = ours totals at least the winner's, and ours scores 4+ on real and legible, no hard fails, attempt 1-3.
+- Pass = the consultant says ship, ours totals at least the winner's, and ours scores 4+ on real and legible and 3+ on
+  original, no hard fails, attempt 1-3. If Andy saw it and wants it anyway: `owner-ok` with his words and message id.
 - Fail: write the gap into the prompt / layout and regenerate (attempt + 1). After 3 tries drop the concept and say so.
 - Then `taste_critic.py sheet` builds winner | ours with scores; Andy sees that sheet, not ours alone.
 - Then the copy checks (check_copy.py ad-image on every on-image line), Jeremy for ads (written spec).
