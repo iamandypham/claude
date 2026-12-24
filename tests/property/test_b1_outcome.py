@@ -9,6 +9,7 @@ run through node.js. Each test names the fix it holds in place:
   OVERLAP-1129  a closer recording that belongs to another booked lead does not change the decision
   FAILSAFE      Fathom or Callix unreadable is never auto no-show
   RESCHED-1213  "can we do 430?" / "not gonna be back home in time" before the call = CANCELLED (Albert 10 Dec)
+  PHONE-1223    a demo held by phone (10+ min dial to the lead in the slot) is never auto no-show
 """
 import datetime as dt
 import os
@@ -227,6 +228,56 @@ class DecideOutcome(unittest.TestCase):
                 "calendar_invitees": [{"email": o_email, "name": other.title()}], "recorded_by": {"email": "closer-a@team.example"},
                 "meeting_url": "https://zoom.us/j/7777", "title": "Demo with " + other.title()})
         self.assertEqual(decide(s)["decision"], base)
+
+
+@skip_no_node
+class PhoneCallGuard(unittest.TestCase):
+    """PHONE-1223: 23 Dec 3 PM ET demo was a 25 min phone call, got marked no-show and the lead was texted "missed each other"."""
+
+    def guard(self, s, dial, prospect):
+        nodes = nodes_for(s)
+        nodes["Callix List Calls"] = [{"data": [dial]}]
+        ids = n8n_node.run(n8n_node.code(WF, "Callix Recorded Calls"), nodes)
+        nodes["Callix Get Prospect"] = [prospect] if ids[0]["prospectId"] == "P1" else [{}]
+        before = n8n_node.run(n8n_node.code(WF, "Decide Outcome"), nodes)
+        after = n8n_node.run(n8n_node.code(WF, "Phone Call Guard"), nodes, before)
+        self.assertEqual(len(after), len(before))
+        self.assertEqual(sum(after[-1]["counts"].values()), len(after) - 1)
+        return before[0], after[0]
+
+    @staticmethod
+    def dial(s, at_min, secs):
+        return {"_id": "dial0001", "source": "dial", "prospectId": "P1", "durationSeconds": secs,
+                "occurredAt": s["a"]["startMs"] + at_min * MIN}
+
+    @settings(max_examples=200, deadline=None)
+    @given(scenario(clean=True), st.integers(-10, 90), st.integers(600, 5400), st.sampled_from(["email", "name", "unreadable"]))
+    def test_phone_demo_is_never_noshow(self, s, at_min, secs, how):
+        a = s["a"]
+        p = {"email": {"_id": "P1", "email": a["email"].upper()}, "name": {"_id": "P1", "email": "x@y.example", "name": a["name"]},
+             "unreadable": {"error": "timeout"}}[how]
+        before, after = self.guard(s, self.dial(s, at_min, secs), p)
+        self.assertEqual((before["decision"], after["decision"], after["wouldPut"]), ("NOSHOW", "UNSURE", None))
+        self.assertIn("PHONE", after["flags"][-1])
+
+    @settings(max_examples=200, deadline=None)
+    @given(scenario(clean=True), st.sampled_from([(5, 599, True), (-11, 1500, True), (91, 1500, True), (5, 1500, False)]))
+    def test_other_dials_leave_a_real_noshow_alone(self, s, case):
+        """A short dial, one outside the slot, or a long call with someone else does not hide a real no-show."""
+        at_min, secs, same = case
+        p = {"_id": "P1", "email": s["a"]["email"] if same else "someone@else.example", "name": "Someone Else"}
+        before, after = self.guard(s, self.dial(s, at_min, secs), p)
+        self.assertEqual(after, before)
+        self.assertEqual(after["decision"], "NOSHOW")
+
+    @settings(max_examples=200, deadline=None)
+    @given(scenario())
+    def test_only_noshow_rows_change(self, s):
+        before, after = self.guard(s, self.dial(s, 5, 1500), {"_id": "P1", "email": s["a"]["email"]})
+        if before["decision"] == "NOSHOW":
+            self.assertEqual(after["decision"], "UNSURE")
+        else:
+            self.assertEqual(after, before)
 
 
 @skip_no_node

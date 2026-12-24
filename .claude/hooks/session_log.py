@@ -22,7 +22,7 @@ import sys
 import uuid
 
 RESULT_MAX = 6000
-CARD_MAX = 60000  # read_first.py (RD1) reads the comments on an Asana card, so its JSON must stay whole
+CARD_MAX = 60000  # read_first.py (RD1) reads the comments on an Asana card, so its JSON must stay whole; guard_rules.py (MR1) reads flow code
 INPUT_MAX = 40000
 
 
@@ -53,7 +53,7 @@ def rows(data):
             {"type": "assistant", "message": {"role": "assistant", "content": [
                 {"type": "tool_use", "id": tid, "name": data.get("tool_name") or "", "input": inp}]}},
             {"type": "user", "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": tid, "content": _cut(data.get("tool_response"), CARD_MAX if data.get("tool_name") == "mcp__Asana__get_task" else RESULT_MAX)}]}},
+                {"type": "tool_result", "tool_use_id": tid, "content": _cut(data.get("tool_response"), CARD_MAX if str(data.get("tool_name")).endswith(("Asana__get_task", "__get_workflow_details", "__get_workflow_version")) else RESULT_MAX)}]}},
         ]
     return []
 

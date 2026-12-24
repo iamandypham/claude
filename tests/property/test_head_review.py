@@ -1,12 +1,15 @@
 """Property tests for the Mon/Wed/Fri swarm head review (house-rules/scripts/head_review.py; Andy 14 Dec 2026).
 Rule ids: HR-WHEN, HR-GRADE, HR-KPI, HR-MOVES, HR-RELY, HR-DATA, HR-PICK, HR-CHANGE, HR-CARD, HR-BRIEF, HR-FOLLOW.
 """
+import contextlib
 import datetime as dt
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from hypothesis import given, strategies as st
 
@@ -274,6 +277,40 @@ class Brief(unittest.TestCase):
         n = sum(1 for i in b["show-head"]["items"] if i["kind"] == "data")
         self.assertEqual(n, len({f"TRUTH {f}".strip()[:400] for f in flags}))
         self.assertLessEqual(n, hr.data_gaps(v))
+
+    @given(st.lists(st.text(min_size=1, max_size=30), max_size=6))
+    def test_event_payload_carries_only_this_heads_brief(self, flags):
+        v = {"flags": [f"TRUTH {f}" for f in flags]}
+        b = hr.brief(TODAY, _scores(), {"show-head": {TODAY: v}}, self.LEDGER, [])["show-head"]
+        now = dt.datetime(2026, 12, 18, 14, 30, tzinfo=dt.timezone.utc)  # 9:30 AM ET
+        row = hr.brief_event("show-head", TODAY, b, "x.briefs.json", now)
+        self.assertEqual(row["event_key"], "hr-brief:show-head:2026-12-18T10")
+        payload = json.loads(row["payload"])
+        self.assertEqual(payload["blocked"], "hr-brief")
+        self.assertIn("x.briefs.json", payload["why"])
+        self.assertEqual(payload["brief"], {"date": TODAY, "heads": {"show-head": b}})
+        self.assertTrue(hr.follow_check("show-head", {}, payload["brief"], TODAY))  # usable as the briefs file
+        late = dt.datetime(2026, 12, 19, 4, 30, tzinfo=dt.timezone.utc)  # 11:30 PM ET
+        self.assertIsNone(hr.brief_event("show-head", TODAY, b, "x.briefs.json", late))
+
+    def test_brief_command_writes_the_file_and_prints_the_same_brief(self):
+        with tempfile.TemporaryDirectory() as d:
+            scores = os.path.join(d, "scores.json")
+            with open(scores, "w") as f:
+                json.dump(_scores(), f)
+            path = os.path.join(d, "{date}.briefs.json")
+            row = {"event_key": "rerun:show-head:x", "payload": json.dumps({"why": "w", "blocked": "hr-brief"})}
+            out = io.StringIO()
+            with mock.patch.object(hr, "BRIEFS_PATH", path), mock.patch.object(hr, "all_runs", return_value={}), \
+                    mock.patch("sentinel.rerun_event", return_value=row), contextlib.redirect_stdout(out):
+                self.assertEqual(hr.main(["head_review.py", "brief", TODAY, scores, os.path.join(d, "none"),
+                                          os.path.join(d, "none")]), 0)
+            with open(path.format(date=TODAY)) as f:
+                saved = json.load(f)
+            printed = [json.loads(line) for line in out.getvalue().splitlines() if line.startswith("{")]
+            self.assertEqual(set(saved), {"date", "heads"})
+            self.assertEqual(len(printed), 1)
+            self.assertEqual(json.loads(printed[0]["payload"])["brief"], saved)
 
 
 class Follow(unittest.TestCase):

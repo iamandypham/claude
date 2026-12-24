@@ -156,6 +156,17 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       them read the reviews, and also have them improve based on it"). In a session that claimed a head's daily or
       event routine, set_thread_resolved needs `head_review.py follow-check <head> <verdict.json>` to have printed
       "HR-FOLLOW ok <head>": the verdict says done/held/cant, with a note, for every item of the newest review brief.
+  H10 Stuck on data = the Data head fixes it before the report (DF-*, datafix.py; Andy 23 Dec 2026: "make it so that the
+      heads that get stuck on data wake the data head and have it fix it before continuing so the morning reports have
+      finals instead of just holds"). In an Ads, Show or Close head run whose newest verdict today has data_first, the
+      run card, a plan/update/eod status and set_thread_resolved are blocked until datafix.py check says "post"; a
+      report with a gap still open needs a "Still open: ... owner: ... next check: ..." line per gap. The head may set
+      its own recheck (send_later, up to 20 min, "datafix recheck") once its wake row is in swarm_events. The Data head
+      closes a datafix: event only with a "fixed:" or "unresolved:" row from datafix.py answer.
+  H11 Client ads head acts only on its verdict (CA-ASK, client_ads_head.py; Andy 24 Dec 2026: "Can we have an ads head for
+      Dmytrii and Daniel"). In a session that claimed routine_key "client-ads-head", a card must carry the exact question
+      of one of today's asks, and a Meta write may only turn off ids in today's asks, after that ask's card was posted.
+      Budgets, launches and edits never pass: client accounts have no auto-pause.
   AK1 Confirm before acting on a statement (dreaming 231; lesson 13 Dec booking window: Andy described how the
       window already works and a thread published a 24/48h cap). An n8n workflow update/publish/restore or a GHL
       workflow write is blocked while the latest message from Andy or Louis has no ask in it (no question mark, no
@@ -189,15 +200,25 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       send_to_claude_project to bg-clone in the same session: what changed, the memory text, the code to
       pull and what to install.
 
+  MR1 EX1 KY1 KY2 (dreaming 265-268, 23 Dec 2026): in guard_rules.py, with their own docstring and tests. The same day
+      H4's hand-off check started running on mcp__Asana__create_tasks (269).
+
 Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
 always explains itself. Tests: .claude/hooks/test_project_rules.py.
 """
 import datetime
+import glob
 import json
 import os
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import guard_rules
+except Exception:  # a broken guard file must not switch off the rules below
+    guard_rules = None
 
 ROUTINE_MARK = "one scheduled run of the routine"
 SLITE_WRITES = {
@@ -235,7 +256,7 @@ CALLIX_READ = re.compile(
     r"|list_contact_conversion_events|list_conversion_events|find_sessions_by_ip|get_account_health"
     r"|create_url_rule|update_url_rule|create_tracked_link|update_tracked_link|list_integrations)$")
 BUILD_TOOLS = re.compile(
-    r"^mcp__(n8n-[0-9a-f]+__(create_workflow_from_code|update_workflow|publish_workflow|restore_workflow_version)"
+    r"^mcp__(n8n(-[0-9a-f]+)?__(create_workflow_from_code|update_workflow|publish_workflow|restore_workflow_version)"
     r"|Netlify__netlify-deploy-services-updater"
     r"|Higgsfield__(create_website|deploy_website|publish_website)"
     r"|Typeform__(forms-public_create_form|forms-public_publish_form|pages-public_create_page|pages-public_publish_variant)"
@@ -459,8 +480,11 @@ META_CHANGE = re.compile(r"\b(launch|load|create|duplicate|swap|publish|turn on|
 SIGNAL_TEXT = re.compile(r"validate_pixel|adspixels|test_event|events_received|/events\b|pixel[_ ]?(check|events|read)"
                          r"|conversion[_ ]?events?|capi[_ ]log", re.I)
 # The bridge connector is "n8n" in BG Marketing and "BG bridge" in bg-clone (BRIDGE-NAMES).
+# The n8n connector itself is "n8n-<hex>" in BG Marketing and plain "n8n" in bg-clone (N8N-NAMES), so the rules accept both.
+# N8N_ANY takes a plain "n8n" tool only when it works on workflows or data tables: BG Marketing's bridge tools share that name.
+N8N_ANY = re.compile(r"^mcp__n8n(-[0-9a-f]+__|__\w*(workflow|data_table))")
 GROKBOT_JOB = {"mcp__n8n__operate", "mcp__n8n__ask_grokbot", "mcp__BG_bridge__operate", "mcp__BG_bridge__ask_grokbot"}
-N8N_RUN = re.compile(r"^mcp__n8n-[0-9a-f]+__(test_workflow|execute_workflow|publish_workflow|create_workflow_from_code|update_workflow)$")
+N8N_RUN = re.compile(r"^mcp__n8n(-[0-9a-f]+)?__(test_workflow|execute_workflow|publish_workflow|create_workflow_from_code|update_workflow)$")
 
 
 def signal_checked(uses):
@@ -469,7 +493,7 @@ def signal_checked(uses):
             return True
         blob = json.dumps(i)
         if (n.startswith("mcp__Whop__") or n.startswith("mcp__Higgsfield__meta_ads_read")
-                or n.startswith("mcp__n8n-") or n == "Bash") and SIGNAL_TEXT.search(blob):
+                or N8N_ANY.match(n) or n == "Bash") and SIGNAL_TEXT.search(blob):
             if n.startswith("mcp__Whop__") or n.endswith("meta_ads_read") or not AD_EDGE.search(blob):
                 return True
     return False
@@ -618,7 +642,7 @@ ASK = re.compile(r"\?|\b(please|pls|can (you|we|u)|could (you|we)|would you|let'
                  r"|cut|create|put|use|try|run|start|stop|ship|approved?|revert|roll ?back|undo|restore|enable|disable"
                  r"|need (you|it|this|that) to|want (you|it) to|go ahead|proceed|confirm(ed)?|lower|increase|decrease|edit)\b",
                  re.I)
-LIVE_WRITE = re.compile(r"^mcp__n8n-[0-9a-f]+__(update_workflow|publish_workflow|restore_workflow_version)$")
+LIVE_WRITE = re.compile(r"^mcp__n8n(-[0-9a-f]+)?__(update_workflow|publish_workflow|restore_workflow_version)$")
 
 
 def ak1(tool, inp, said):
@@ -653,7 +677,7 @@ DISCORD_POST = re.compile(r"discord(?:app)?\.com/api(?:/v\d+)?/channels/[^\s\"']
 CHUNKING = re.compile(r"\bchunks?\b|\bsplitInBatches\b|\bsplitOut\b|\.match\(\s*/[^/]{0,12}\{1,\s*\d{3,4}\}"
                       r"|\.slice\(\s*\w+\s*,\s*\w+\s*\+\s*(1[5-9]\d\d|2000|\w+)\s*\)|\bfor\s*\(.{0,60}(1900|2000)\b", re.I)
 LONG_CONTENT = re.compile(r'"content"\s*:\s*"((?:[^"\\]|\\.){1900,})"')
-DC1_TOOLS = re.compile(r"^mcp__n8n-[0-9a-f]+__(create_workflow_from_code|update_workflow)$")
+DC1_TOOLS = re.compile(r"^mcp__n8n(-[0-9a-f]+)?__(create_workflow_from_code|update_workflow)$")
 
 
 def dc1(tool, inp):
@@ -764,6 +788,51 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
         return f"H1: pause only the verdict's targets {card.get('targets')}; not in the verdict: {extra}."
     if AD_EDGE.search(blob) and not AD_PAUSE_ONLY.search(blob):
         return "H1: the Ads head only pauses; budget, launch and creative changes are change-day hand-offs."
+    return None
+
+
+# H11: client ads head follows client_ads_head.py
+CLIENT_VERDICT_DIR = "/mnt/project-files/clients/ads-head/runs"
+CLIENT_META_READ = "8AS04pw3cihag9Rb"  # GET-only workflow; its account id looks like an ad id
+CLIENT_AD_ID = re.compile(r"\b\d{13,}\b")  # client accounts still have 13 and 14 digit ids; AD_ID needs 15
+OTHER_AD_CHANGE = re.compile(r"\b(daily_budget|lifetime_budget|budget|bid|launch|create|duplicate|activate|swap)\b"
+                             r"|\bACTIVE\b", re.I)
+
+
+def h11(tool, inp, uses, verdict_dir=CLIENT_VERDICT_DIR, today=None):
+    """H11 (CA-ASK): in a client ads head run, cards and Meta writes must match today's client_ads_head.py asks."""
+    if not any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") == "client-ads-head" for n, i in uses):
+        return None
+    blob = json.dumps(inp)
+    if tool.endswith("__execute_workflow") and inp.get("workflowId") in (STATUS_WF, CLIENT_META_READ):
+        return None
+    meta = (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
+            or (tool == "Bash" and "graph.facebook.com" in blob) or EXEC_HOOK in blob)
+    if tool not in CARD_TOOLS and not meta:
+        return None
+    if EXEC_HOOK in blob:
+        return "H11 (CA-ASK): the swarm executor is for our own ads, never a client account."
+    if today is None:
+        from zoneinfo import ZoneInfo
+        today = datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    path = os.path.join(verdict_dir, today, "verdict.json")
+    try:
+        with open(path) as f:
+            asks = json.load(f)["asks"]
+    except (OSError, ValueError, KeyError):
+        return f"H11: no verdict for {today}. Run client_ads_head.py check into {path} first and act only on its output."
+    if tool in CARD_TOOLS:
+        if any(inp.get("question") == a["question"] for a in asks):
+            return None
+        return f"H11: a card must use one of today's asks word for word: {[a['question'] for a in asks]}."
+    posted = {i.get("question") for n, i in uses if n in CARD_TOOLS}
+    ids = {i for a in asks if a["rule"] in ("CA-STOP", "CA-COST") and a["question"] in posted for i in a["ids"]}
+    named = set(CLIENT_AD_ID.findall(blob))
+    if not named or not named <= ids:
+        return ("H11 (CA-ASK): on a client account only ads in today's asks can be turned off, after Andy's tap on their card. "
+                f"Not covered: {sorted(named - ids) or 'no ad id named'}.")
+    if OTHER_AD_CHANGE.search(blob) or not AD_PAUSE_ONLY.search(blob) and "PAUSED" not in blob:
+        return "H11 (CA-ASK): the client ads head only turns ads off. Budgets, launches and edits go to the thread that owns them."
     return None
 
 
@@ -1069,6 +1138,19 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
     return None
 
 
+HANDOFF_FREE = re.compile(r"^\[\s*\w+\s*(?:\u2192|->)\s*(Andy|Louis|Data)\s*\]", re.I)
+
+
+def h4_new_cards(tool, inp, uses, text="", **kw):
+    """H4 on newly created HQ cards (dreaming 269, live 23 Dec 2026). Only cards that hand work to another deciding head
+    (Ads, Show, Close) must come from the verdict. The head prompts tell a run to write "[Head\u2192Andy] DRAFT" cards and to
+    tell the Data head about a wrong or missing number, and run-card notes quote tags: those pass."""
+    if tool != "mcp__Asana__create_tasks":
+        return None
+    names = [n for n in tagged_names(inp)[0] if not HANDOFF_FREE.match(n)]
+    return h4(tool, {"tasks": [{"name": n} for n in names]}, uses, text=text, **kw) if names else None
+
+
 def postmortem_problems(path, want_day=None):
     """SH-PM: the Show head's daily post-mortem file exists and passes show_head.pm_problems."""
     try:
@@ -1277,6 +1359,110 @@ def h8(tool, inp, uses, text=""):
     return None
 
 
+STUCK_HEADS = {"ads-head": "ads-head", "show-head": "show-head", "close-head": "close-head",
+               "ads-head-event": "ads-head", "show-head-event": "show-head", "close-head-event": "close-head"}
+
+
+# These reach the hook for H10 alone (settings.json matcher, 23 Dec 2026), except create_tasks, which also runs H4's
+# hand-off check since 23 Dec 2026 (dreaming 269, Andy "do all").
+H10_ONLY = re.compile(r"^mcp__Asana__(create_tasks|create_project)$|^mcp__n8n(-[0-9a-f]+)?__add_data_table_rows$")
+
+
+def _datafix():
+    _swarm()
+    import datafix
+    return datafix
+
+
+def newest_verdict(head, today, dirs=None):
+    """(verdict, path) last written today: a rerun may use its own runs/<date>... folder."""
+    paths = glob.glob(os.path.join((dirs or HEAD_DIRS)[head], today + "*", "verdict.json"))
+    for path in sorted(paths, key=os.path.getmtime, reverse=True):
+        try:
+            with open(path) as f:
+                v = json.load(f)
+            return (v if isinstance(v, dict) else None), path
+        except (OSError, ValueError):
+            return None, path
+    return None, ""
+
+
+def datafix_asked(uses):
+    return any(n.endswith("add_data_table_rows") and i.get("dataTableId") == EVENTS_TABLE
+               and "datafix:" in json.dumps(i) for n, i in uses)
+
+
+def datafix_live(head, dirs=None, now=None):
+    """True while an ask of this head, made by any of its runs today, still holds the report."""
+    v, path = newest_verdict(head, _et_today(), dirs)
+    if not v:
+        return False
+    df = _datafix()
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    return any(a.get("held", True) and now < df._ts(a["deadline"])
+               for a in df.load_state(df.state_path(path, v.get("date")))["asks"])
+
+
+def datafix_recheck(inp, uses, dirs=None, now=None):
+    """H10: a stuck head may set its own short recheck (the one own_followup P2 allows) while its ask is running, whether
+    this session or another run of the same head made the ask."""
+    head = STUCK_HEADS.get(claim_of(uses, STUCK_HEADS)[0])
+    return bool(head and "datafix recheck" in (inp.get("message") or "")
+                and isinstance(inp.get("delay_minutes"), int) and inp["delay_minutes"] <= 20
+                and (datafix_asked(uses) or datafix_live(head, dirs, now)))
+
+
+def h10(tool, inp, uses, dirs=None, today=None, text="", now=None):
+    """H10 (DF-*): a head stuck on data reports after the Data head's fix, once, with finals; the Data head answers."""
+    if tool.endswith("add_data_table_rows") and inp.get("dataTableId") == DISPATCH_TABLE \
+            and claim_of(uses, {"data-head", "data-head-event"})[0]:
+        df = _datafix()
+        for r in inp.get("rows") or []:
+            if str(r.get("event_key", "")).startswith("datafix:") and r.get("outcome") == "handled":
+                note = str(r.get("note") or "")
+                if not df.ANSWER.match(note) or df.answer_mark(r["event_key"], note) not in (text or ""):
+                    return ("H10 (DF-ANSWER): a head is holding its report for this fix. Make the row with `python3 <repo>/.claude/"
+                            "skills/house-rules/scripts/datafix.py answer <event.json> fixed \"<what>\"` (it re-reads the live "
+                            "record) or `... unresolved \"<why>\" --owner \"<who>\" --next \"<when, ET>\"`, and add that row word for word.")
+        return None
+    key = claim_of(uses, STUCK_HEADS)[0]
+    head = STUCK_HEADS.get(key)
+    if not head or NOT_CLAIMED.search(text or ""):
+        return None
+    if key in EVENT_HEADS and not any(n == "Bash" and ("datafix.py check" in (i.get("command") or "")
+                                                       or head.replace("-", "_") + ".py" in (i.get("command") or "")) for n, i in uses):
+        return None  # an event run that never judged the numbers (a test booking, one paused ad) isn't stuck on them
+    body = ((inp.get("inputs") or {}).get("webhookData") or {}).get("body") or {}
+    status = (tool.endswith("__execute_workflow") and inp.get("workflowId") == STATUS_WF
+              and body.get("kind") in ("plan", "update", "eod") and not body.get("test"))
+    if status and body.get("kind") == "update" and any(EXEC_HOOK in json.dumps(i) for _, i in uses):
+        return None  # reporting an ad change that already ran
+    closing = tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True
+    if not (status or closing or tool in ("mcp__Asana__create_tasks", "mcp__Asana__create_project")):
+        return None
+    v, path = newest_verdict(head, today or _et_today(), dirs)
+    if not v:
+        return None  # H2/H4 ask for the verdict
+    cards = [t for t in (inp.get("tasks") or [inp]) if isinstance(t, dict)
+             and str(v.get("run_card") or "\0") in str(t.get("name") or "")] if tool.startswith("mcp__Asana__") else []
+    if not (status or closing or cards):
+        return None
+    df = _datafix()
+    action, _ = df.step(head, v, df.load_state(df.state_path(path, v.get("date"))), now=now)
+    if closing:
+        problem = df.report_problem(action, "") if action["do"] != "post" else None
+    elif status:
+        problem = df.report_problem(action, str(body.get("text") or ""), need_lines=False)
+    else:
+        note = "\n".join(str(t.get("notes") or "") + "\n" + str(t.get("html_notes") or "") for t in cards)
+        problem = df.report_problem(action, note)
+    if not problem:
+        return None
+    return (f"H10 (DF-WAIT, Andy 23 Dec: \"wake the data head and have it fix it before continuing so the morning reports have "
+            f"finals\"): {problem}. Run `python3 <repo>/.claude/skills/house-rules/scripts/datafix.py check {head} {path} "
+            "[dispatch_rows.json]` and do its \"next\".")
+
+
 def h9(tool, inp, uses, text=""):
     """H9 (HR-FOLLOW): a head run says what it did on every item of the newest review brief before it ends."""
     if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
@@ -1440,18 +1626,32 @@ def cl1(tool, inp, uses, text):
             "commit or PR to pull and the install steps, then resolve.")
 
 
-def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False):
+def guarded(fn):
+    """Run one guard_rules call; any error in that file means no guard, never no rules."""
+    try:
+        return fn()
+    except Exception:
+        return None
+
+
+def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False, made=None):
     """Return a block reason, or None to allow."""
+    if H10_ONLY.match(tool):
+        return h4_new_cards(tool, inp, uses, text) or h10(tool, inp, uses, text=text)
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text) or k4(tool, inp, uses, text=text) or k5(tool, inp)
-              or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
-              or h6(tool, inp, uses, text=text) or h8(tool, inp, uses, text=text) or h9(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
+              or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h11(tool, inp, uses) or h5(tool, inp, uses)
+              or h6(tool, inp, uses, text=text) or h8(tool, inp, uses, text=text) or h9(tool, inp, uses, text=text)
+              or h10(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
               or ob1(tool, inp, uses) or ak1(tool, inp, said) or sc1(tool, inp, uses) or cl1(tool, inp, uses, text) or dc1(tool, inp) or tc1(tool, inp)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
+    reason = reason or guarded(lambda: guard_rules.check_guards(tool, inp, uses, text, made))
     if reason:
         return reason
     if tool == "mcp__claude-code-remote__send_later":
+        if datafix_recheck(inp, uses):
+            return None
         if inp.get("initiation") in ("human_request", "human_schedule"):
             if usage is not None and usage < BIND_LIMIT:
                 return None
@@ -1688,8 +1888,9 @@ def main():
             tool == "mcp__hearthbot__post_message" and (data.get("tool_input") or {}).get("last_message")) else None
         usage = own_usage(data.get("transcript_path")) if tool == "mcp__claude-code-remote__send_later" else None
         said, thread = principal_info(data.get("transcript_path"))
+        made = guarded(lambda: guard_rules.known_flows(data.get("transcript_path"), tool))
         reason = check(tool, data.get("tool_input") or {}, uses, text,
-                       cwd=data.get("cwd") or ".", cards=cards, turn=turn, usage=usage, said=said, thread=thread)
+                       cwd=data.get("cwd") or ".", cards=cards, turn=turn, usage=usage, said=said, thread=thread, made=made)
     except Exception:  # fail open on our own bugs
         return 0
     if reason:
