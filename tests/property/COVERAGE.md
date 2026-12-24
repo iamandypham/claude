@@ -59,6 +59,7 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | Design shown/published only after the taste critic: winner scored first, ours >= winner, 4+ real/legible, sheet, exact bytes (TC1, Andy 14 Dec) | hooks/project_rules.py tc1 + taste-critic/scripts/taste_critic.py | test_project_rules TC1 |
 | Thread can't schedule its own later check (P2, 184, F-048) | hooks/project_rules.py | test_project_rules (hooks dir) |
 | Scheduled task = fresh session + backup-guard STEP 0 (P3) | hooks/project_rules.py | test_project_rules |
+| A schedule that starts Claude more than 4 times a day needs n8n to do the check, or Andy's own words asking for Claude (P4, dreaming 272: the January reply scan started about 34 threads a day) | hooks/project_rules.py | test_project_rules |
 | Resolve only after archive report with Lessons:/Board: lines (P5) | hooks/project_rules.py | test_project_rules |
 | Seat runs read their must-read Slite pages before resolving (K4, SW-READ; Slite audit 14 Dec) | hooks/project_rules.py k4 + swarm.must_read | test_project_rules K4K5, test_swarm test_sw_read_* |
 | Archive reports carry a "Slite read:" line (K5) | hooks/project_rules.py k5 | test_project_rules K4K5 |

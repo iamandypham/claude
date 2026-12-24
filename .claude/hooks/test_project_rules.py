@@ -49,6 +49,31 @@ class P(unittest.TestCase):
         self.assertIsNone(self.blocked(t, {"create_new_session_on_fire": True,
                                            "prompt": "STEP 0 claim_routine_run action claim"}))
 
+    def p4(self, cron, extra="", text=""):
+        return self.blocked("mcp__claude-code-remote__create_trigger", {
+            "create_new_session_on_fire": True, "cron_expression": cron,
+            "prompt": "STEP 0 claim_routine_run action claim\n" + extra}, text=text)
+
+    def test_p4_frequent_schedules(self):
+        # The January reply scan, 21 Dec: two hourly tasks, 17 starts a day each.
+        for cron, n in (("CRON_TZ=America/New_York 37 7-23 21-24 12 *", 17), ("7 * * * *", 24), ("*/30 9-17 * * 1-5", 18),
+                        ("0 9,11,13,15,17 * * *", 5), ("5/20 8 * * *", 3), ("0 */4 * * *", 6), ("@hourly", 24)):
+            with self.subTest(cron):
+                r = self.p4(cron)
+                self.assertIn(f"P4: this schedule starts Claude {n} times", r) if n > 4 else self.assertIsNone(r)
+        for cron in ("CRON_TZ=America/New_York 52 8 * * *", "27 9 * * 1,3,5", "0 8,12,16,20 * * *", "13 8 1 * *", "", None, "x y * * *"):
+            with self.subTest(cron):
+                self.assertIsNone(self.p4(cron))
+
+    def test_p4_ways_through(self):
+        cron, q = "37 7-23 * * *", "I want Claude itself to look every hour"
+        self.assertIsNone(self.p4(cron, "N8N-CHECK: BTl9hMfie6XhNBjm"))
+        self.assertIn("P4", self.p4(cron, "N8N-CHECK: none yet"))
+        line = f'ANDY ASKED FOR CLAUDE: "{q}"'
+        self.assertIsNone(self.p4(cron, line, f'<message from="human" trust="principal">ok. {q}</message>'))
+        self.assertIn("P4", self.p4(cron, line, f'<message from="relay" trust="relay">{q}</message>'))
+        self.assertIn("P4", self.p4(cron, line))
+
     def test_p5_report_needed(self):
         self.assertIn("P5", self.blocked(*RES, text=ANDY))
         self.assertIn("P5", self.blocked(*RES, uses=[("mcp__hearthbot__message_coordinator", {"text": "done"})]))
