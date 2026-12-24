@@ -21,23 +21,26 @@ Write result.json in this folder, exactly: {"A":{"depth":n,"design":n,"creativit
 def prep(run,dst):
     os.makedirs(dst); w=f'{B}/runs/{run}/repo/work'
     for f in glob.glob(w+'/**/*',recursive=True):
-        if os.path.isfile(f) and f.endswith(('.md','.csv','.json','.py','.txt','.pdf','.html','.css','.js','.svg','.png','.jpg','.webp','.woff2')) and not re.search(r'/(look|research|critic|shots?|consult[a-z]*|rough[a-z]*)/',f):
+        if os.path.isfile(f) and f.endswith(('.md','.csv','.json','.py','.txt','.pdf','.docx','.html','.css','.js','.svg','.png','.jpg','.webp','.woff2')) and not re.search(r'/(look|research|critic|shots?|consult[a-z]*|rough[a-z]*)/',f):
             pass
             t=os.path.join(dst,os.path.relpath(f,w)); os.makedirs(os.path.dirname(t),exist_ok=True); shutil.copy(f,t)
+    for f in glob.glob(dst+'/*.docx'):
+        if not os.path.exists(f[:-5]+'.pdf'): subprocess.run(['soffice','--headless','--convert-to','pdf','--outdir',dst,f],capture_output=True)
+    if not glob.glob(dst+'/*'): raise SystemExit('nothing copied from '+run)
     if task=='page':
         s=dst+'/screens'; subprocess.run([sys.executable,LOOK,dst+'/index.html','--out',s],capture_output=True)
         for f in glob.glob(s+'/*'):
             m=re.search(r'-(desktop|phone)(-first)?\.png$',f)
             os.rename(f,f'{s}/{m[1]}{m[2] or ""}.png') if m else os.remove(f)
 def go(n):
-    d=f'{B}/grades-p2/w-{arm}-{task}-{rep}-{n}'; shutil.rmtree(d,ignore_errors=True)
+    d=f'{B}/grades/w-{arm}-{task}-{rep}-{n}'; shutil.rmtree(d,ignore_errors=True)
     pair=[f'old-{task}-{oldrep}',f'{arm}-{task}-{rep}']; pair=pair[::-1] if n==1 else pair
     prep(pair[0],d+'/A'); prep(pair[1],d+'/B')
     extra=', and LOOK at all four pictures in each screens folder (desktop, phone, and the first screen of each); also open index.html in a browser with Playwright and use it: click through the main action on a phone size' if task=='page' else ''
-    r=subprocess.run(['claude','-p',Q%(extra,ASK),'--model','claude-opus-5-6','--effort','medium','--setting-sources','','--permission-mode','acceptEdits','--allowedTools','Bash Read Write Glob Grep WebFetch WebSearch','--output-format','json'],cwd=d,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=1500)
+    r=subprocess.run(['claude','-p',Q%(extra,ASK),'--model',os.environ['MODEL'],'--effort','medium','--setting-sources','','--permission-mode','acceptEdits','--allowedTools','Bash Read Write Glob Grep WebFetch WebSearch','--output-format','json'],cwd=d,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=1500)
     j=json.load(open(d+'/result.json')); m={'A':pair[0],'B':pair[1]}
     x={'old':j['A' if pair[0].startswith('old') else 'B'],'new':j['B' if pair[0].startswith('old') else 'A'],'prefer':{k:('tie' if v=='tie' else 'old' if m[v].startswith('old') else 'new') for k,v in j['prefer'].items()},'raw':j,'map':m}
-    json.dump(x,open(f'{B}/grades-p2/{arm}-{task}-{rep}-{n}.json','w'),indent=1); return x
-os.makedirs(B+'/grades-p2',exist_ok=True)
+    json.dump(x,open(f'{B}/grades/{arm}-{task}-{rep}-{n}.json','w'),indent=1); return x
+os.makedirs(B+'/grades',exist_ok=True)
 with cf.ThreadPoolExecutor(2) as ex:
     for x in ex.map(go,(0,1)): print(arm,task,rep,x['map']['A'],'prefer',x['prefer'],'\n old',x['old'],'\n new',x['new'],'\n',x['raw']['why'])
