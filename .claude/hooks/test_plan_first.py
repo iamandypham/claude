@@ -275,6 +275,9 @@ class PF1(unittest.TestCase):
         ev["tool_input"]["attached_outputs"] = [{"kind": "file", "ref": "/mnt/project-files/a/report.md"}]
         self.assertIn("HO1", pf.hand_over(ev))
         self.assertIsNone(pf.hand_over(ev))
+        pf.on_prompt("hot2", wake("write the report"))  # built by a script, first seen when it is attached
+        ev = dict(ev, session_id="hot2", tool_input={"text": "x", "attached_outputs": [{"kind": "file", "ref": "/mnt/project-files/a/report.docx"}]})
+        self.assertIn("HO1", pf.hand_over(ev))
 
     def test_a_compacted_conversation_is_not_a_new_ask(self):
         """24 Dec: the summary put in front of Claude after compaction closed the gate again, hours into the work."""

@@ -6,6 +6,7 @@ import io
 import os
 import tempfile
 import unittest
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location("research", os.path.join(ROOT, ".claude/skills/research/scripts/research.py"))
@@ -122,6 +123,31 @@ class Research(unittest.TestCase):
             f.write('They "stop reading the alerts & go quiet" (https://x.example/a).')
         self.assertEqual(self.run_("check", "--small", w)[0], 0)
         self.assertIn(os.path.abspath(w), open(os.environ["RESEARCH_PASSES"]).read())
+
+    def test_word_and_pdf_files_are_read_or_refused(self):
+        d = os.environ["RESEARCH_DIR"]
+        self.run_("read", "https://x.example/a")
+        w = os.path.join(d, "r.docx")
+
+        def docx(link, quote):
+            with zipfile.ZipFile(w, "w") as z:
+                z.writestr("word/_rels/document.xml.rels", '<Relationships><Relationship Target="%s"/></Relationships>' % link)
+                z.writestr("word/document.xml", "<w:p><w:r><w:t>They said \u201c%s\u201d (https://x.example/a)</w:t></w:r></w:p>" % quote)
+        docx("https://never.example/b", "I would pay double for this group")
+        code, out = self.run_("check", "--small", w)
+        self.assertEqual(code, 1)
+        self.assertIn("https://never.example/b", out)
+        self.assertIn("I would pay double", out)
+        docx("https://x.example/a", "stop reading the alerts &amp; go quiet")
+        self.assertEqual(self.run_("check", "--small", w)[0], 0, out)
+        p = os.path.join(d, "r.pdf")
+        with open(p, "wb") as f:
+            f.write(b"%PDF-1.4 broken")
+        code, out = self.run_("check", "--small", p)
+        self.assertEqual((code, "CAN'T READ" in out), (1, True))
+
+    def test_help_pages_are_not_social(self):
+        self.assertFalse(R.social("https://docs.discord.com/a") or R.social("https://developers.facebook.com/a") or R.social("https://support.discord.com/a"))
 
     def test_busy_posts_are_opened_with_their_comments(self):
         def fetch(url, tries=2):

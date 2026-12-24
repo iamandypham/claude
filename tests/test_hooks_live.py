@@ -54,12 +54,18 @@ class HooksLive(unittest.TestCase):
                 r = go(POST)
                 self.assertEqual((r.returncode, script + " crashed" in r.stderr), (1, True), script + r.stderr)
                 self.assertIn(script + " crashed", open(log).read())
-            r = None
+            fresh = os.path.join(d, "not-there-yet.log")
             env = dict(os.environ, HOOK_CRASH_LOG=log, PLAN_FIRST_DIR=d)
             pf = os.path.join(ROOT, ".claude", "hooks", "plan_first.py")
             say = lambda: subprocess.run(["python3", pf], input=json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "n", "prompt": "thanks"}),
                                          capture_output=True, text=True, env=env).stdout
             self.assertNotIn("crashed", say())  # old crashes aren't news
+            env["HOOK_CRASH_LOG"], env["PLAN_FIRST_DIR"] = fresh, os.path.join(d, "s2")
+            self.assertNotIn("crashed", say())
+            with open(fresh, "a") as f:
+                f.write("2026-12-24T00:00:00+00:00 project_rules.py crashed, rule not running: X: y\n")
+            self.assertIn("project_rules.py crashed", say())  # the very first crash on a machine
+            env["HOOK_CRASH_LOG"], env["PLAN_FIRST_DIR"] = log, d
             with open(log, "a") as f:
                 f.write("2026-12-24T00:00:00+00:00 read_first.py crashed, rule not running: X: y\n")
             self.assertIn("read_first.py crashed", say())

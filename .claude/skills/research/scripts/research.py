@@ -40,6 +40,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) research-reader/1.0", "Accept-Language": "en"}
 PLACES = ("hn", "bluesky", "lemmy", "stack", "podcasts", "studies")
@@ -91,7 +92,9 @@ def key(link):
 
 
 def social(link):
-    """Where people talk or review: known sites, and the buyer reviews of a Whop store."""
+    """Where people talk or review: known sites, and the buyer reviews of a Whop store. A company's own help pages are not that."""
+    if re.match(r"(docs|developers?|help|support|about|business|blog|newsroom|status)\.", host(link)):
+        return False
     return bool(SOCIAL.search(host(link)) or STORE.match(link))
 
 
@@ -349,6 +352,29 @@ def sha(f):
 
 
 def text_of(f):
+    """The words and links of a finished file. Word and PDF files are unpacked; one that can't be read raises, never passes."""
+    if f.lower().endswith(".docx"):
+        with zipfile.ZipFile(f) as z:
+            links = re.findall(r'Target="(https?://[^"]+)"', "".join(z.read(n).decode("utf-8", "replace") for n in z.namelist() if n.endswith(".rels")))
+            body = z.read("word/document.xml").decode("utf-8", "replace")
+        links = [x for x in links if "schemas." not in x]
+        return plain(re.sub(r"<w:(p|br|tab)\b[^>]*>", "\n", body)) + "\n" + "\n".join(html.unescape(x) for x in links)
+    if f.lower().endswith(".pdf"):
+        with open(f, "rb") as h:
+            raw = h.read()
+        links = []
+        try:
+            import io
+            import pypdf
+            for page in pypdf.PdfReader(io.BytesIO(raw)).pages:
+                for a in page.get("/Annots") or []:
+                    links.append(str((a.get_object().get("/A") or {}).get("/URI") or ""))
+        except Exception:  # no pypdf: links printed in the text still count, hidden ones can't be read
+            links = [x.decode("latin-1") for x in re.findall(rb"/URI\s*\((https?://[^)]+)\)", raw)]
+        words = pdf(raw)
+        if len(words.strip()) < 40:
+            raise ValueError("no readable words in this PDF")
+        return words + "\n" + "\n".join(links)
     with open(f, encoding="utf-8", errors="replace") as h:
         return h.read()
 
@@ -356,7 +382,7 @@ def text_of(f):
 def finished(paths):
     out = []
     for p in paths:
-        out += [os.path.join(d, f) for d, _, fs in os.walk(p) for f in fs if f.endswith((".md", ".html", ".txt"))] if os.path.isdir(p) else [p]
+        out += [os.path.join(d, f) for d, _, fs in os.walk(p) for f in fs if f.lower().endswith((".md", ".html", ".txt", ".docx", ".pdf"))] if os.path.isdir(p) else [p]
     return out
 
 
@@ -403,6 +429,12 @@ def count(files=()):
 
 def check(want, files=()):
     files = finished(files)
+    for f in files:
+        try:
+            text_of(f)
+        except Exception as e:
+            print(f"CAN'T READ {f}, so it isn't checked ({type(e).__name__}: {e}). Check the text version of it.")
+            return 1
     have, r = count(files), rows()
     opened = {key(x["link"]) for x in r if x["kind"] == "open"}
     print(f"Sources: {have['sources']} used ({have['all_social']} social or reviews from {have['places']} places, counted as {have['social']}: at most {PER_SITE} per site; {have['sites']} sites, {have['flops']} that failed); "

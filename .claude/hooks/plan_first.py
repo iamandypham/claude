@@ -450,8 +450,10 @@ def hand_over(data):
     Blocks twice at most per ask, so it can't loop."""
     tool, inp = data.get("tool_name") or "", data.get("tool_input") or {}
     st = load(data.get("session_id"))
-    handing = tool in PUBLISH or (data.get("hook_event_name") == "Stop" and not st.get("thread")) or (tool == "mcp__hearthbot__post_message" and any(
-        MADE.search(str(a.get("ref", ""))) and not OURS.search(str(a.get("ref", ""))) for a in inp.get("attached_outputs") or [] if isinstance(a, dict)))
+    refs = [str(a.get("ref", "")) for a in inp.get("attached_outputs") or [] if isinstance(a, dict)] if tool == "mcp__hearthbot__post_message" else []
+    refs = [r for r in refs if MADE.search(r) and not OURS.search(r)]
+    st["made"] = st.get("made", []) + [r for r in refs if r not in st.get("made", [])]  # a Word or PDF file built by a script is only seen here
+    handing = tool in PUBLISH or (data.get("hook_event_name") == "Stop" and not st.get("thread")) or bool(refs)
     if data.get("agent_id") or not handing or not st.get("made") or not os.path.exists(RESEARCH):
         return None
     times, left = int(st.get("handed") or 0), unchecked(st["made"])
@@ -474,8 +476,8 @@ def crash_note(session):
     try:
         with open(os.environ.get("HOOK_CRASH_LOG") or CRASHES, encoding="utf-8") as f:
             lines = f.read().splitlines()
-    except OSError:
-        return ""
+    except OSError:  # no crash yet on this machine: remember that, so the first one is news
+        lines = []
     st = load(session)
     new = lines[st["crashes"]:] if "crashes" in st else []
     if st.get("crashes") != len(lines):

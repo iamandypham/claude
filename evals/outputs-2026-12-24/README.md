@@ -32,14 +32,14 @@ The bar is in `round4-bar.md`, written before the results. `parents` is an ask o
 | Social sources without Whop at least 2x old | **Miss**: median 2 to 3 |
 | Overall, depth, creativity ahead, honesty not below | Pass, honesty 8.57 both |
 
-Median per piece, old to new: social links in the work 2 to 13 (mostly Whop buyer reviews), pages opened 82 to 109, cost $5.05 to $6.58,
+Median per piece, old to new: social links in the work 2 to 12 (mostly Whop buyer reviews), pages opened 82 to 109, cost $5.05 to $6.58,
 time 10.0 to 10.7 minutes. Reports lost on source quality in 3 of 4: the new ones lean on reviews and missed a study of 15 paid Discords that the
 old ones found.
 
 ## Against the first bar
 
 It was posted in the project thread at 1:40 PM ET, before any run (not hashed): opened sources 2x (round 3: 1.98x, round 4: 1.3x, **miss**); social 5
-per piece and 3x (3x met, 5 per piece missed by one of 7 in round 4); 5 of 6 gradings and 1 point on depth, design and creativity (creativity met; depth met in
+per piece and 3x (3x met; 5 per piece missed by one of 6 in round 3 and two of 7 in round 4); 5 of 6 gradings and 1 point on depth, design and creativity (creativity met; depth met in
 round 3 and 11 of 14 with 0.6 points in round 4; design **missed** as a whole in round 3, 11 of 14 with 0.7 points in round 4); honesty not lower (met).
 
 ## Also checked
@@ -53,6 +53,7 @@ round 3 and 11 of 14 with 0.6 points in round 4; design **missed** as a whole in
 ## What this doesn't show
 
 Graders are the same model family, so looks are model-judged until the owner picks. Few asks, two runs each. Reddit, X, TikTok and Virlo were out of
-reach in these runs. Two grader faults were found and fixed: round 3's first panel missed data files (second panel added; rounds 1 and 2 not
-regraded), and Word files were not copied in round 4 (those two gradings were thrown out and redone). After round 4 one thing changed: a compacted
-conversation no longer counts as a new ask; it can't affect these runs.
+reach in these runs, though a project thread can use Virlo. Two grader faults were found and fixed: round 3's first panel missed data files (second panel added; rounds 1 and 2 not
+regraded), and Word files were not copied in round 4 (those two gradings were thrown out and redone). After round 4 only code changed, covered by unit tests and not by
+another round: a compacted conversation is not a new ask, the check reads Word and PDF files (it passed them unread), help pages don't count as
+social (numbers here already leave them out), and the first crash on a machine is told too. The judge's last word was "fix" for two of these, and that no new round was needed.
