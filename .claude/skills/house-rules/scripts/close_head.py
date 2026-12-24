@@ -71,8 +71,8 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
   CH-TRACK    (Andy 24 Dec 2026, card "Make all five": "tracks each unpaid lead until they pay, say no or have a date")
               track() reads the whole reminder table, newest row per lead, and says who is paid, who said no, who has a
               date ahead and who needs a next step (posted on an earlier day, past due, blocked, cancelled, or stopped
-              with no reason). NEAR_DAYS only decides who gets in; nobody ever ages out. A "stopped" row's note must start
-              "paid" or "no". Leads with a warning sign come after the clean ones; their next step is the partner on a
+              with no reason). Nobody ages out: reminder_queue also holds every unpaid fit call older than NEAR_DAYS. A
+              "stopped" note must hold "paid" + the payment id, or "no: <their words>". Leads with a warning sign come after the clean ones; their next step is the partner on a
               call. Fathom-keyed rows are unpaid leads; the rest (missed or moved demos) are counted apart. The run card
               carries the printed "Unpaid leads:" line (hook H2).
   SW-*        joint cards, answers, run card, research, memory, onboarding, projections: swarm.py.

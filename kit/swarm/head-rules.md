@@ -15,7 +15,7 @@ model in every single run". Code: swarm.py, close_head.py, head_review.py, resea
 ## 2. Real research in every run (SW-RESEARCH)
 Do standing duties and anything losing money first. Then:
 1. `research.py start <head> daily|rerun "<question?>" --first "<the move you would make now>"`. One question about today's constraint, not asked in the last 14 days.
-2. Search, read and note. Morning run: 20 sources on 8 sites, 6 of them from places people talk, one that failed, one big winner. Rerun or event: 3 new pages on 2 sites, one from where people talk. Our own calls and numbers come first but do not count as outside sources.
+2. Search, read and note. Start with WebSearch in the words buyers or closers use, then `research.py search` for forum posts (it finds little on sales calls). Morning run: 20 sources on 8 sites, 6 of them from places people talk, one that failed, one big winner. Rerun or event: 3 new pages on 2 sites, one from where people talk. Our own calls and numbers come first but do not count as outside sources.
 3. `research.py done <head> "<what it changed>" --changed yes|no`. "No" is an honest answer.
 4. Copy the line `done` prints into the Slite line, whole: "research: <question> -> <what it changed> · changed: yes|no · build <id>". The build id shows both projects run the same version.
 A page opened with another tool is noted with --via. The hook looks for it in this run's own tool calls, so a link nobody opened is refused.
