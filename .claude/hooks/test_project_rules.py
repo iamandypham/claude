@@ -1426,6 +1426,7 @@ class TC1(unittest.TestCase):
                                force=True))
         path = self.tc.init(a, self.cdir)
         rec = json.load(open(path))
+        rec["made"] = "2026-12-20T00:00:00+00:00"  # the parts every record shares; the judge: tests/test_consultant.py
         rec["scores"] = {"winner": dict(zip(self.tc.RUBRIC, winner)), "ours": dict(zip(self.tc.RUBRIC, ours))}
         rec["hard_fails"] = kw.get("hard_fails", [])
         rec["gaps"] = "winner's proof object is bigger"

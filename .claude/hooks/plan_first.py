@@ -6,7 +6,10 @@ that. You show me it and run it at the same time. You do this before actually ta
 plan and do it" / "in every single thread and every single run, like in code, in the project, in the repo."
 Andy, 24 Dec 2026: "for the plans, I want it to be super extensive always and go into detail about exactly what it needs
 to research and use as references for the highest quality result" / "come up with ideas on what to look into, how to
-find it ... extensive and creative". So one full format replaced the quick, normal and big sizes.
+find it ... extensive and creative". So one full format replaced the quick, normal and big sizes. Same day: "improve the
+plan creation to be more extensive, creative, and get higher quality outputs and be able to get an independent judge that
+is a consultant that does its own research topic specific". So a plan compares really different options, looks at what
+people post, and names its judge (.claude/skills/consultant).
 
   UserPromptSubmit  a new ask (or a scheduled run) puts the short method in front of Claude and opens the gate.
   PreToolUse        reading is always free. The first tool that changes something is blocked until the plan is
@@ -20,7 +23,7 @@ question keeps the plan already shown. A thread another Claude
 starts is gated by its opening note; later notes with no new words from a person are not. Helpers (subagents) are not gated; their parent shows the plan.
 Not covered: clicks in a browser or a desktop app, n8n execute_workflow (also used for reads), and Bash beyond
 git/gh/deploy writes. Code checks the plan names its
-sources, questions, angles and references; whether they are the right ones is not something code can judge.
+sources, questions, options, angles and references; whether they are the right ones is the consultant's job.
 Self-contained, so other projects can install this one file. Fails open on its own bugs. PLAN_FIRST=off disables it.
 
 Usage: python3 plan_first.py method    print the full method
@@ -37,14 +40,19 @@ import time
 
 TEMPLATE = """**Plan**
 **Goal:** the result wanted, who it's for, and what would make it a failure
-**Why this way:** why this beats the other ways to do it
-**Research:** at least 3 numbered items. Each: the exact place (page, file, tab, past ad or call, study, court case), \
-the search words or filter, and the question it answers, ending in "?"
+**Options:** at least 3 numbered items, really different ways to do it, not three sizes of one idea. Mark one "Unusual:" \
+(few people would suggest it, and it could still win). Each: the idea and what it would take to win. Last line "Picked:" \
+and which one, or which parts of two
+**Why this way:** why the pick beats the others, and what would change your mind
+**Research:** at least 5 numbered items. Each: the exact place (page, file, tab, past ad or call, study, court case), \
+the search words or filter, and the question it answers, ending in "?". At least one is what real people post about it: \
+Reddit, X, TikTok, YouTube, Instagram, reviews, forums, comments, GitHub issues
 **Creative angles:** at least 3 numbered items. Each: a neighbouring field, group of people or odd source that has \
 already solved this problem; "How:" the way to find it; how it would be adapted for us
-**References:** at least 2 numbered items the result is modelled on. Each: name and link or path, why that one \
-(its proof), and "Take:" exactly what we copy. Include one that failed and why, when there is one
+**References:** at least 3 numbered items. Each: name and link or path, why that one (its proof), and "Take:" exactly what \
+we copy. One is a flop: say what sank it, and "Take:" what we avoid
 **Steps:** at least 3 numbered items. Each: what is done, what it produces, how we know it's right
+**Judge:** who checks it that didn't make it, on what topic, and when. Or "none, because ..." for a small job
 **Quality checks:** pass/fail checks a stranger could run, taken from the references
 **Could go wrong:** the likeliest failures and what stops each one
 **Done when:** the proof that it's finished"""
@@ -57,14 +65,22 @@ ended; the wording that protects us best; what a lawyer has to confirm.
 - Emails, pages, copy: real high performers opened in full, the audience's own words, Jeremy's read.
 - Health, science, how something works: studies on top performers (athletes) AND on people who need it to work \
 (patients, older people), then what the two agree on.
+- Design (pages, graphics, decks): 5+ real pieces that do the same job, looked at as pictures, plus one from outside the \
+field; the one visual idea ours is built on; what makes work look AI-made, and how ours avoids it.
 - Systems and fixes: the live state, earlier fixes to the same thing, the vendor's docs, how others hit and solved it."""
 
 SHORT = """PLAN FIRST (rule PF1; the owner's standing instruction, 21 + 24 Dec). Every plan is extensive and creative: "super \
 extensive always ... exactly what it needs to research and use as references for the highest quality result". There is \
 no short version.
-1. Look around first, reading only, just enough to name real sources instead of guesses.
+1. Look around first, reading only, just enough to name real sources instead of guesses. Spend most of it on evidence from \
+this exact niche that could change the choice: a number, a case, a rule, someone who tried it. Put what you found in the plan. Then, before choosing, think of 8 \
+ways to do it and guess how likely an expert would be to suggest each. The likely ones are what everyone does. Take the \
+best few into the plan, at least one of them from the unlikely end.
 2. Show the full plan below, before the deep research and before you change anything.
 3. Carry on in the same turn: do the research, say what it changed, then do the work. Never wait for approval of the plan.
+4. Use an independent consultant for anything people outside will see or that is costly to get wrong: designs, ads, videos, \
+offers, legal, sales copy, new systems. The owner asked for it, so starting that one helper is approved. It researches \
+the topic itself before it sees your work. {judge}
 {where}
 FORMAT (keep every heading, plain words, numbered items on their own lines):
 """ + TEMPLATE + """
@@ -76,6 +92,12 @@ something is a task and gets a plan. A plain question gets its answer, no plan. 
 changed and why.
 The plan is not a go. Anything that already needs the owner's go (messages to leads or clients, Discord posts, \
 spend, ads, deletions) still needs it: do the rest and ask for that one step."""
+CONSULT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "consultant", "scripts",
+                                        "consultant.py"))
+JUDGE_REPO = "Start it right after the plan so its findings help the work: python3 " + CONSULT + " (no arguments = how)."
+JUDGE_ALONE = ("Start one fresh helper with only the request and the fixed facts, never your plan. It does its own research "
+               "(10+ sources it opened, 3+ of them social or reviews, one flop) and writes 6 pass/fail checks. Only then send "
+               "it your work, to pass or fail against its checks with the evidence and a fix for each miss.")
 WHERE_THREAD = ("Where: one mcp__hearthbot__post_message before the first change. If you are the coordinator and a "
                 "thread will do the work, that thread shows the plan.")
 WHERE_TEXT = ("Where: in a scheduled run with a thread, put it at the top of mcp__hearthbot__update_progress_checklist "
@@ -91,7 +113,7 @@ Post the plan after step 2, then update it with what steps 3 to 8 changed. Read 
    your best guess and carry on with the guess.
 2. LIST THE DATA BEFORE COLLECTING IT, before the first search. Everything a top expert would want: our own past
    results and earlier tries, the audience's own words, the best examples and ones that failed, platform rules and
-   limits, and what experts disagree about. Then get creative: who else has had to solve this? Far-off fields, the
+   limits, and what experts disagree about. Look where people talk, not only where companies publish. Then get creative: who else has had to solve this? Far-off fields, the
    people with the most to lose, people who do it at the extreme. Far fields give newer ideas that are harder to use
    as they are (Franke, Poetz and Schreier 2014), so say how each would be adapted. For each source: the search
    words, and which decision it changes. None means drop it. SHOW THE PLAN NOW.
@@ -101,18 +123,20 @@ Post the plan after step 2, then update it with what steps 3 to 8 changed. Read 
 4. STUDY WHO DOES IT BEST. 5 to 10 top performers with proof of results, and at least 3 that failed or did average.
    What did they do, in what order, what happened? What do winners share that losers DON'T? If both do it, it isn't
    the reason. Would it work at our size, audience and budget? Is this even the right task?
-5. PICK ONE TO COPY, ADD OUR SPIN. Structure and method, never their words, footage or claims. Compare it with two
-   really different approaches, one unusual. Pick on the result wanted. Say what would change your mind.
+5. PICK ONE TO COPY, ADD OUR SPIN. Structure and method, never their words, footage or claims. For anything creative, make
+   3 or more rough versions side by side before polishing one: people who did that beat people who polished one idea step by
+   step (Dow and Klemmer, ad click tests). Compare with two really different approaches, one unusual. Pick on the result wanted. Say what would change your mind.
 6. SET THE BAR. 5 to 8 pass/fail checks a stranger could run, taken from the examples. Mark any that are opinion.
 7. WRITE THE PLAN. Each step: what's done, what it needs, what it produces, how we know it's right, what if it isn't.
    The smallest test of the riskiest guess goes first.
-8. AUDIT IT. Reread as a tough expert who didn't write it. Pretend it failed 30 days later: 5 likely reasons, fix
+8. AUDIT IT. Send it to the consultant (it has done its own research by now), or reread as a tough expert who didn't write it. Pretend it failed 30 days later: 5 likely reasons, fix
    each. Reopen the sources behind the biggest claims. Put it next to the best example and fix what's weaker. Repeat
    until a pass changes nothing, 3 at most.
 9. POST WHAT THE RESEARCH CHANGED, with links, each claim marked proven, likely or guess. Put long working in a
    file and link it. Then start on the steps in the same turn.
 WHILE DOING IT. Check each step against the bar and show proof. If something breaks the plan, stop, re-plan, post
-what changed and why. Before calling it done, compare the result with the best example and fix what's weaker."""
+what changed and why. Before calling it done, compare the result with the best example, have the consultant judge the
+result too, and fix what's weaker."""
 
 ROUTINE_MARK = "one scheduled run of the routine"
 MSG = re.compile(r'<message(?=[^>]*\btrust="principal")(?=[^>]*\bfrom="human")(?=[^>]*\bid="([^"]+)")[^>]*>(.*?)</message>', re.S)
@@ -145,15 +169,22 @@ SCRATCH = re.compile(r"/scratchpad/|^/tmp/|/(progress|checks)\.md$")
 WAIT = float(os.environ.get("PLAN_FIRST_WAIT", "3"))
 START = r"^[ \t]*(?:(?:#+|>)[ \t]*)?(?:\*\*|__)?"  # a heading or bold label, not a "* bullet"
 HEAD = re.compile(START + r"plan\b(?! *first)", re.I | re.M)
-SECTIONS = ["goal", "why", "research", "creative angles", "references", "steps", "quality checks", "could go wrong",
-            "done when"]
+SECTIONS = ["goal", "options", "why", "research", "creative angles", "references", "steps", "judge", "quality checks",
+            "could go wrong", "done when"]
 LABEL = re.compile(START + r"(%s)\b[^:\n]{0,90}(?::|$)" % "|".join(SECTIONS), re.I | re.M)
 ITEM = re.compile(r"^([ \t]*)(?:[-*\u2022][ \t]+|\d+[.)][ \t]*|\|(?![\s:|-]*$))[ \t]*\S")
 # section: (how many items, what each item needs, how to say it)
-ITEMS = {"research": (3, r"\?", "the question it answers, ending in \"?\""),
+ITEMS = {"options": (3, r"\w", ""),
+         "research": (5, r"\?", "the question it answers, ending in \"?\""),
          "creative angles": (3, r"\bhow\b", "\"How:\" and the way to find it"),
-         "references": (2, r"\btak(e|es|en|ing)\b", "\"Take:\" and what we copy from it"),
+         "references": (3, r"\btak(e|es|en|ing)\b", "\"Take:\" and what we copy from it"),
          "steps": (3, r"", "")}
+# section: what must appear somewhere in it, and how to say it
+WITHIN = {"options": [(r"\bunusual\b", "one marked \"Unusual:\""), (r"\b(picked|pick|my pick)\W{0,3}:", "a last line \"Picked:\"")],
+          "research": [(r"reddit|\bx\.com|\bx\b(?=[ ,.:]*(\(|posts?|search|threads?|and\b|,|tiktok|youtube))|twitter|tik ?tok|youtube|instagram"
+                        r"|linkedin|facebook|threads|discord|forum|comments?|reviews?|github issues?|stack ?overflow|hacker news|quora|virlo",
+                        "one place where real people talk about it (Reddit, X, TikTok, YouTube, reviews, comments, forums)")],
+          "judge": [(r"^(?!\W*(none|no|n/a|me|myself|self)\W*$)", "a judge, or \"none, because ...\"")]}
 
 
 def state_path(session):
@@ -211,6 +242,9 @@ def _gap(body):
             if len(good) < least:
                 thin.append("%s has %d of the %d items it needs%s" % (
                     name, len(good), least, ", each on its own line" + (" with " + words if words else "")))
+    for name, needs in WITHIN.items():
+        if name not in missing:
+            thin += ["%s needs %s" % (name, words) for need, words in needs if not re.search(need, found[name].strip(), re.I)]
     if missing:
         thin.insert(0, "missing: " + ", ".join(x + ":" for x in missing))
     return "the plan is too thin: " + "; ".join(thin) if thin else None
@@ -240,7 +274,7 @@ def on_prompt(session, prompt):
     if not (run or fresh or spawned):
         return ""
     me = os.path.abspath(__file__)
-    return SHORT.format(me=me, where=WHERE_THREAD if st["thread"] else WHERE_TEXT.format(show=SHOW.format(me=me)))
+    return SHORT.format(me=me, judge=JUDGE_REPO if os.path.exists(CONSULT) else JUDGE_ALONE, where=WHERE_THREAD if st["thread"] else WHERE_TEXT.format(show=SHOW.format(me=me)))
 
 
 def changes_something(tool, inp):
