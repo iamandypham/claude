@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/weekday_check.py\"; [ -f \"$f\" ] || f=\"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/weekday_check.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/weekday_check.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/weekday_check.py\" \"$HOME/claude/.claude/hooks/weekday_check.py\" /home/user/claude/.claude/hooks/weekday_check.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; echo \"rule not running, file missing: weekday_check.py\" >&2; exit 1",
             "timeout": 10
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/project_rules.py\"; [ -f \"$f\" ] || f=\"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/project_rules.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/project_rules.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/project_rules.py\" \"$HOME/claude/.claude/hooks/project_rules.py\" /home/user/claude/.claude/hooks/project_rules.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; echo \"rule not running, file missing: project_rules.py\" >&2; exit 1",
             "timeout": 300
           }
         ]
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_first.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/plan_first.py\" \"$HOME/claude/.claude/hooks/plan_first.py\" /home/user/claude/.claude/hooks/plan_first.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; exit 0",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_first.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/plan_first.py\" \"$HOME/claude/.claude/hooks/plan_first.py\" /home/user/claude/.claude/hooks/plan_first.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; echo \"rule not running, file missing: plan_first.py\" >&2; exit 1",
             "timeout": 10
           }
         ]
@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/read_first.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/read_first.py\" \"$HOME/claude/.claude/hooks/read_first.py\" /home/user/claude/.claude/hooks/read_first.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; exit 0",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/read_first.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/read_first.py\" \"$HOME/claude/.claude/hooks/read_first.py\" /home/user/claude/.claude/hooks/read_first.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; echo \"rule not running, file missing: read_first.py\" >&2; exit 1",
             "timeout": 20
           }
         ]
@@ -48,7 +48,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || f=\"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || f=\"$HOME/claude/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || f=\"/home/user/claude/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_log.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/session_log.py\" \"$HOME/claude/.claude/hooks/session_log.py\" /home/user/claude/.claude/hooks/session_log.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; echo \"rule not running, file missing: session_log.py\" >&2; exit 1",
             "timeout": 10
           }
         ]
@@ -59,7 +59,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || f=\"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || f=\"$HOME/claude/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || f=\"/home/user/claude/.claude/hooks/session_log.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_log.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/session_log.py\" \"$HOME/claude/.claude/hooks/session_log.py\" /home/user/claude/.claude/hooks/session_log.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; echo \"rule not running, file missing: session_log.py\" >&2; exit 1",
             "timeout": 10
           }
         ]
@@ -68,7 +68,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_first.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/plan_first.py\" \"$HOME/claude/.claude/hooks/plan_first.py\" /home/user/claude/.claude/hooks/plan_first.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; exit 0",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_first.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/plan_first.py\" \"$HOME/claude/.claude/hooks/plan_first.py\" /home/user/claude/.claude/hooks/plan_first.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; echo \"rule not running, file missing: plan_first.py\" >&2; exit 1",
             "timeout": 10
           }
         ]
@@ -80,7 +80,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_log.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/session_log.py\" \"$HOME/claude/.claude/hooks/session_log.py\" /home/user/claude/.claude/hooks/session_log.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; exit 0",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_log.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/session_log.py\" \"$HOME/claude/.claude/hooks/session_log.py\" /home/user/claude/.claude/hooks/session_log.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; echo \"rule not running, file missing: session_log.py\" >&2; exit 1",
             "timeout": 20
           }
         ]
@@ -90,8 +90,19 @@
         "hooks": [
           {
             "type": "command",
-            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/read_first.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/read_first.py\" \"$HOME/claude/.claude/hooks/read_first.py\" /home/user/claude/.claude/hooks/read_first.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; exit 0",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/read_first.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/read_first.py\" \"$HOME/claude/.claude/hooks/read_first.py\" /home/user/claude/.claude/hooks/read_first.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; echo \"rule not running, file missing: read_first.py\" >&2; exit 1",
             "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for f in \"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_first.py\" \"$CLAUDE_PROJECT_DIR/claude/.claude/hooks/plan_first.py\" \"$HOME/claude/.claude/hooks/plan_first.py\" /home/user/claude/.claude/hooks/plan_first.py; do [ -f \"$f\" ] && exec python3 \"$f\"; done; echo \"rule not running, file missing: plan_first.py\" >&2; exit 1",
+            "timeout": 10
           }
         ]
       }

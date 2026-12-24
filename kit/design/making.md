@@ -1,0 +1,53 @@
+# Making a design that couldn't belong to anyone else
+
+Built 24 Dec 2026 from Anthropic's Opus 5.6 guide ("keeps its work simple unless you ask for more"), its frontend-design skill and
+harness write-up, the open Unslop (Damir Sokolovsky, CC BY 4.0) and Hallmark skills, and what designers posted that month.
+Removing the AI look is half the job. A clean page that would fit any company is the next template.
+
+1. **Look first.** Open 5+ real pieces that do this job as pictures, at full and phone size, and one from outside the field.
+   For each: the one idea it is built on, and what it left out. Write down type sizes and spacing you measured.
+2. **Collect material.** List 10 concrete things from the audience's world: screens they stare at, objects, documents, phrases they
+   type, a moment they dread. The design comes from this list, never from "modern" or "premium".
+3. **Three directions, one line each:** the idea, what the visitor sees first, why it only fits this subject. They must differ in
+   layout and in what the main picture IS, not in colour. At least one should feel risky. If you'd expect the same line for a
+   similar company, replace it.
+4. **Rough all three** as real first screens with the real headline. Put them side by side with the best reference
+   (`page_look.py`), look, pick, and carry the best part of the others over.
+5. **Show, don't describe.** The main visual is the thing itself, working if it can: the actual result, a real question to answer, a
+   before and after of the visitor's own problem. Draw it properly (SVG, CSS, canvas, or an image tool) with believable detail.
+   Label samples as samples. No blank frames, no stock icons standing in for an idea.
+   The first screen says one thing: headline, that picture, the action. The action is the loudest thing on it: filled fields and a button in
+   the accent colour, not white or outlined. A picture that needs reading time goes under the action on a phone.
+6. **Spend the boldness in one place.** One element carries colour, scale and craft. Everything around it is quiet: one text column edge,
+   few sizes with big jumps between them, one accent that means something, more space between groups than inside them.
+7. **Finish it.** The last section gets the same care as the first screen: its own picture or layout, no run of plain grey text on white.
+   Every state works (tap, focus, error, success, slow connection); a preview that sends nothing says so on the success screen, one planned motion at most, reduced motion respected,
+   real copy in the audience's words, when and how they get what they asked for, nothing on the page the visitor could act without.
+8. **Look again, twice.** Run `page_look.py`, open the full pictures, write the three weakest things you see, fix them. Then remove one thing.
+
+**Length.** Depth and calm both matter. On a phone keep a page near 6 screens (`page_look.py` counts them): fold detail away behind a
+tap, show one example instead of three, and cut any section that repeats the first screen.
+
+## Documents
+
+- Page one alone lets the reader decide: the answer, how sure, then the ranked actions. As many as fit the period, 7 at most; the rest in a
+  "Later" list. Then one table, who does what in which week. Dates live there and nowhere else.
+- Each action: what to do, who, hours, the words to send, how to tell it worked, what would prove it wrong.
+- Tests a small team can run: one change at a time, or half the clients now and half next month. Never groups that cross.
+- Evidence after the actions, one table for one question. Paragraphs of 4 lines at most. Cut every sentence the reader wouldn't miss.
+- More than one kind of evidence: your own count, plus a study or data set, plus people talking in other places. A count from one site says so.
+- Data you counted ships beside the work. A number from a file the reader can't open says so.
+
+## Scripts (reels, videos, calls)
+
+- Top of the page: what to bring, and the filming order, grouped by set-up. Filmable tomorrow with a phone and one prop. Nothing to print, blur,
+  count, look up or get permission for first.
+- Each script: the set-up in one line, then one table, a row per beat: seconds, exact words, what we see, text on screen. Then the caption
+  and the reply to send.
+- Different formats across the set, not a talking head six times: a role play, an angry comment answered, one object that makes the point, a walk.
+- Say it out loud. Cut what nobody would say to a friend. The research is why a line is true; a number is spoken only if it is the point.
+- Reasons and sources sit in their own file.
+
+House rules win over all of this: brand colours and fonts (`design_rules.py`), the owner's UI rules (short text, no labels above
+headlines, no dots or bars between words, no nested borders, one filled button per view), `taste-critic.md` hard fails.
+Inter can still have character: weight, width, size jumps and what the letters are doing.

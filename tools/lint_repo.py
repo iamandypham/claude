@@ -19,7 +19,7 @@ SKILLS = os.path.join(ROOT, ".claude", "skills")
 # Budgets in bytes. Raise one only with ablation evidence that the extra text earns its place.
 BUDGET_SKILL_MD = 4096
 BUDGET_ROOT_MD = 2048
-BUDGET_TOTAL_TEXT = 8192
+BUDGET_TOTAL_TEXT = 10240  # 24 Dec: 8192 to 10240 for skill research and taste-critic making steps; evidence evals/outputs-2026-12-24
 SEND_TOOLS = ["post_message", "edit_message", "request_decision", "post_widget", "update_progress_checklist"]
 RETIRED_TOOLS = ["reply", "update_message", "ask_decision", "update_status"]
 
@@ -47,6 +47,8 @@ def problems():
                 out.append(f"conflict markers left in {f}")
     text_bytes = 0
     for f in files:
+        if os.path.islink(os.path.join(ROOT, f)):  # AGENTS.md points at CLAUDE.md for agents other than Claude: same text, read once
+            continue
         if f.endswith(".md") and (f.startswith(".claude/") or f in ("CLAUDE.md", "AGENTS.md")):
             text_bytes += os.path.getsize(os.path.join(ROOT, f))
     if text_bytes > BUDGET_TOTAL_TEXT:

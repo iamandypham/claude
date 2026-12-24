@@ -206,8 +206,8 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
   MR1 EX1 KY1 KY2 (dreaming 265-268, 23 Dec 2026): in guard_rules.py, with their own docstring and tests. The same day
       H4's hand-off check started running on mcp__Asana__create_tasks (269).
 
-Fails open on its own errors (a bug here must not freeze every thread); a rule that fires
-always explains itself. Tests: .claude/hooks/test_project_rules.py.
+Its own errors are reported and kept (crash.py): a bug here doesn't freeze every thread, but it does hold sends, spend and
+deletions. A rule that fires always explains itself. Tests: .claude/hooks/test_project_rules.py.
 """
 import datetime
 import glob
@@ -218,9 +218,11 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import crash
 try:
     import guard_rules
-except Exception:  # a broken guard file must not switch off the rules below
+except Exception as e:  # a broken guard file must not switch off the rules below
+    crash.keep("guard_rules.py", e)
     guard_rules = None
 
 ROUTINE_MARK = "one scheduled run of the routine"
@@ -1686,7 +1688,9 @@ def guarded(fn):
     """Run one guard_rules call; any error in that file means no guard, never no rules."""
     try:
         return fn()
-    except Exception:
+    except Exception as e:
+        if guard_rules:
+            crash.keep("guard_rules.py", e)
         return None
 
 
@@ -1933,12 +1937,13 @@ def history_path(data):
 
 
 def main():
+    tool = ""
     try:
         data = json.load(sys.stdin)
+        tool = data.get("tool_name", "")
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         data["transcript_path"] = history_path(data)
         uses, text = transcript(data.get("transcript_path"))
-        tool = data.get("tool_name", "")
         cards = card_ids(data.get("transcript_path")) if tool == "mcp__hearthbot__set_thread_resolved" else ()
         turn = turn_uses(data.get("transcript_path")) if tool in TURN_END or (
             tool == "mcp__hearthbot__post_message" and (data.get("tool_input") or {}).get("last_message")) else None
@@ -1947,8 +1952,10 @@ def main():
         made = guarded(lambda: guard_rules.known_flows(data.get("transcript_path"), tool))
         reason = check(tool, data.get("tool_input") or {}, uses, text,
                        cwd=data.get("cwd") or ".", cards=cards, turn=turn, usage=usage, said=said, thread=thread, made=made)
-    except Exception:  # fail open on our own bugs
-        return 0
+        if guard_rules is None and not reason and crash.NO_UNDO.search(tool):
+            raise RuntimeError("guard_rules.py did not load")
+    except Exception as e:
+        return crash.report("project_rules.py", e, tool)
     if reason:
         try:
             log_refusal(uses, tool, reason)

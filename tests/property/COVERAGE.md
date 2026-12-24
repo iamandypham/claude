@@ -57,6 +57,8 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | SCALE takes only test-passed ads (SC1, 228) | hooks/project_rules.py | test_project_rules Dreaming226to231 |
 | One Discord message per post; long text = note + Doc link (DC1, 229) | hooks/project_rules.py | test_project_rules DC1 |
 | Design shown/published only after the taste critic: winner scored first, ours >= winner, 4+ real/legible, sheet, exact bytes (TC1, Andy 14 Dec); from 25 Dec the scores come from an independent consultant, not the maker (Andy 24 Dec) | hooks/project_rules.py tc1 + taste-critic/scripts/taste_critic.py + consultant/scripts/consultant.py | test_project_rules TC1, tests/test_consultant.py |
+| Sources are counted, and a page that wasn't opened can't be kept (Andy 24 Dec) | research.py note / check | test_research |
+| Pages: headline and action on the first screen, 16 px text, 44 px targets, contrast, no sideways scroll, under 3 AI tells (Andy 22 + 24 Dec) | page_look.py | test_page_look |
 | Thread can't schedule its own later check (P2, 184, F-048) | hooks/project_rules.py | test_project_rules (hooks dir) |
 | Scheduled task = fresh session + backup-guard STEP 0 (P3) | hooks/project_rules.py | test_project_rules |
 | A schedule that starts Claude more than 4 times a day needs n8n to do the check, or Andy's own words asking for Claude (P4, dreaming 272: the January reply scan started about 34 threads a day) | hooks/project_rules.py | test_project_rules |

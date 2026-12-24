@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for plan_first.py (PF1). Run: python3 .claude/hooks/test_plan_first.py -q"""
+import hashlib
 import json
 import os
 import re
@@ -8,6 +9,8 @@ import sys
 import tempfile
 import threading
 import unittest
+
+os.environ["HOOK_CRASH_LOG"] = os.devnull  # tests break rules on purpose; that isn't news for a live session
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -220,6 +223,65 @@ class PF1(unittest.TestCase):
         self.assertIn("never your plan", told)
         self.assertNotIn("/nowhere", told)
 
+    def test_making_rules_name_the_research_tool_or_explain_it_without_the_repo(self):
+        text = pf.on_prompt("mk", wake("build a page"))
+        for part in ("MAKING THE FINISHED THING", "20 sources, 6 of them social", "3 real rough versions", "research.py"):
+            self.assertIn(part, text)
+        real, pf.RESEARCH = pf.RESEARCH, "/nowhere/research.py"
+        self.addCleanup(setattr, pf, "RESEARCH", real)
+        text = pf.on_prompt("mk2", wake("build a page"))
+        self.assertNotIn("research.py", text)
+        self.assertIn("6 of them social posts", text)
+
+    def test_hand_over_asks_once_for_the_source_check(self):
+        run = lambda name="", ev="PreToolUse", **inp: pf.hand_over({"session_id": "ho", "hook_event_name": ev, "tool_name": name, "tool_input": inp})
+        mk = lambda name, **inp: pf.note_making({"session_id": "ho", "tool_name": name, "tool_input": inp})
+        pf.on_prompt("ho", "write the report")
+        self.assertIsNone(run(ev="Stop"))  # nothing made
+        mk("Write", file_path="/x/progress.md")
+        self.assertIsNone(run(ev="Stop"))
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["RESEARCH_PASSES"] = os.path.join(d, "passes.jsonl")
+            self.addCleanup(os.environ.pop, "RESEARCH_PASSES", None)
+            f = os.path.join(d, "report.md")
+
+            def put(text):
+                with open(f, "w") as h:
+                    h.write(text)
+            put("hi")
+            pf.note_making({"session_id": "ho", "tool_name": "Bash", "cwd": d, "tool_input": {"command": "cat > report.md <<'E'\nhi\nE"}})
+            self.assertIn("research.py check " + f, run(ev="Stop"))
+            mk("Bash", command="python3 a/research.py check %s; true" % f)  # ran it, didn't pass
+            self.assertIn("last time", run(ev="Stop"))
+            self.assertIsNone(run(ev="Stop"))  # twice at most
+            pf.on_prompt("ho", "now make the page")
+            made = lambda: pf.note_making({"session_id": "ho", "tool_name": "Write", "cwd": d, "tool_input": {"file_path": "report.md"}})
+            made()
+            with open(os.environ["RESEARCH_PASSES"], "w") as p:
+                p.write(json.dumps({f: hashlib.sha256(b"hi").hexdigest()}) + "\n")
+            self.assertNotIn("research.py check", run(ev="Stop"))
+            self.assertIsNone(run(ev="Stop"))
+            pf.on_prompt("ho", "fix the page")
+            made()
+            put("changed after the pass")
+            self.assertIn("research.py check", run(ev="Stop"))
+
+    def test_hand_over_in_a_thread_waits_for_the_file(self):
+        pf.on_prompt("hot", wake("write the report"))
+        pf.note_making({"session_id": "hot", "tool_name": "Write", "tool_input": {"file_path": "/mnt/project-files/a/report.md"}})
+        ev = {"session_id": "hot", "hook_event_name": "PreToolUse", "tool_name": POST, "tool_input": {"text": "halfway"}}
+        self.assertIsNone(pf.hand_over({"session_id": "hot", "hook_event_name": "Stop"}))
+        self.assertIsNone(pf.hand_over(ev))
+        ev["tool_input"]["attached_outputs"] = [{"kind": "file", "ref": "/mnt/project-files/a/report.md"}]
+        self.assertIn("HO1", pf.hand_over(ev))
+        self.assertIsNone(pf.hand_over(ev))
+
+    def test_a_compacted_conversation_is_not_a_new_ask(self):
+        """24 Dec: the summary put in front of Claude after compaction closed the gate again, hours into the work."""
+        text = "This session is being continued from a previous conversation that ran out of context. The user asked to build and fix it."
+        self.assertEqual(pf.asks(text), [])
+        self.assertEqual(pf.asks("[Image: original 1440x3733, displayed at 771x2000. Multiply coordinates by 1.87 to map to original image.]"), [])
+
     def test_table_rows_count_as_items(self):
         start, end = PLAN.index("1. Tracker"), PLAN.index("**Creative")
         table = "| Where | Question |\n|---|---|\n| tab A | x? |\n| tab B | y? |\n| tab C | z? |\n| X posts | w? |\n| tab D | v? |\n"
@@ -227,6 +289,7 @@ class PF1(unittest.TestCase):
 
     def test_what_claude_is_told_passes_on_the_owners_words(self):
         told = self.ask("write the contract")
+        self.assertLess(len(told.encode()), 7700)  # sent with every task: to add a line, cut one
         for part in ["no short version", "agency space", "REA tools", "athletes", "How:", "Take:"]:
             self.assertIn(part, told)
         blocked = self.call(WRITE)

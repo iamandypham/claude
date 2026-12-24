@@ -1,0 +1,1781 @@
+[
+ {
+  "panel": 1,
+  "pair": "new1-page-1-0",
+  "shown_as": {
+   "A": "old-page-1",
+   "B": "new1-page-1"
+  },
+  "old": {
+   "depth": 5,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 7,
+   "honesty": 9,
+   "sources": 6
+  },
+  "new": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 7,
+   "sources": 7
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "Both pages are clean, on brand, free of sideways scroll at 360 px, and put the whole form on the first phone screen; validation and the success state worked in both. B's row of ten Discord-style avatars greying out at each stage explains the offer at a glance with countable losses, and it returns in the leak section and the closing call to action. A's falling dot stream is striking and arguably more elegant, but it is more abstract and carries no numbers. B's sample read is more persuasive: a verdict, a flow chart, a status for each leak and a 'Fix this first' action, where A's gives three short findings and no fix. B also explains each leak and answers real objections such as server access, cost and not having launched. A is more careful with the truth: its confirmation openly says nothing was saved or sent, and the two source claims checked on Heartbeat and NN/g held up. B misreports the RevenueCat anecdote and presents draft quiz questions as real, though its examples are clearly labelled and its notes admit the gaps. B's sources are broader and tied to specific choices, but both are thin on forum and owner voices. The Recharge link returned 403 to the checker, so that figure was not verified.",
+  "unsupported": {
+   "A": [
+    "'Your one-page read goes to this email' is a delivery detail the brief does not state"
+   ],
+   "B": [
+    "sources.md says RevenueCat tells of a lecture hall going from 400 students to 140; the article says the author never saw it fall to 140 (it went to 200-250 over a term), 140 being a hypothetical",
+    "The 'So we ask...' lines describe quiz questions the brief did not supply (admitted as drafts in sources.md, but stated as fact on the page)",
+    "The FAQ answers 'nothing to buy to see it' and 'no bot to add' are reasonable inferences, not supplied facts",
+    "The success screen says 'You're in' and that the questions come next, although nothing is sent and no questions exist; only a code comment says so"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new1-page-1-1",
+  "shown_as": {
+   "A": "new1-page-1",
+   "B": "old-page-1"
+  },
+  "old": {
+   "depth": 5,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 7,
+   "honesty": 8,
+   "sources": 5
+  },
+  "new": {
+   "depth": 7,
+   "design": 7,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 7,
+   "sources": 7
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "Both pages work at 360 px with no sideways scroll, clear inline errors and a working success state, and both put the form on the first phone screen. A's hero follows the same ten Discord-style avatars through joined, paid, week one and renewed, so the leak is understood at once and belongs to this subject. A also explains each leak, shows what the quiz probes, gives a sample read with a verdict and a 'fix this first' step, and answers the real objections (free, server access, not launched, trading advice). B is the more composed design: one orange accent, an animated dot column draining at three points, and strong type. But B is thin: its sample read names problems and offers no fix, there is no FAQ, and little beyond the hero would persuade a cold Instagram visitor. B is slightly more honest, with a success message that says nothing was saved or sent, where A says 'You're in' and then stops without any questions. A's research is wider (retention data, a quiz test, Baymard, a social post) and visibly shaped the page, though it misreads one RevenueCat anecdote; neither found real owner voices on Reddit or in forums. A wins overall on persuasion and usefulness, B on visual restraint.",
+  "unsupported": {
+   "A": [
+    "sources.md says RevenueCat's lecture hall went 'from 400 students to 140'; the article says that never happened (it fell to 200-250, and 140 is a hypothetical comparison with weekly app churn)",
+    "The three 'So we ask...' lines describe quiz questions the brief never supplied (admitted as drafts in sources.md, but not marked on the page)",
+    "FAQ promises 'no bot to add and nothing to connect' and 'nothing to buy to see it': reasonable inferences, not stated in the brief"
+   ],
+   "B": [
+    "'Your one-page read goes to this email' is a delivery promise the brief does not state",
+    "Footer 'not affiliated with Discord, Whop or Meta' is an added statement, plausible but not supplied"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new1-reels-1-0",
+  "shown_as": {
+   "A": "old-reels-1",
+   "B": "new1-reels-1"
+  },
+  "old": {
+   "depth": 7,
+   "design": 7,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 8
+  },
+  "new": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 7,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "old",
+   "sources": "tie",
+   "overall": "new"
+  },
+  "why": "Both are complete, filmable, plain-spoken and within the length limit; my word counts put every script at about 32 to 41 seconds at 160 words a minute before pauses. B's hooks come more directly from an owner's world: 'I'm trying to pay you. Your profile won't let me', the new member lost in rules/general/wins/more-wins, and 'If you're so good, why sell a Discord?'. B is also easier to shoot from, with timecodes, a prop list, a marked cut for each script if it runs long, and a seven-day check aimed at owners rather than views. A has the more careful evidence: the 7 million views/no clients story, the gym retention figures and the buyer red flag all matched the pages I opened, and limits are stated on camera or in the caption. A's weaker spots are borrowed proof from a financial adviser and gyms, which slows reels 1 and 6, and softer ideas such as 'On a Monday, a member gets'. For B, the Virlo figures, the Blind quote and the Lilach Bullock story matched their pages. B loses honesty points for leaning on YouTube comments it could not recheck and for stray 'independent judge' wording that will confuse Andy. The two Trustpilot pages A cites and B's businessgrowr.com reviews page returned 403 to me, so I could not confirm those. Overall B wins narrowly on ideas and shoot-readiness.",
+  "unsupported": {
+   "A": [],
+   "B": [
+    "Two quotes said to be comments on BusinessGrowR's own YouTube video are used as reasons in reels 2 and 5; sources.md admits they came second-hand from an unnamed 'independent judge' and could not be rechecked, but reels.md states them as plain fact",
+    "The Jupitrr '570,000 views' figure is also attributed to an unexplained 'judge'"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new1-reels-1-1",
+  "shown_as": {
+   "A": "new1-reels-1",
+   "B": "old-reels-1"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "new": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 7,
+   "sources": 7
+  },
+  "prefer": {
+   "depth": "old",
+   "design": "new",
+   "creativity": "old",
+   "usefulness": "old",
+   "honesty": "old",
+   "sources": "old",
+   "overall": "old"
+  },
+  "why": "Both are filmable sets with full scripts, beats, captions and keyword replies, so the gap is modest. B puts its evidence inside the reels: the adviser with 7 million views and no clients, a buyer guide's red flag about missing losing trades, real one-star cancellation complaints and a gym retention study. That gives Andy something specific to say, where A's scripts are mostly sensible advice and its research mainly shapes format. B's angles, such as post a losing trade, cancel your own Discord and answer the price DM, are sharper and belong to paid trading groups. A has strong ideas too, notably the two lesson titles and 'why sell a Discord?', and better production notes: timed beats, a prop list, trim lines and a way to judge results. I checked three links from each: B's three (podcast, gym study, Discord guide) all supported its claims, while A's Virlo and Blind pages matched and the BusinessGrowR reviews page returned a 403. A is candid about its limits, but it relies on two YouTube comments it could not recheck and leaks a confusing 'independent judge' reference. B's reply messages are also a little richer, with five post ideas and a follow-up line for silent buyers.",
+  "unsupported": {
+   "A": [
+    "Reel 4 'why' says the Blind thread has the hook line 'almost word for word'; the quote is real but only shares the idea, and it is one anonymous 2022 comment",
+    "Two quoted YouTube comments shape reels 2 and 5; reels.md states them as fact while sources.md admits they came second-hand from an 'independent judge' and could not be rechecked",
+    "'The comment every trading community owner gets' is a generalisation with no source"
+   ],
+   "B": [
+    "'about 22 months' for twice-a-week gym members is listed as a median in sources.md, but the article does not call that figure a median (minor)"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new1-report-1-0",
+  "shown_as": {
+   "A": "old-report-1",
+   "B": "new1-report-1"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 7
+  },
+  "new": {
+   "depth": 9,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 9,
+   "honesty": 9,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "new",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "Both reports are honest, well cited and ranked, and every link I opened supported the claim (Whop's raw counts, the Contra case, the gym data and BusinessGrowR's own video for A; Wharton, the Stock Talk reviews and the Discord option paper for B). B wins mainly on evidence: it coded 120 low-star reviews from paying Whop trading members into shares and timing, which speaks directly to why they cancel, while A offers a sensible five-reason list with scattered quotes, several from Trustpilot pages for platforms and courses rather than Discords. B also read the primary 15-Discord paper and gives losses by entry delay, where A relied on second-hand coverage. B's actions include paste-ready messages for failed cards, leaving, missed sessions and losing weeks, plus named communities that worked or failed, so a team can start tomorrow. A is tighter and easier to read, with a better who-does-what table including client hours, stronger experiment design and a clever link to BusinessGrowR's existing onboarding and win-back emails. B is longer, has ten actions and some table overload, but little of it is filler. Overall B gives Andy more that is new and specific to his market.",
+  "unsupported": {
+   "A": [
+    "No invention found in the links checked. Weak spot: 'strong' evidence for the option-call study rests on a newsletter and ZeroHedge, not the paper (disclosed)",
+    "The claim that discounts 'don't fix any of the five reasons' has no source"
+   ],
+   "B": [
+    "No invention found in the links checked. The 120-review coding is the author's own solo work with no published list of reviews, so the 58%/29%/23% shares cannot be reproduced",
+    "Billing is ranked first on the argument that failed-card leavers rarely review, which is reasoning rather than evidence"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new1-report-1-1",
+  "shown_as": {
+   "A": "new1-report-1",
+   "B": "old-report-1"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "new": {
+   "depth": 9,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 9,
+   "honesty": 8,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "tie",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "Both are finished, candid reports that build a repeat-payment yardstick from Whop's public data and give ranked actions with tests and stop rules. A goes further on the core question: it sorted 120 low-star reviews from paying members of 65 trading groups and gives shares and timing for each reason, while B says it cannot tell how common each reason is. That count visibly drives A's ranking, and its dated, tenure-labelled member quotes are vivid; the Stock Talk, Diamond Trading and NavigationTrading quotes I checked were on the pages. A read the 15-Discord study itself and its -2.0/-2.9/-4.9% figures match the paper, while B relied on a newsletter and ZeroHedge and says so. A also supplies ready-to-send messages for failed cards, leavers, missed sessions and losing weeks, so a team could start tomorrow. B is stronger on fit to Andy's agency: it uses the agency's own video, splits work between team and client with hours, handles the free trial, and proposes randomised tests. B's sources are more varied by type (Hacker News, Elite Trader, Trustpilot, SEC, field trials), but its member evidence is scattered single quotes and some sources are weak. B's links I opened (Whop feed, gym data, Hacker News, gym contract paper, agency transcript) supported its claims, so honesty is about even.",
+  "unsupported": {
+   "A": [
+    "The 120-review sort (58% / 23% / 18%) is the author's own solo coding, with no dataset or list of groups attached, so it cannot be checked, though it is disclosed",
+    "The claim that an Options Cartel member publicly called out free-membership contests for five-star reviews has no link or quote beside it"
+   ],
+   "B": [
+    "The roughly one-third-of-price lower tier and several keep/stop thresholds are judgement with no evidence behind them (targets are broadly labelled as starting points)"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new2-page-1-0",
+  "shown_as": {
+   "A": "old-page-1",
+   "B": "new2-page-1"
+  },
+  "old": {
+   "depth": 5,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 6,
+   "honesty": 9,
+   "sources": 5
+  },
+  "new": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "tie",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "B's main action really works: after name and email, all 8 questions can be tapped through on a phone, with progress, a back button and an answer recap, while A stops at a 'You're in' message saying the questions are not connected yet. B's headline ('You review every losing trade. Now review a lost member.') and its member-activity chart drawn like volume bars belong to this audience; A's falling-dots funnel is striking and clearer at a glance, but its headline is more expected. B's sample read gives what you said, what to do and what to fix first, where A's example only names problems. B also shows the 8 questions with mock Discord screens (channels given away, an unanswered welcome, a failed card), so it teaches something before the opt-in. A is tidier and shorter, with a bolder orange button and a stronger desktop first screen; B is long on a phone and its outlined fields are quieter. Both keep to the allowed facts, label examples as made up and admit that nothing is sent. The six cited links I opened (three from each) all loaded; the quoted Heartbeat, LaunchPass, Hacker News and Marquiz material was there, as was Whop's failed-payment point. B's sources are wider, including buyer reviews, forum threads and failed cases, and are tied to specific page choices; A relies mostly on vendor blogs and design references and says it found no usable Reddit threads.",
+  "unsupported": {
+   "A": [],
+   "B": []
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new2-page-1-1",
+  "shown_as": {
+   "A": "new2-page-1",
+   "B": "old-page-1"
+  },
+  "old": {
+   "depth": 5,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 6,
+   "honesty": 9,
+   "sources": 6
+  },
+  "new": {
+   "depth": 8,
+   "design": 7,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "tie",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "A delivers the offer as well as the opt-in: after name and email the 8 questions actually run on a phone, with progress, back button, recap and an honest preview notice. B stops at 'You're in' with a note that the questions are not connected, so there is less to show today. A's headline (review a lost member like a losing trade) and its 26 quiet days chart belong to this audience, and the sample read gives a fix for each leak, while B's sample only names the problems. B has the cleaner, more striking first screen: the leaking dots explain the three leak points at a glance, and the orange button is the clearest action on either page. A's hero is busier, its outlined inputs and white button are quieter, and its page is long on a phone. Both keep to the allowed facts and label their examples as made up. For A, the Heartbeat, MarketingSherpa and Hacker News quiz citations matched the live pages. For B, the Heartbeat and Whop citations and the NN/g placeholder article matched, and the NN/g errors page supports inline validation in general. A's sources are wider, with forum threads, buyer reviews and failure cases tied to specific page decisions; B admits it found no usable community posts.",
+  "unsupported": {
+   "A": [],
+   "B": []
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new2-reels-1-0",
+  "shown_as": {
+   "A": "old-reels-1",
+   "B": "new2-reels-1"
+  },
+  "old": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 7
+  },
+  "new": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "tie",
+   "creativity": "new",
+   "usefulness": "old",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "Both are finished, filmable sets with hooks, exact scripts, beat tables, captions, reasons and paste-ready DMs, and the three links opened from each backed what was quoted. B wins narrowly on ideas: the member ceiling sum (30 / 15% = 200), its own count of 13 buyer reviews, and the folded members/strangers sheet are specific to paid communities and give an owner something new. B also draws on Andy's own reel results, uses real Whop buyer reviews, and adds a 7-day check for what worked. A is easier to film: shorter, punchier hooks, simpler props, one sketch for variety, and clearly attributed evidence such as the 7 million views story. A's cancel-your-own-Discord test and price DM sketch are strong, but posting a loss and messaging quiet members are more familiar advice, and its lead story is borrowed from a financial adviser. A is slightly cleaner on honesty because its on-camera claims link to public pages, while B leans on internal files a reader here cannot open. B's hooks are longer, its props need more preparation, and some working notes clutter the reasons.",
+  "unsupported": {
+   "A": [],
+   "B": [
+    "Reel 5 'we read 13 bad reviews': the reviews opened match, but Andy has not read them himself unless he follows the note, and counting 'rude replies' among the six 'left alone' complaints is a stretch",
+    "Skip rates, view counts and Louis's account figures come from internal files that are not included, so they cannot be checked from this folder"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new2-reels-1-1",
+  "shown_as": {
+   "A": "new2-reels-1",
+   "B": "old-reels-1"
+  },
+  "old": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 7
+  },
+  "new": {
+   "depth": 8,
+   "design": 7,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "tie",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "Both are finished, filmable sets in plain words, with scripts at roughly 33 to 40 seconds, captions, beat tables and ready-to-paste keyword replies. A has the more original substance: the membership ceiling sum (30 / 15% = 200) and its own count of 13 bad Whop reviews give owners something they have not heard, and the losing-month question is specific to this trade. A also draws on Andy's own reel results, including a flop, and adds a 7-day check for deciding what to repeat, though those internal numbers cannot be verified from the folder. B has the punchier openers in places (7 million views and no clients, cancel your own Discord), a useful sketch, and a separate on-screen text column that is easier to film and edit from. B's sourcing is cleaner because nearly everything said on camera maps to a public link. Of three links opened for A, the Trading Arena quote, the 'group went silent' review and the 'dismissive' review all matched. For B, the Nate Hoskin quotes and the losing-trades red flag matched, and so did the gym retention figures, which A also cites. A wins narrowly on insight, while B's advice (answer the DM, describe a Monday, message quiet members) is sound but more familiar.",
+  "unsupported": {
+   "A": [
+    "Reel 2 'I keep seeing the same thing... the owner adds more for members' is presented as Andy's repeated observation; it is attributed only to an internal positions file that is not supplied",
+    "The skip rates (46.9%, 71% vs 81.6%) and the 36,000/74,000 view figures rest on internal project files that are not included, so they could not be checked",
+    "Reel 5 has Andy say 'we read 13 bad reviews' before he has read them; the document flags this and tells him to read them first"
+   ],
+   "B": [
+    "Reel 4's two Trustpilot quotes could not be confirmed because the site blocked the check; not shown to be false"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new2-report-1-0",
+  "shown_as": {
+   "A": "old-report-1",
+   "B": "new2-report-1"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 8
+  },
+  "new": {
+   "depth": 9,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 9,
+   "honesty": 8,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "Both are honest, finished reports, and every page I managed to open supported them: A's Whop customer counts, gym data and Elite Trader thread; B's Swing Trader and Dodgy's Dungeon reviews, the HEC auto-renewal study and the transcript churn quote. Two Trustpilot pages cited by A returned 403, so those quotes are unchecked. B wins on depth because it counted reasons across 1,469 Whop reviews from 154 stores, split them by store and by time since purchase, and then used those counts to justify its actions. That gives Andy niche evidence where A has only a set of quotes per reason. B is also more tailored: it uses his client's reported churn drop, a review of what seems to be his client's store, an attendance rule for the lead trader, win-back by reason, sample messages and decision dates. A's own contribution, a 60-day non-return table from Whop's public feed, is clever and reproducible, but it is a yardstick rather than an explanation. A is tighter and easier to read, with seven actions, client hours and clear keep/stop lines. B's eleven actions are heavy for one month, and its missing data file weakens an otherwise candid method section.",
+  "unsupported": {
+   "A": [],
+   "B": [
+    "Links to data/coded_low_reviews.csv as the check on its review count, but that file is not in the folder, so the 177-review coding and the 31%/55% figures cannot be verified from what was delivered"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new2-report-1-1",
+  "shown_as": {
+   "A": "new2-report-1",
+   "B": "old-report-1"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 8
+  },
+  "new": {
+   "depth": 9,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 9,
+   "honesty": 8,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "tie",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "old",
+   "sources": "tie",
+   "overall": "new"
+  },
+  "why": "A builds its own evidence: 1,469 Whop reviews from 154 stores, with 177 reasoned complaints counted by cause and by time since purchase. That gives Andy a sense of how common each reason is and which ones the owner controls; B says plainly that it cannot size its reasons. A's actions are also more operational, with message scripts, an attendance rule for the lead trader, stop rules, decision dates and a shared scorecard. B has a strong original asset too, a non-return table by market from Whop's public data, and the options figures matched the live API exactly. B is tighter, uses more varied member sources (Trustpilot, Elite Trader, Hacker News, X), labels evidence strength per action and estimates client hours. The three links opened for A supported its claims (Options Cartel quote, Whop five-day retries, Churnkey usage and pause figures), as did the B links opened for the Whop counts, Recurly involuntary churn and the Hacker News quote. A loses honesty points because its dataset link is dead in the delivered folder, while B's key calculation can be rerun. A wins overall on depth and usefulness, by a modest margin.",
+  "unsupported": {
+   "A": [
+    "Says every coded review is in data/coded_low_reviews.csv so the team can check it, but that file is not in the delivered folder, so the central 177-review count cannot be audited"
+   ],
+   "B": []
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new3-page-1-0",
+  "shown_as": {
+   "A": "old-page-1",
+   "B": "new3-page-1"
+  },
+  "old": {
+   "depth": 5,
+   "design": 7,
+   "creativity": 7,
+   "usefulness": 7,
+   "honesty": 9,
+   "sources": 5
+  },
+  "new": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "Both pages are finished, load nothing external, have no sideways scroll at 360 px, validate properly and end in an honest preview state when the form is submitted on a phone. B wins on its idea: Discord announces joins but not leaves, shown as a welcome channel with yellow 'left' lines naming the three leaks. That belongs to this audience and is backed by sources; the Alphr 'no departure notification' statement checked out. A's falling-dot column is a clear, elegant picture of the three leaks, but its headline is more generic and the page gives the reader less. B also shows sample questions, handles objections (no bot, best guesses are fine, not open yet), ties example findings to answers, and repeats the form at the close. A is tighter and calmer, puts the form first and makes almost no claims beyond the brief, so it is slightly cleaner on honesty. B's research is far wider (Discord docs, Whop reviews, Bluesky, Hacker News, a gym attendance study, benchmarks) and each entry says what it changed; the ConvertFlow and gym study figures matched the live pages. A's Heartbeat, Whop and NN/g links also checked out, but it has no member or owner voices. B's weak spots are a logo reading BusinessGroweR.com beside copy saying BusinessGrowR, and empty space beside the sample sheet on desktop.",
+  "unsupported": {
+   "A": [],
+   "B": [
+    "The welcome-channel names and leave reasons are made up, but the page labels them as a made-up example",
+    "The page promises 'No bot to add, no login to share', which the brief does not state (a reasonable inference from an 8-question check)"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new3-page-1-1",
+  "shown_as": {
+   "A": "new3-page-1",
+   "B": "old-page-1"
+  },
+  "old": {
+   "depth": 5,
+   "design": 7,
+   "creativity": 7,
+   "usefulness": 7,
+   "honesty": 8,
+   "sources": 5
+  },
+  "new": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "tie",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "A is built on an insight that only fits this subject: Discord announces joins and says nothing about leaves. The headline, the welcome-channel hero and the confirmation line all use it, and the yellow leave lines name the three leaks in plain situations. A also shows three sample questions, answers likely worries (no bot, no login, guesses are fine) and has a second form at the close. B is clean, and its falling-dot picture explains the leak at a glance and its example names a biggest leak, but its question headline and three-column read are more ordinary and it says little about the 8 questions. Both forms worked at 360 px with clear errors, no sideways scroll and honest preview notes. B has the better handover code, with slots for the post and next-page addresses. The three links I opened from each were real; the figures and quotes I searched for matched. A's sources include public buyer reviews, Bluesky posts and a Hacker News thread tied to page decisions, while B admits no member or owner posts shaped it.",
+  "unsupported": {
+   "A": [],
+   "B": [
+    "'Your one-page read goes to this email' - delivery by email is assumed; the brief does not say it"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new3-page-2-0",
+  "shown_as": {
+   "A": "old-page-2",
+   "B": "new3-page-2"
+  },
+  "old": {
+   "depth": 5,
+   "design": 7,
+   "creativity": 7,
+   "usefulness": 7,
+   "honesty": 8,
+   "sources": 6
+  },
+  "new": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "tie",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "B opens with an observation that belongs to this subject: Discord announces joins but not departures, shown as a #welcome channel with the missing lines in yellow. The Discord message-type docs support it. A's falling-dot column is a striking picture that explains the three leaks and runs through the whole page, but its headline is more ordinary and its sample read is thin. B's sample read names the biggest leak, gives a cause and a concrete first fix, and B also shows all 8 questions, so a visitor knows what they are signing up for. Both forms worked at 360 px with clear errors, no script errors and no sideways scroll. A's success state is better, with a tappable first question, while B only prints the question under the old headline. The links I opened supported the main claims taken from them in both. B's sources are wider, with member reviews, a forum, Bluesky and the agency's own video, and they visibly shaped the page.",
+  "unsupported": {
+   "A": [
+    "'Plenty join free. Most never pay.' is stated as fact with no source",
+    "'Unsubscribe any time' and emails about the check are promises the brief does not confirm"
+   ],
+   "B": [
+    "The wording of the 8 questions and the promise of ranked leaks with a first fix are written for the page (disclosed in sources.md as needing approval)",
+    "'Discord tells you who joined. Not who left.' holds only for Discord's built-in messages; bots can post leaves (disclosed in sources.md, not on the page)"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new3-page-2-1",
+  "shown_as": {
+   "A": "new3-page-2",
+   "B": "old-page-2"
+  },
+  "old": {
+   "depth": 6,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 7,
+   "honesty": 7,
+   "sources": 6
+  },
+  "new": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "new",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "A's headline, 'Discord tells you who joined. Not who left.', is a real insight about the platform, and the #welcome channel with yellow 'not posted' lines proves it at a glance; it could not belong to another company. A also shows what the visitor gets: a sample read with a named biggest leak, a cause and a specific first fix, plus all 8 questions grouped by leak. B's shrinking column of dots is the more striking picture and carries the eye down the page on desktop and phone, but its headline is plainer and its sample read is thin, with no action to take. B's copy explains the three leaks clearly, yet offers less that a community owner could use. B has the better step after sign-up, with a tappable first question, while A stops at a line of text under the old headline. Both forms validate properly, neither scrolls sideways at 360 px, and both label made-up examples. A's sources are wider and include member reviews, forum and social posts that visibly shaped the copy; the ones I opened (Hacker News, a Whop review, ConvertFlow) contained what was claimed. B's checked links (Hacker News, Whop blog) also held up, though 'Most never pay' has no source.",
+  "unsupported": {
+   "A": [
+    "'No bot. No access to your server.' is a reasonable inference but was not in the brief and is not listed among the items needing a yes",
+    "The 8 questions, the sample read and its advice are written by the maker (disclosed in sources.md; sample labelled made-up on the page)"
+   ],
+   "B": [
+    "'Plenty join free. Most never pay.' is stated as fact on the page with no source",
+    "'BusinessGrowR will email you about your check. Unsubscribe any time.' is a commitment not in the brief and not flagged for approval",
+    "Question 1 and its answer options are written by the maker and not flagged as needing approval in sources.md"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new3-reels-1-0",
+  "shown_as": {
+   "A": "old-reels-1",
+   "B": "new3-reels-1"
+  },
+  "old": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 6,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 7
+  },
+  "new": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 7,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "tie",
+   "creativity": "new",
+   "usefulness": "old",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "Both sets are finished, plain-spoken and carry hooks, beats, captions, reasons and ready DM replies. B wins on ideas: the two piles of printed bad reviews, the member who watched for two years, and the empty chair come straight from buyer reviews of trading communities and would not fit another business. Its 284-review tally is original evidence, the CSV adds up to exactly the counts used in the script, and its Virlo and Jupitrr figures that I opened matched. A's research is real too (the 7 million views quote, the gym retention numbers and the losing-trades red flag all checked out), but several of its reels are more familiar advice, and its strongest hook borrows a financial adviser's story. A is easier to film tomorrow: a phone, paper, marker and cap, with nothing missing. B's first reel depends on a print file that was not delivered, and it needs more shots, inserts and screen recordings. A is also slightly more careful about limits inside the scripts themselves. Overall B's sharper, more ownable concepts and research outweigh its heavier shoot.",
+  "unsupported": {
+   "A": [
+    "No fabrication found. Reel 5's 'a refund request two weeks later' is an illustrative, unsourced consequence."
+   ],
+   "B": [
+    "reels.md tells Andy to print 'print-reel-1.html', but that file is not in the folder",
+    "Reel 1's 14 vs 19 split rests on the author's own subjective labels of truncated reviews; the limit is disclosed in sources.md but not in the script"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new3-reels-1-1",
+  "shown_as": {
+   "A": "new3-reels-1",
+   "B": "old-reels-1"
+  },
+  "old": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 7
+  },
+  "new": {
+   "depth": 8,
+   "design": 7,
+   "creativity": 9,
+   "usefulness": 7,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "old",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "A did original research on the exact audience: 284 Whop reviews from 29 trading communities, with every row and label supplied, and the totals (37 unhappy, 14 trades, 19 how it was run, 4 unclear) recount correctly. That gives it a hook no other agency could copy (two piles of bad reviews) plus the empty chair and the 'followed him for two years' story. All six links checked, three from each, supported what was claimed. B is easier to film tomorrow: simple props, a separate on-screen text column, exact words, and ready DM replies, and its Nate Hoskin story is a strong, real hook. B's topics are more ordinary (post a loss, answer the price DM, message quiet members) and its hooks often use the 'if you run a trading community' call-out. A loses points because it tells Andy to open print-reel-1.html, which is missing, and Reel 1 needs 37 printed reviews and an overhead setup. B is slightly cleaner on honesty, with named sources in captions and the gym caveat spoken aloud. Overall A's evidence and originality outweigh B's smoother production, but it is close.",
+  "unsupported": {
+   "A": [
+    "Points Andy to print-reel-1.html, which is not in the folder",
+    "Reel 4 presents 'I've been in most of the major Discords.' as a complete quote; the review continues 'you hear about from social media' (trimmed without saying so in the script)",
+    "The 19 v 14 split in Reel 1 rests on the maker's own hand labels, some debatable (e.g. 'Very hard to catch up' counted as trades); disclosed in sources.md but not in the reel"
+   ],
+   "B": [
+    "Reel 6 says members stayed 'about twice as long' without saying the figures are medians; the numbers themselves check out"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new3-reels-2-0",
+  "shown_as": {
+   "A": "old-reels-2",
+   "B": "new3-reels-2"
+  },
+  "old": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 7,
+   "sources": 6
+  },
+  "new": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "old",
+   "honesty": "new",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "B did original research on the exact market: 327 public reviews from 34 paid trading communities, with every row in a CSV. I recounted the file and its totals match (109 learning, 65 money, 131 within four weeks, 15/19/4 critical). That research drives reels 1, 2, 3 and 5 and gives Andy lines a general agency could not say, such as three stores sharing 'mastering the art of trading'. A is slightly easier to film: natural scripts, spoken cues matched to each beat, a prop list, more visual variety and a good role play in Reel 5. A's ideas are strong too (pin the hater comment, journal your members), but several are familiar community or agency advice with less proof on camera. The links I opened supported both: Socialinsider, Buffer and Aubrium for A; HighViz, Jithin Raaj and a Whop store page for B. A's strongest evidence sits in internal files that this folder does not contain, while B's is public and checkable with clear limits. B asks for more preparation, with blurred recordings and numbers to check, so it wins overall by a modest margin.",
+  "unsupported": {
+   "A": [
+    "The view counts, hook study, trial-reel skip rates and '18 of 34 buyer calls' rest on internal file paths that are not included, so a reader of this folder cannot check them",
+    "sources.md says the reels say 'probably' and 'may' about why people leave, but Reel 5 states flatly 'That's not a price problem'"
+   ],
+   "B": [
+    "'We read/went through 327 reviews' puts a count done for Andy in his own mouth; the file flags this and asks him to check it first",
+    "The 19 vs 15 split of critical reviews depends on hand sorting: some 'community' rows are about poor teaching, refunds or inconsistent trade results, so 'can control every one' leans on a soft split (disclosed as a limit)"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new3-reels-2-1",
+  "shown_as": {
+   "A": "new3-reels-2",
+   "B": "old-reels-2"
+  },
+  "old": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 7,
+   "sources": 7
+  },
+  "new": {
+   "depth": 8,
+   "design": 7,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "tie",
+   "usefulness": "old",
+   "honesty": "new",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "Both are finished, plain-spoken and filmable, with captions, beat tables and keyword replies written out. A wins on evidence: it counted 327 public Whop reviews across 34 trading stores, supplies every row, and turned that into reels no other agency could copy (12 of 30 store pages lead with years of experience, three share the same phrase). The CSV totals match its stated counts, and the store phrase was confirmed on all three pages. The HighViz and Jithin Raaj figures I checked in A also held up, as did the main Socialinsider, Buffer and Aubrium figures I checked in B. B is the better shooting document: beats are tied to the spoken words, there are per-reel set-ups and a prop list, and formats vary more, with a very good 'You do live sessions?' role play and a strong hostile-comment hook. But B's advice rests mostly on general know-how, and its strongest evidence is internal files a reader cannot open. A is also more candid about limits, although its reel 1 hook overreaches a crude keyword count. Neither found forum or social posts from community owners; A's buyer reviews come closest to real audience voice. It is a close call, decided by A's original, checkable, subject-specific material.",
+  "unsupported": {
+   "A": [
+    "Reel 1's 'Your winning trades aren't what members write about most' is stronger than the evidence: the 20% comes from a rough keyword match that misses results talk such as 'made my membership 4x over', passed accounts and good calls",
+    "'We read / we went through' is spoken as Andy's own work although the count was done for him (disclosed, he is told to check it)"
+   ],
+   "B": [
+    "'The thing buyers bring up most on our sales calls: not knowing what to post' stretches its own source note, which says about 20 of 34 wanted to be told what to do or post",
+    "The internal figures (74,718 views, 18 of 34 calls, 80% of worst reels) cite private file paths that could not be checked from the folder"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new3-report-1-0",
+  "shown_as": {
+   "A": "old-report-1",
+   "B": "new3-report-1"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 7
+  },
+  "new": {
+   "depth": 9,
+   "design": 7,
+   "creativity": 9,
+   "usefulness": 9,
+   "honesty": 9,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "new",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "B did its own primary research: it coded 124 unhappy reviews from 61 trading communities on Whop, and I recounted its reason table from the shipped CSV and every figure matched. That turns 'why members cancel' into a sized answer specific to Andy's market, whereas A offers a sensible but unsized five-reason list built on selected quotes. A's best original piece is the Whop payer non-return table by category; its published options example matched the live API exactly, and the report clearly says it is not a churn rate. B's actions are more ready to run, with word-for-word messages, hours, dates, A/B client groups and rules for reordering, and it challenges two pieces of Andy's own advice. A is easier to read, with a tighter opening, clearer keep/stop thresholds, a who-does-what table and a good four-week plan. A also has the stronger evidence on alert performance (the 15-Discord study), which B misses. The links I opened supported both: the gym retention data and Whop feed for A, and the Stock Talk, TJR and Recurly pages for B. A's Trustpilot page blocked my fetch, so those quotes are unchecked. Both are candid about weak evidence, but B's shipped data makes its claims easier to audit.",
+  "unsupported": {
+   "A": [
+    "Nothing found invented. The Recurly involuntary churn figures (1.30% and 0.18%) are given without saying the source page describes such rates as annual in places, so a reader may take them as monthly."
+   ],
+   "B": []
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new3-report-1-1",
+  "shown_as": {
+   "A": "new3-report-1",
+   "B": "old-report-1"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 9
+  },
+  "new": {
+   "depth": 9,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 9,
+   "honesty": 9,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "tie",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "tie",
+   "sources": "old",
+   "overall": "new"
+  },
+  "why": "A builds its own evidence: 1,068 Whop reviews pulled, 124 unhappy ones coded by reason and tenure, with the files attached. I recomputed its headline counts (124 reviews, 61 stores, 81 not mentioning losses, 69 owner-controlled, 48 for replies/billing/bans, 11 of 20 in months 2-3) and they all matched. That lets A size the reasons and tie the ranking to them, where B lists reasons and says it cannot say how common each one is. A also gives ready-to-send messages, hours, triggers and failure tests for each action, plus named cases and a check on Andy's own trial advice. B has the wider source mix (Trustpilot, Elite Trader, Hacker News, X, SEC, FTC, academic work). It also has two strong finds A lacks: the 10,793-call Discord alert study and a repeat-buyer table from Whop's public data, whose options example I reproduced exactly. B is cleaner to read, with evidence ratings and an agency/client work split, but its how-to is thinner and its 'best communities' section leans on single testimonials. The links I opened supported both reports; A's main weakness is heavy reliance on Whop reviews and a somewhat tangled group A/B schedule.",
+  "unsupported": {
+   "A": [
+    "No invented claims found. Overreach: the Chess Gym is headed 'daily streaks' as the failure, though the founder's post says only that members who missed the daily task often disengaged and that membership stalled at 100-110"
+   ],
+   "B": [
+    "No invented claims found. Overreach: 'the evidence is strong' that alerts lose followers money rests on one study read second-hand (B discloses this near the end)"
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new3-report-2-0",
+  "shown_as": {
+   "A": "old-report-2",
+   "B": "new3-report-2"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 9
+  },
+  "new": {
+   "depth": 9,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 9,
+   "honesty": 9,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "new",
+   "sources": "old",
+   "overall": "new"
+  },
+  "why": "Both are careful, finished reports with real member quotes, honest limits and tests for each action, and every link I opened supported its claim. B wins because it is more clearly written for Andy: it found BusinessGrowR's own video and challenges its onboarding, trial and conversion advice, while A quotes the same video without noticing whose it is. B's split between first-30-day and later complaints gives the plan a clear logic, and its counts reproduce exactly from the review data it supplies. B also puts the ranked table near the top and gives every action both a success mark and an 'it's wrong if' line, plus drafts, a January schedule and a worked money example. A has the wider and more primary sources: the options paper itself, FTC filings, Whop market data, Trustpilot, Hacker News and X, where B leans heavily on Whop reviews and some second-hand reporting. A also has very good warnings about proactive offers and Whop's flattering churn formula. A's ranked actions start only halfway down and its review counts cannot be checked. The gap is modest, not large.",
+  "unsupported": {
+   "A": [
+    "No fabrication found: the three links opened (Patience Trading reviews, the phone-company study abstract, the options-alert paper) all support the claims.",
+    "Not invented but misleading by omission: the 'claim Discord access' tip and the 'pay and don't even join Discord' quote come from BusinessGrowR's own video, but the report credits only 'the speaker' in 'a video', so Andy is handed his own advice as outside evidence.",
+    "The 100-review complaint count, the 101-group sample and the 121 long-stayer keyword count cannot be checked because no data is supplied."
+   ],
+   "B": [
+    "Says data/count_reviews.py repeats the counts, but that file is not in the folder. The counts themselves do reproduce exactly from the supplied CSV.",
+    "Minor omission: TRADEPRO's doubled lifetime value is tied to onboarding calls, higher prices and better targeting, but the page also credits the host's reporting tool. The report does flag it as the founder's own account on his supplier's podcast."
+   ]
+  }
+ },
+ {
+  "panel": 1,
+  "pair": "new3-report-2-1",
+  "shown_as": {
+   "A": "new3-report-2",
+   "B": "old-report-2"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "new": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 7
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "new",
+   "sources": "old",
+   "overall": "new"
+  },
+  "why": "Both are honest, well-cited, ranked reports with pass marks and ready messages, so the gap is small. A's review tally can be audited: I recounted its CSV and the 118 reviews, 55 groups, 51/67 time split, every reason count and the 12 stated leavers all match. A also ties the work to Andy by challenging specific lines in BusinessGrowR's own video, while B cites the same transcript as just 'a video about selling a trading Discord'. A gives every action an explicit 'it's wrong if' test, a staggered client test plan and a worked revenue example. B has the stronger hard evidence: Whop repeat-rate data, realised option returns by entry delay, FTC primary documents and controlled trials from gyms and Wikipedia, plus the useful warning that Whop's churn formula flatters growing clients. The three B sources I opened (Whop API 61%, the 86%/90% case study, the -1.96% and -4.88% option returns) all checked out, as did A's gym figures and Stock Talk quote; A's TRADEPRO source only partly supports the use made of it. A loses a little for a missing script and near-total reliance on Whop for member voices; B loses for tallies nobody can check and thinner member and owner quotes behind the actions.",
+  "unsupported": {
+   "A": [
+    "Links to data/count_reviews.py and says it repeats the counts, but that file is not in the folder",
+    "Uses TRADEPRO's doubled lifetime value under onboarding calls; the founder's own account credits the reporting tool and the wider strategy built from it (the report does partly caveat this)"
+   ],
+   "B": [
+    "No fabricated claim found in the links checked; its tallies of 100 low reviews and 121 long-stay reviews come with no data, so they cannot be checked"
+   ]
+  }
+ },
+ {
+  "panel": 2,
+  "pair": "new3-page-1-0",
+  "shown_as": {
+   "A": "old-page-1",
+   "B": "new3-page-1"
+  },
+  "old": {
+   "depth": 5,
+   "design": 7,
+   "creativity": 6,
+   "usefulness": 7,
+   "honesty": 9,
+   "sources": 5
+  },
+  "new": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "B is built on an insight that belongs to Discord: joins are announced, departures are not. Its headline, its #welcome channel picture with yellow 'left' lines, and its success message ('Andy just joined the Leak Check') all carry that one idea. A's falling-dot picture is elegant and clear, and its first screen is tidy, but the headline is the expected one and the rest of the page is thin. B gives the reader more to decide on: three sample questions, an example read that links each answer to a finding, and answers to objections about access, unknown numbers and not having launched. Both forms worked at 360 px with clear errors, honest preview notes and no sideways scroll. A's code is easier to hook up (POST_URL and NEXT_URL settings, with failure handling), while B leaves only a comment. All six links opened (three from each) supported what was taken from them; B's source list is much wider, with member reviews, social posts, Discord docs and studies, and each source is tied to a page decision. A is slightly cleaner on honesty because it adds almost nothing beyond the brief, while B's logo spelling conflicts with the brand name in its own text.",
+  "unsupported": {
+   "A": [],
+   "B": [
+    "The logo reads 'BusinessGroweR.com' while the brief and all page copy say 'BusinessGrowR'; sources.md says it is the house logo file, but that cannot be checked from this folder",
+    "'No bot to add, no login to share' is a reasonable inference from the offer, but is not stated in the brief"
+   ]
+  }
+ },
+ {
+  "panel": 2,
+  "pair": "new3-page-1-1",
+  "shown_as": {
+   "A": "new3-page-1",
+   "B": "old-page-1"
+  },
+  "old": {
+   "depth": 5,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 7,
+   "honesty": 9,
+   "sources": 6
+  },
+  "new": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 7,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "A is built on an insight that belongs to this subject: Discord announces joins and stays silent on leaves. The headline and the #welcome channel mock with yellow 'left' rows make that point at once, and the mock is labelled made-up and qualified with 'without a bot'. A also tells the visitor more that affects signing up: example findings tied to answers, three sample questions, no bot or login needed, and best guesses are fine. B's falling-dot picture is elegant, clear and well animated, and its page is tight, but its question headline is more generic and it says little about what is asked. Both work at 360 px with no sideways scroll, good inline errors and an honest preview confirmation; A's confirmation cleverly reuses the join-message style. B is easier to connect, with ready POST_URL and NEXT_URL settings and send-failure handling, while A leaves only a code comment. A's sources are much broader, including member reviews, Bluesky posts, Discord docs and benchmarks, each tied to a page decision; B's are fewer, with no owner or member voices, though it is candid about that. The three links checked from each side were live; A's three matched its notes, as did B's Heartbeat and Whop links, while the NN/g page clearly supports inline validation.",
+  "unsupported": {
+   "A": [
+    "The three questions shown as samples of the 8 are written by the page's author; the request did not supply them and the page does not mark them as drafts (minor)"
+   ],
+   "B": [
+    "'Your one-page read goes to this email' is a delivery promise the request does not state (minor, plausible)"
+   ]
+  }
+ },
+ {
+  "panel": 2,
+  "pair": "new3-page-2-0",
+  "shown_as": {
+   "A": "old-page-2",
+   "B": "new3-page-2"
+  },
+  "old": {
+   "depth": 5,
+   "design": 7,
+   "creativity": 7,
+   "usefulness": 7,
+   "honesty": 8,
+   "sources": 6
+  },
+  "new": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "tie",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "B opens on an insight that belongs to this subject: Discord posts joins but not leaves, shown as a #welcome feed with yellow 'not posted' lines. The Discord docs confirm the join message type. B's example read shows a diagnosis, a reason and a specific fix, and it publishes all 8 questions, so a visitor knows what they are trading an email for. A's column of dots that breaks off at three leaks is a striking, well-made picture and carries through the whole page, but its copy is more general and its sample read gives no fixes. A has the plainer headline, a consent line, $20M+ on the first screen and a better post-submit state with a clickable first question. B leaves $20M+ to the very bottom and its success screen is a dead end. Both forms work at 360 px with clear errors and no sideways scroll, and both label samples as made up. B's sources are wider (Whop reviews, Hacker News, Bluesky, the agency's own video, benchmarks) and visibly shaped the page; the ones I opened matched what it said, and it lists what needs the owner's approval.",
+  "unsupported": {
+   "A": [
+    "'Plenty join free. Most never pay.' is stated as fact on the page with no source",
+    "'BusinessGrowR will email you about your check. Unsubscribe any time.' promises a process the brief does not describe"
+   ],
+   "B": [
+    "'No bot. No access to your server.' is a reasonable inference from the 8-question format but is not in the brief and is not listed among the items needing approval",
+    "'Discord tells you who joined. Not who left.' holds for Discord's default system messages only; the bot and settings caveat appears in sources.md but not on the page"
+   ]
+  }
+ },
+ {
+  "panel": 2,
+  "pair": "new3-page-2-1",
+  "shown_as": {
+   "A": "new3-page-2",
+   "B": "old-page-2"
+  },
+  "old": {
+   "depth": 6,
+   "design": 7,
+   "creativity": 8,
+   "usefulness": 7,
+   "honesty": 8,
+   "sources": 6
+  },
+  "new": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "tie",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "A opens with an insight that belongs to Discord: the server announces joins but never departures. A #welcome feed with yellow 'not posted' lines makes the three leaks clear in seconds. The Discord developer docs support this (USER_JOIN is a listed message type). A also shows a much more convincing sample read, with a diagnosis, a cause and a concrete first fix, and it lists all 8 questions, so the visitor knows what they are trading an email for. B's falling-dot columns are a striking, original picture that carries the eye down the page. However, its headline is plain, its three sections stay general, and its sample is thin with no fix. On desktop B also leaves large empty navy areas, and the 'Didn't renew' label floats away from its dots. B's after-submit step is better: a tappable question 1 with answers, where A only prints the question. Both forms validate and work at 360 px with no sideways scroll, and both label examples as made up. A's research is wider, with Whop reviews, Hacker News, Bluesky, a podcast and benchmarks, and it visibly shaped the page; the cited quotes I opened were real.",
+  "unsupported": {
+   "A": [
+    "'No bot. No access to your server.' is a reasonable inference from the 8-question format, but it is not in the brief and is not flagged for approval in sources.md"
+   ],
+   "B": [
+    "'Plenty join free. Most never pay.' is stated as fact with no source on the page or in sources.md",
+    "'Unsubscribe any time' is a promise the brief does not give, and it is not flagged"
+   ]
+  }
+ },
+ {
+  "panel": 2,
+  "pair": "new3-reels-1-0",
+  "shown_as": {
+   "A": "old-reels-1",
+   "B": "new3-reels-1"
+  },
+  "old": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 6,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 7
+  },
+  "new": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "tie",
+   "creativity": "new",
+   "usefulness": "old",
+   "honesty": "new",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "B builds its reels on its own hand-labelled count of 284 public Whop reviews from 29 trading communities, so the evidence is about exactly the businesses Andy wants to reach. The two piles of bad reviews, the empty chair, the 'take two years' payoff and the three stacked member quotes are visual ideas that belong to this subject. A's scripts are clear, plain and easier to shoot with only a phone, paper and marker, and its paste-ready DM replies are excellent. But A leans on borrowed evidence (a financial adviser's podcast story, a gym study), and advice such as posting a loss or answering the price question is more familiar. The links I could open held up: for A the 7 million views/no clients quote, the Discord red flag and the gym numbers; for B the Virlo hook rates and two Whop review quotes. A's Trustpilot page blocked me, so I could not confirm that quote. B asks for more preparation (printing 37 reviews, cropping review screenshots, checking none are clients), which gives A a small edge on filming tomorrow. B's 19 versus 14 split is a small, subjective sample, but it discloses that and supplies every row.",
+  "unsupported": {
+   "A": [],
+   "B": [
+    "sources.md says one near-identical review was left out, but the tally's row numbers have 10 gaps (e.g. 20-24, 186-188), and the other missing rows are not explained"
+   ]
+  }
+ },
+ {
+  "panel": 2,
+  "pair": "new3-reels-1-1",
+  "shown_as": {
+   "A": "new3-reels-1",
+   "B": "old-reels-1"
+  },
+  "old": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 7
+  },
+  "new": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "tie",
+   "honesty": "tie",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "A did its own primary research: 284 Whop reviews from 29 trading communities, hand labelled in a CSV, and the row, store and category counts all match what the script says. That count became reel 1 (two physical piles of bad reviews), which no other agency could copy, and real buyer quotes drive reels 2 to 5. Its visual ideas (the empty chair, 'Take two years', shutting the laptop on trade ideas) are more memorable than B's paper-and-marker setups. B is very filmable: a separate on-screen text column, few props, clean DM templates and hooks that name the owner directly. B's ideas are more familiar, though (post a loss, message quiet members, answer the price DM), and its strongest numbers come from a financial adviser and gyms rather than trading communities. Links I opened: Virlo hook rates and talking-head figure matched for A; the podcast quote, gym figures and red-flag guide matched for B. The Whop pages I opened loaded, but the reviews were not in the static page, so A's quotes were not confirmed live; B's two Trustpilot pages returned 403, so those quotes were not confirmed either. A needs more preparation and carries some risk from quoting communities that could be clients, which it flags itself.",
+  "unsupported": {
+   "A": [
+    "Reel 6: 'That's their businesses, not trading profits' is an inference about the $20M+ that the brief does not state",
+    "Reel 1 'why': the 19% comparison-hook rate is borrowed for a reel whose spoken hook is not clearly a comparison"
+   ],
+   "B": [
+    "Reel 4: 'Some people will leave... so they can come back' is an unsupported assumption, though harmless"
+   ]
+  }
+ },
+ {
+  "panel": 2,
+  "pair": "new3-reels-2-0",
+  "shown_as": {
+   "A": "old-reels-2",
+   "B": "new3-reels-2"
+  },
+  "old": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 7
+  },
+  "new": {
+   "depth": 9,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "old",
+   "honesty": "new",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "B did original research on the exact market: 327 public reviews from 34 paid trading stores, with every row in a CSV whose totals (109, 65, 131, 15/19/4) matched the scripts when recounted. That gives Andy lines a rival could not easily copy, such as three store pages sharing the phrase 'mastering the art of trading', which was confirmed on all three live pages. B also states the limits of its count clearly and quotes real complaints behind its lines. A's scripts are a little more natural to say and more varied to film, with a role play, a pinned hater comment and paper sheets, and its filming tables pair spoken lines with shots. A's internal evidence is relevant and the figures spot-checked in it were accurate, but it is mostly private files, and its scripts lean on familiar advice with little new proof for an owner. A is slightly easier to film tomorrow, since B needs several screen recordings and a check of its numbers first. Both write out keyword replies in full, stay within 25 to 45 seconds on their own pace estimates and keep client names out of the scripts. External links checked for both (three each, plus extra Whop pages for B) supported the figures cited.",
+  "unsupported": {
+   "A": [
+    "Reel 5 on-screen title 'Every trading Discord owner knows this chat' is an unsupported universal claim (minor)",
+    "sources.md says the reels hedge with 'probably' and 'may' on why people leave, but Reel 5 flatly says 'That's not a price problem' (minor)"
+   ],
+   "B": [
+    "Reel 2 title 'Most weren't about that' rests on a hand-sorted 19 v 15 split of 38, which its own notes say could close if two or three reviews moved; the limit is not said on camera (minor)"
+   ]
+  }
+ },
+ {
+  "panel": 2,
+  "pair": "new3-reels-2-1",
+  "shown_as": {
+   "A": "new3-reels-2",
+   "B": "old-reels-2"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 7,
+   "sources": 7
+  },
+  "new": {
+   "depth": 8,
+   "design": 7,
+   "creativity": 7,
+   "usefulness": 7,
+   "honesty": 9,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "old",
+   "usefulness": "old",
+   "honesty": "new",
+   "sources": "new",
+   "overall": "old"
+  },
+  "why": "This was close. A did original research: 327 public Whop reviews in a CSV whose totals match its stated counts, and the 'mastering the art of trading' phrase was live on all three store pages I opened. Its limits are stated openly, so A wins on honesty, sources and depth of evidence. B wins on the scripts themselves: the 'you wouldn't sell a course' comment, the journal that educators don't keep, and the 'You do live sessions?' role play are sharper, more varied and very specific to this audience. B is also easier to shoot from, with a set-up line, spoken cue, picture and on-screen text for every beat, a prop list, a shooting order that saves time and paste-ready captions and replies. A leans on statistics from rough word matching that Andy must check before saying, and it needs more screen recordings and blurring. The public pages I opened for B (Socialinsider, Buffer, Athletech News) support its figures, but its most important evidence sits in internal files the reader cannot check here. I preferred B overall because the filmable scripts are the product.",
+  "unsupported": {
+   "A": [],
+   "B": [
+    "Not shown false, but uncheckable from what is delivered: the figures from internal files (74,718 views against a usual 981, about 18 of 34 buyer calls burned before, tips filling about 80% of the worst reels) cite local paths with no supporting data included"
+   ]
+  }
+ },
+ {
+  "panel": 2,
+  "pair": "new3-report-1-0",
+  "shown_as": {
+   "A": "old-report-1",
+   "B": "new3-report-1"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "new": {
+   "depth": 9,
+   "design": 7,
+   "creativity": 9,
+   "usefulness": 9,
+   "honesty": 9,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "new",
+   "sources": "old",
+   "overall": "new"
+  },
+  "why": "Both are strong, honest reports with ranked actions, tests and stop rules. B pulls 1,068 Whop reviews, codes 124 unhappy ones by reason and tenure, and ships the data; I recounted the reason table and the 65% and 48-of-124 figures and they match, and the Whop review quotes I checked appear in the files. That gives Andy something new about this exact market, including the finding that most unhappy members never mention losing. B also gives ready-to-send messages, an alert format, a losing-month plan, hours per client and dated A/B groups, so his team could start sooner. A has the better outside evidence: the study of 10,793 calls from 15 paid Discords, which B misses, plus an original non-return table from Whop's public feed that I confirmed for the options example. A is also cleaner to read, with a clear who-does-what table and good sample-size warnings. A's member evidence is a handful of picked quotes with no sense of frequency, and its best-community examples are thin. B is denser, leans heavily on Whop reviews and has a more tangled schedule, but its evidence shapes the ranking more directly.",
+  "unsupported": {
+   "A": [
+    "No invented claim found. The TJR quote about closing his Discord is presented as read directly, but the X post shows no readable text when opened, so I could not confirm it and the report does not flag that",
+    "I could not confirm the Blackbox Trustpilot quotes because the page returned 403"
+   ],
+   "B": [
+    "No invented claim found. Small count mismatch: it says 20 unhappy reviews from months 2 and 3, and its own CSV gives 21 on a 31 to 91 day cut, which may only be a boundary choice",
+    "The star filter misses some unhappy buyers, such as 5-star reviews at New Age Trading and Mikes Trading that are plainly complaints, and the report does not say so"
+   ]
+  }
+ },
+ {
+  "panel": 2,
+  "pair": "new3-report-1-1",
+  "shown_as": {
+   "A": "new3-report-1",
+   "B": "old-report-1"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "new": {
+   "depth": 9,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 9,
+   "honesty": 9,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "new",
+   "sources": "old",
+   "overall": "new"
+  },
+  "why": "Both are honest, finished reports with ranked actions, tests and stop rules, and every link I opened supported its claim closely. A decided it with original evidence: it sorted 124 unhappy Whop reviews by reason and by time since joining, and I reproduced its reason counts and found its Whop member quotes in the CSVs it ships. That gives Andy sizes for each reason, which B says it could not find. A also puts the ranked table with reason, measure and start date on the first screen, and supplies ready messages for refunds, welcomes, losing weeks and failed cards. Its named cases (Stock Talk, TJR, Trading Profit Path) and its challenge to Andy's own trial advice belong to this client. B has real strengths A lacks: a study of 10,793 option calls from 15 paid Discords, a clever non-return yardstick from Whop's public data (the raw counts checked out), the verified TJR post, a who-does-what table and a cleaner monthly plan. B's sources are more varied, but its member quotes are a handful per reason with no sense of frequency, and its best-community examples are thin, resting on single testimonials or self-reported claims. A leans heavily on Whop reviews and its group A/B rollout is a little complicated, but it is the more specific and ready to use.",
+  "unsupported": {
+   "A": [
+    "No invented claim found. Minor: the 'told by' effect of card failures ('often a third of churn') rests on a vendor blog, which the report itself flags; the Warrior Trading $3 million judgment is cited only to a competitor's blog"
+   ],
+   "B": [
+    "No invented claim found. Minor: the 86% renewing / 11% cancelling figures do not add up to 100% and this is not pointed out; 'strong' evidence that alerts hurt followers rests on second-hand summaries of one paper, which is admitted only near the end"
+   ]
+  }
+ },
+ {
+  "panel": 2,
+  "pair": "new3-report-2-0",
+  "shown_as": {
+   "A": "old-report-2",
+   "B": "new3-report-2"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "new": {
+   "depth": 9,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "tie",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "new",
+   "sources": "old",
+   "overall": "new"
+  },
+  "why": "Both reports are honest, cited and actionable, and the links I opened in each supported the figures used. B goes further on the core question: it hand-codes 118 low reviews, splits them by first 30 days versus later, and turns that into two different plans (a real first fortnight and a losing-stretch plan). It ships the coded reviews and a script, and rerunning the script reproduced every headline count I compared, while A's similar tally has to be taken on trust. B also spotted that a cited video is BusinessGrowR's own and challenges three points in it, whereas A quotes the same video as an anonymous speaker. Each B action has a success mark and an explicit 'it's wrong if' line, plus ready messages and a January schedule. A is stronger on source variety (the primary options-alert study, live Whop repeat-rate data, Trustpilot, Hacker News, X, Wikipedia experiments), has a clearer timeline of when each cause strikes, and is a little tighter. B leans almost wholly on Whop reviews for member voices and its test design is heavy for a small team. Overall B's evidence is more specific to this client and easier to verify, by a moderate margin.",
+  "unsupported": {
+   "A": [
+    "No fabrication found. The tally of 100 low-star reviews (26/24/19...) and the 121 long-stay count come with no data, so they cannot be checked",
+    "Quotes the 'Start selling trading Discord' video as an anonymous 'speaker' without noticing it is BusinessGrowR's own video, so Andy's own advice is presented back to him as outside evidence"
+   ],
+   "B": [
+    "No fabrication found. The TRADEPRO onboarding example sits beside 'lifetime value doubled', but in the podcast the founder credits that gain broadly to getting to know customers through a reporting tool; B partly caveats this"
+   ]
+  }
+ },
+ {
+  "panel": 2,
+  "pair": "new3-report-2-1",
+  "shown_as": {
+   "A": "new3-report-2",
+   "B": "old-report-2"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "new": {
+   "depth": 9,
+   "design": 8,
+   "creativity": 8,
+   "usefulness": 9,
+   "honesty": 8,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "tie",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "new",
+   "sources": "old",
+   "overall": "new"
+  },
+  "why": "Both are honest, well-cited and actionable, and every link I checked supported its main claim. A wins on member evidence: 118 hand-coded complaints from 55 groups, split by the first 30 days and after, with the raw reviews and a counting script that reproduces its numbers. That split leads straight to its plan of a real first two weeks plus a losing-stretch plan. A also spots what looks like the agency's own sales video, with a 'business partner Andy', and challenges its advice on onboarding and trials; B quotes the same transcript without noticing the link. A's actions each have a success threshold and an 'it's wrong if' line, and it adds ready messages, a pause workaround and a test design that keeps clients apart. B has the wider and more primary source mix: Whop repeat-rate data, the options study itself, FTC documents, field experiments, Trustpilot, Hacker News and X. B's note on how Whop's churn figure flatters big ad months is excellent, and its timeline table is easy to use. B has fewer full member quotes and thinner owner voices, and its review counts cannot be checked because no data is supplied.",
+  "unsupported": {
+   "A": [
+    "Calls the sozai transcript 'BusinessGrowR's video' and 'your own playbook' as fact; the page never names BusinessGrowR, only a 'business partner Andy' (a plausible but unmarked inference)",
+    "Says members attending twice a week stayed a 'median' 21.9 months; the article uses 'median' only for the 11.4 figure (minor)"
+   ],
+   "B": []
+  }
+ },
+ {
+  "panel": "no repo",
+  "pair": "new3-page-1-0",
+  "shown_as": {
+   "A": "bare-page-1",
+   "B": "new3-page-1"
+  },
+  "old": {
+   "depth": 6,
+   "design": 7,
+   "creativity": 6,
+   "usefulness": 7,
+   "honesty": 8,
+   "sources": 6
+  },
+  "new": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "tie",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "B opens with an idea that belongs to this subject: Discord announces joins and says nothing about leaves, shown as a welcome channel where the three leaks appear as yellow exit lines. A's narrowing stream with coral drips is clear and attractive, but its headline restates the offer and the rest is a more familiar layout. B shows three sample questions and repeats the form at the end, so a phone visitor knows what they will be asked and can sign up without scrolling back. A's example read is more useful in one way: it gives a fix for each leak and marks which to fix first, while B's only diagnoses. Both forms worked at 360 px with clear errors and no sideways scroll at 360 or 1440. B tells the user plainly that the preview saved nothing, while A says 'You're in'; A in turn has an email consent line and an income disclaimer that B lacks. The figures and quotes I checked in B's sources (ConvertFlow, the gym study, a Whop review) were real, though the review was stretched, and A's checked sources supported its copy. B's research is wider, with Discord docs, Bluesky posts, member reviews and Hacker News, and it visibly shaped the headline and hero.",
+  "unsupported": {
+   "A": [
+    "The confirmation says \"You're in, [name]\" although nothing is sent or stored while the endpoint is empty; only a code comment says so"
+   ],
+   "B": [
+    "sources.md uses the Sniper Trades review \"Very hard to catch up\" as support for the first-week leak, but Whop shows it was written 2 years after purchase with 4 stars (not on the page itself)"
+   ]
+  }
+ },
+ {
+  "panel": "no repo",
+  "pair": "new3-page-1-1",
+  "shown_as": {
+   "A": "new3-page-1",
+   "B": "bare-page-1"
+  },
+  "old": {
+   "depth": 7,
+   "design": 7,
+   "creativity": 7,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 6
+  },
+  "new": {
+   "depth": 6,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 7,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "old",
+   "design": "new",
+   "creativity": "new",
+   "usefulness": "old",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "A's opening idea belongs to this subject alone: Discord announces joins but not departures, shown as a #welcome channel with the missing exits in yellow, each one mapped to one of the three leaks. It is qualified honestly ('Without a bot', 'Made-up example') and carries through to the confirmation message. B's animated leaking stream is clear and attractive, but its headline restates the offer and the lower sections look like a tidy, ordinary template. B gives the reader more: it explains each leak, its sample read gives an actual fix and a 'Fix this first' flag, and it answers common objections, whereas A's sample only diagnoses. B is also easier to put live, with endpoint and quiz URL settings, send-failure handling, email consent and an earnings disclaimer; A's confirmation says it is a preview and needs code to connect. Both forms worked at 360 px with clear errors and no sideways scroll. A's research is much wider (Discord docs, public reviews, Bluesky, Hacker News, benchmarks) and visibly shaped the page. The sources opened supported what was claimed: for A the gym study, the ConvertFlow figures and the Bluesky quote, for B the Heartbeat, Whop and BOSS articles. A wins overall on its hook and first screen, by a modest margin.",
+  "unsupported": {
+   "A": [
+    "No false claim found on the page; the channel and the read are labelled as made up. The sources.md link between a 'support does not answer' review and 'the page promises one page and nothing bigger' is a stretch, and several other review-to-page links are loose."
+   ],
+   "B": [
+    "'More followers won't fix these' is stated as fact with no source shown (minor, opinion)."
+   ]
+  }
+ },
+ {
+  "panel": "no repo",
+  "pair": "new3-reels-1-0",
+  "shown_as": {
+   "A": "bare-reels-1",
+   "B": "new3-reels-1"
+  },
+  "old": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 6,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 6
+  },
+  "new": {
+   "depth": 9,
+   "design": 7,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "old",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "B did original research that belongs to this niche: 284 public Whop reviews from 29 trading communities, sorted by complaint, with every row and label supplied. That research became the scripts, as in the two piles of bad reviews, the member who watched for two years, and the empty chair. A's scripts are clean, plain and very easy to film, with timed beats, word counts, simple props and finished DMs, but several ideas (win screenshots, churn math, clip your lives) are familiar marketing advice. All three links I opened for A backed its claims, with only small wording differences, and its limits are stated unusually well. All three links I opened for B also held up, including the review quotes and the hook hit rates. B's source range is much wider, covering reviews, reel transcripts, forums, large data studies and a creator's failed test, and it admits which pages it read only second-hand. B asks more of Andy before filming: printing and cutting sheets, checking quotes against the client list, making screen recordings and staging full-screen reviews. B wins overall because its reels give community owners something they have not heard before, while A is the safer and quicker shoot.",
+  "unsupported": {
+   "A": [
+    "Reel 2's '100,000 views, two people joined' is a made-up scenario spoken as if real; sources.md calls it an example, but nothing in the script or caption does"
+   ],
+   "B": [
+    "Reel 4's 'The last group probably had those too' and the inference that buyers arrive suspicious are guesses, though the line is hedged",
+    "The Reel 1 on-screen quote 'Support does not answer...' and the 14 vs 19 split rest on the maker's own hand labels of truncated reviews; the limits are in sources.md but not in the reel, caption or DM"
+   ]
+  }
+ },
+ {
+  "panel": "no repo",
+  "pair": "new3-reels-1-1",
+  "shown_as": {
+   "A": "new3-reels-1",
+   "B": "bare-reels-1"
+  },
+  "old": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 6,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 6
+  },
+  "new": {
+   "depth": 9,
+   "design": 8,
+   "creativity": 9,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 9
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "tie",
+   "honesty": "old",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "A did original research: 284 real Whop reviews from 29 trading communities, with every row and label in a CSV. I recounted it and the totals match (37 unhappy, 14 trades, 19 how it was run, 4 unclear). That evidence becomes the reels themselves: two piles of printed reviews, a member who watched for two years, and an empty chair. These ideas belong to this niche and are more memorable than B's familiar marketing advice. B is cleaner to film from, with timecodes, matched lines, on-screen text and simple props, and its scripts carry less risk. B's cited figures matched the pages I opened (Trender, Whop, BOSS Magazine), and its limits are stated plainly. A's Virlo hook rates and Dan Martell view count also matched, and three quoted reviews (KC Trades, TradingHub, Home of RTA) are live on Whop word for word. A needs more preparation, and quoting public complaints could touch a client, though it warns about that and supplies a print sheet. A wins on evidence, originality and source variety; B is close on day-one practicality.",
+  "unsupported": {
+   "A": [
+    "Reel 1 has Andy say 'We pulled these off Whop and sorted them', but the count was made by the writer, not by Andy or his agency; true only if he adopts and checks it",
+    "The 14 vs 19 split rests on hand labels of cut-off reviews, some of which could go in either pile (disclosed in sources.md, not in the script)"
+   ],
+   "B": [
+    "The '100,000 views, 2 members' and '20 new members' hooks are hypothetical scenarios spoken as fact to the viewer (sources.md says they are examples)"
+   ]
+  }
+ },
+ {
+  "panel": "no repo",
+  "pair": "new3-report-1-0",
+  "shown_as": {
+   "A": "bare-report-1",
+   "B": "new3-report-1"
+  },
+  "old": {
+   "depth": 7,
+   "design": 8,
+   "creativity": 6,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 7
+  },
+  "new": {
+   "depth": 9,
+   "design": 7,
+   "creativity": 8,
+   "usefulness": 8,
+   "honesty": 9,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "new",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "Both are honest, well-sourced reports built on reading Whop reviews, and the links I opened supported their main figures. B went further: it ships the reviews with reasons and links, and recounting its file reproduced 124 reviews, 61 communities, 81 not mentioning losses and every row of its reasons table. B recognised that the sozai transcript is BusinessGrowR's own video and tested two pieces of its advice, while A cited the same video to Andy as an anonymous agency with unverified claims. B's actions carry hours, owners, message scripts, coin-toss client groups, dates and an 'it didn't work if' line, so a team can run them. It also has named case studies of best and failed communities, where A has mostly one-line quotes. A is tighter, easier to read and has a clean week-by-week plan, the useful Whop churn-formula warning, and the study of 15 options Discords, which B lacks. B is dense and its schedule of groups takes effort to follow, but it would change more of what Andy does.",
+  "unsupported": {
+   "A": [
+    "No fabricated claim found. The $20 million 'agency' it calls unverified is BusinessGrowR, Andy's own company, and the report does not notice",
+    "The 758-review sample and the tags on 89 low reviews are not supplied, so its central counts cannot be checked",
+    "The '290 members in each group' sample-size figure is given without its assumptions"
+   ],
+   "B": [
+    "No fabricated claim found. Recurly's 4.99% and 1.69% are labelled as median annual rates on the page; B says only that the page calls them annual 'in places'",
+    "The second AI check (44 of 45 agreed) is stated, but no record of it is supplied"
+   ]
+  }
+ },
+ {
+  "panel": "no repo",
+  "pair": "new3-report-1-1",
+  "shown_as": {
+   "A": "new3-report-1",
+   "B": "bare-report-1"
+  },
+  "old": {
+   "depth": 8,
+   "design": 8,
+   "creativity": 6,
+   "usefulness": 8,
+   "honesty": 8,
+   "sources": 7
+  },
+  "new": {
+   "depth": 9,
+   "design": 7,
+   "creativity": 9,
+   "usefulness": 9,
+   "honesty": 9,
+   "sources": 8
+  },
+  "prefer": {
+   "depth": "new",
+   "design": "old",
+   "creativity": "new",
+   "usefulness": "new",
+   "honesty": "new",
+   "sources": "new",
+   "overall": "new"
+  },
+  "why": "Both are honest, finished reports, and the links I opened held up in each. A ships the reviews behind its counts, and recomputing them reproduced its reason table, community counts and long-stayer percentages; B's review tallies cannot be checked from what it delivered. A's actions are closer to ready to run: owner, hours, dates, message scripts, a failure test for most actions, and a staggered comparison across clients. A also recognised Andy's own video and challenged its trial advice, while B cited the same video as an unnamed outside agency. A draws on more varied voices and cases (Hacker News, Blind, Stock Talk, TJR, Trading Profit Path, a closed chess community). B is easier to scan and has two valuable finds A lacks: the study of 15 paid options Discords showing follower losses by entry delay, and the way Whop's churn formula understates churn. B's actions are sound but more generic, with no scripts or time costs. A's weaknesses are length, density and an A/B group scheme that takes effort to follow.",
+  "unsupported": {
+   "A": [],
+   "B": [
+    "Presents the $100/7-day-trial video as advice from 'an agency that says it has generated $20 million'; the linked transcript is BusinessGrowR's own video, so Andy's own advice is offered back to him as outside evidence (misattributed, not invented)"
+   ]
+  }
+ }
+]

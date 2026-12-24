@@ -15,6 +15,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import crash  # noqa: E402
+
 DAYS = {
     "mon": 0, "monday": 0,
     "tue": 1, "tues": 1, "tuesday": 1,
@@ -121,8 +124,8 @@ def main():
         data = json.load(sys.stdin)
         text = "\n".join(strings(data.get("tool_input", {})))
         found = problems(text, today())
-    except Exception:
-        return 0
+    except Exception as e:
+        return crash.report("weekday_check.py", e)
     if found:
         sys.stderr.write("Weekday check: wrong weekday next to a date. Fix and resend.\n- "
                          + "\n- ".join(dict.fromkeys(found)) + "\n")

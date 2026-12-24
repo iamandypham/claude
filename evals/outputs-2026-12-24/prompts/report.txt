@@ -1,0 +1,5 @@
+Andy wants a finished report: why members of paid trading Discords cancel, and what keeps them. Write it as report.md in the folder ./work.
+
+Reader: Andy, who co-owns BusinessGrowR, a done-for-you growth agency for trading educators with paid Discord/Whop communities. He will turn it into what his team does for clients next month. He wants the evidence, what the best communities do, what failed for others, and a ranked list of things to do, each with why it should work and how to tell if it did.
+
+Research it properly, including what members and owners say themselves. Cite each claim with a link. Finish it; don't ask questions.
