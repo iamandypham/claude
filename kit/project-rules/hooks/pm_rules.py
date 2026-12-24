@@ -339,8 +339,9 @@ def main():
                        cards=card_ids(path) if tool == RESOLVE else (),
                        turn=turn_uses(path) if tool in TURN_END else None,
                        usage=own_usage(path) if tool == "mcp__claude-code-remote__send_later" else None)
-    except Exception:  # fail open on our own bugs
-        return 0
+    except Exception as e:  # our own bugs don't block, but they are said
+        print("pm_rules.py crashed, rules not checked: %s: %s" % (type(e).__name__, str(e)[:200]), file=sys.stderr)
+        return 1
     if reason:
         print(reason, file=sys.stderr)
         return 2

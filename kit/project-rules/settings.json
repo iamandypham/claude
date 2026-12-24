@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/weekday_check.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/weekday_check.py\"; [ -f \"$f\" ] && exec python3 \"$f\"; echo \"rule not running, file missing: $f\" >&2; exit 1",
             "timeout": 10
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/pm_rules.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/pm_rules.py\"; [ -f \"$f\" ] && exec python3 \"$f\"; echo \"rule not running, file missing: $f\" >&2; exit 1",
             "timeout": 300
           }
         ]
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_first.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_first.py\"; [ -f \"$f\" ] && exec python3 \"$f\"; echo \"rule not running, file missing: $f\" >&2; exit 1",
             "timeout": 10
           }
         ]
@@ -37,7 +37,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_first.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_first.py\"; [ -f \"$f\" ] && exec python3 \"$f\"; echo \"rule not running, file missing: $f\" >&2; exit 1",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/plan_first.py\"; [ -f \"$f\" ] && exec python3 \"$f\"; echo \"rule not running, file missing: $f\" >&2; exit 1",
             "timeout": 10
           }
         ]

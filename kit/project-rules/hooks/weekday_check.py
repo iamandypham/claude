@@ -121,8 +121,9 @@ def main():
         data = json.load(sys.stdin)
         text = "\n".join(strings(data.get("tool_input", {})))
         found = problems(text, today())
-    except Exception:
-        return 0
+    except Exception as e:
+        print("weekday_check.py crashed, dates not checked: %s: %s" % (type(e).__name__, str(e)[:200]), file=sys.stderr)
+        return 1
     if found:
         sys.stderr.write("Weekday check: wrong weekday next to a date. Fix and resend.\n- "
                          + "\n- ".join(dict.fromkeys(found)) + "\n")
