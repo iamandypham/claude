@@ -4,6 +4,7 @@
 answer, and about ten of them posted the same note. Plain "saved, no reply needed" answers now wake nobody and are not listed;
 for the rest a session claims the answer first (one winner per claim: test_routine_claim).
 """
+import datetime
 import os
 import sys
 import unittest
@@ -101,6 +102,54 @@ class BridgeNotes(unittest.TestCase):
             res = n8n_node.run(n8n_node.code(WF, "Result"), nodes={"Wake Target": [prep(r)]},
                                input_items=[{"claude_code_session_id": "cse_1"} if want != "quiet" else {"id": 1}], now_ms=NOW)[0]
             self.assertTrue(res["wake"].startswith(want), res["wake"])
+
+
+HOUR = 3_600_000
+
+
+def stamp(ms):
+    return datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def opened(ages_h, project="bg-marketing"):
+    """The list a session reads, with open requests of these ages in hours: Format List, then Once Per Request."""
+    rows = [dict(row("", status="new", n=i), asked_at=stamp(NOW - int(a * HOUR)), answered_at=None) for i, a in enumerate(ages_h)]
+    base = {"for_project": project, "projects": ["bg-marketing", "bg-clone"]}
+    got = n8n_node.run(n8n_node.code(WF, "Format List"), input_items=[{}], now_ms=NOW,
+                       nodes={"Normalize": [base], "Get Open Requests": rows or [{}]})
+    return got[0], n8n_node.run(n8n_node.code(WF, "Once Per Request"), input_items=got, now_ms=NOW)[0]
+
+
+def sent(to):
+    r = {"req_id": "CB-20261224000000-t0", "from_project": "x", "to_project": to, "task": "Do it.", "context": "", "reply_thread": ""}
+    return n8n_node.run(n8n_node.code(WF, "Prep Send Out"), nodes={"Check Send": [r]}, now_ms=NOW)[0]["wake_text"]
+
+
+@needs_node
+class OneRelay(unittest.TestCase):
+    """BRIDGE-ONE-RELAY (dreaming 271): CB-20261223153624-8e7mn was passed to the coordinator about 11 times in 21 hours."""
+
+    def test_the_8e7mn_wakes_share_one_claim_key_for_a_day(self):
+        keys = [opened([a])[1]["requests"][0]["claim_run_key"] for a in (0, .4, .5, 2, 9, 11.5, 20.8, 23.99, 24, 25, 72)]
+        self.assertEqual(keys, ["CB-20261224000000-t0"] * 8 + ["CB-20261224000000-t0-24h"] * 3)
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.lists(st.floats(0, 200), min_size=1, max_size=6))
+    def test_nothing_is_hidden_or_changed_and_each_request_has_its_own_key(self, ages):
+        before, after = opened(ages)
+        keys = [r.pop("claim_run_key") for r in after["requests"]]
+        self.assertEqual(len(set(keys)), len(ages))
+        self.assertIn('routine_key "bridge-request"', after.pop("requests_note"))
+        self.assertEqual(after, before)
+
+    def test_empty_and_clone_lists_are_untouched(self):
+        for args in (([],), ([1], "bg-clone"), ([], "bg-clone")):
+            before, after = opened(*args)
+            self.assertEqual(after, before)
+
+    def test_the_wake_text_uses_the_same_first_key(self):
+        self.assertIn('run_key "CB-20261224000000-t0"', sent("bg-marketing"))
+        self.assertNotIn("claim_routine_run", sent("bg-clone"))
 
 
 if __name__ == "__main__":
