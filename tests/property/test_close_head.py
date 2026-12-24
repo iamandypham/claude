@@ -1,6 +1,6 @@
 """Property tests for the Close head (house-rules/scripts/close_head.py; swarm build 14 Dec 2026).
 Rule ids: CH-PAID, CH-RATE, CH-GRADE, CH-COVER, CH-NEAR, CH-LEVERS, CH-RUBRIC, CH-DECIDER, CH-FIT, CH-DECIDE, CH-SEND,
-CH-ANDY, CH-REPRATE, CH-RULES, CH-RULES-AUDIENCE.
+CH-REMIND, CH-REPRATE, CH-RULES, CH-RULES-AUDIENCE.
 """
 import datetime as dt
 import os
@@ -121,13 +121,17 @@ class Near(unittest.TestCase):
         self.assertEqual(len(v["near_misses"]), len(want))
         win = [c for c in calls if 0 < (DAY - dt.date.fromisoformat(c["call_date"])).days <= 30 and c["showed"]]
         unmatched_ok = not win or sum(c["cash"] is None for c in win) / len(win) <= 0.10
-        self.assertEqual(v["card_allowed"], bool(want) and unmatched_ok)
-        self.assertEqual(v["card_question"] is not None, v["card_allowed"])
+        self.assertEqual(v["reminder_queue"], v["near_misses"] if unmatched_ok else [])
+        self.assertFalse(v["card_allowed"])
+        self.assertIsNone(v["card_question"])
 
-    def test_pending_card_blocks(self):
+    def test_reclose_never_asks_andy(self):
+        """CH-REMIND (Andy 24 Dec): re-close texts go to the 9:55 AM reminder, never to an approval card."""
         c = {"call_date": "2026-12-12", "showed": True, "fit": True, "money_stated": True, "wants_now": True, "cash": 0.0}
-        self.assertTrue(run([c])["card_allowed"])
-        self.assertFalse(run([c], pending_card=True)["card_allowed"])
+        for pending in (False, True):
+            v = run([c], pending_card=pending)
+            self.assertEqual(len(v["reminder_queue"]), 1)
+            self.assertFalse(v["card_allowed"])
 
 
 class Send(unittest.TestCase):
@@ -136,7 +140,7 @@ class Send(unittest.TestCase):
         v = run(calls, open_decisions=[{"since": "2026-12-04", "what": "$1K refundable deposit"}])
         self.assertFalse(v["sends_allowed"])
         for m in v["moves"]:
-            self.assertTrue(m["gated"])
+            self.assertEqual(m["gated"], m["move"] != "re-close drafts")  # CH-REMIND: closers send these, no approval
             p = m["projection"]
             self.assertTrue(p["short"] and p["long"] and p["because"])
         self.assertTrue(any("deposit" in a for a in v["morning_asks"]))
@@ -219,11 +223,11 @@ class Truth(unittest.TestCase):
     """CH-MATCH / CH-TRUTH (Andy 14 Dec 03:43Z: never decide on data missing half the picture)."""
     near = {"call_date": "2026-12-12", "showed": True, "fit": True, "money_stated": True, "wants_now": True, "cash": 0.0}
 
-    def test_low_health_or_cash_conflict_no_card(self):
-        self.assertTrue(run([self.near])["card_allowed"])
-        self.assertFalse(run([self.near], health=25)["card_allowed"])
+    def test_low_health_or_cash_conflict_queues_nothing(self):
+        self.assertTrue(run([self.near])["reminder_queue"])
+        self.assertFalse(run([self.near], health=25)["reminder_queue"])
         fresh = dict(VERIFIED["freshness"], cash="conflict")
-        self.assertFalse(run([self.near], freshness=fresh)["card_allowed"])
+        self.assertFalse(run([self.near], freshness=fresh)["reminder_queue"])
 
     def test_unmatched_prospect_is_not_a_near_miss(self):
         v = run([dict(self.near, prospect_matched=False)])

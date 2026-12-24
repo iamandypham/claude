@@ -20,7 +20,7 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
               [Close→Data] card: those calls are invisible to grading (Jay's notetaker missed 83 meetings).
   CH-NEAR     near-miss = closable (showed, trading fit, money stated before price; timing is an objection, CH-CLOSABLE), unpaid, call within
               NEAR_DAYS, not marked final no, and no recorded follow-up call. Listed with its stopper. Re-close messages
-              are DRAFTS; sending needs Andy or Louis (gated).
+              are never sent by the head: they go in the sales team's 9:55 AM ET reminder (CH-REMIND).
   CH-LEVERS   per closer, on closable calls in the window (20+, SW-SAMPLE): rate of each lever from the deep dive and Dec read:
               objection isolated, pitch tied to discovery, link or deposit live on the call, decider on the call, and
               shown written agreement on $20K+/mo operator calls. A lever under LEVER_MIN = a coaching DRAFT for the
@@ -63,7 +63,11 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
               (hidden from the sales team), never #sales-team or the 8 AM brief / 8:20 scorecard / 10 AM sheet. A rule past its review date = a MORNING ASK with its kill number (R5).
   CH-SEND     sends_allowed is always false: the Close head never messages leads or clients and never sends coaching
               or commitments to closers itself (hook H2 blocks send tools in close-head runs).
-  CH-ANDY     one card per run, only when there are near-misses with drafts and no Close head card is pending.
+  CH-REMIND   (Andy 24 Dec 2026: "in the future just automate a reminder to sales team channel at 9:55 ET") re-close
+              texts never ask Andy or Louis for a yes: each near-miss in reminder_queue becomes a row in the n8n table
+              sales_followup_reminders, posted to #sales-team Mon-Fri 9:55 AM ET by n8n xou9RgprQYiIc1Ge; the closer
+              sends it. Nothing is queued while the data is held (a payer must never be on the list). Price, terms and
+              who we take on still go to Andy or Louis. card_allowed is always false (replaces CH-ANDY).
   SW-*        joint cards, answers, run card, research, memory, onboarding, projections: swarm.py.
 
 Usage: close_head.py check <inputs.json> [verdict.json]
@@ -93,7 +97,6 @@ RECLOSE_RATE = 0.10  # estimate: share of near-misses a dated re-close turns int
 UNMATCHED_MAX = 0.10  # estimate (14 Dec)
 LEVERS = ("objection_isolated", "pitch_tied_to_discovery", "link_live", "decider_on_call")
 OPERATOR_LEVER = "shown_agreement"  # only on $20K+/mo operator calls
-CARD_QUESTION = "[Close head] Approve these re-close drafts? (Andy or Louis)"
 # Fields the n8n builder owns in each call of the stamped close record (CH-TRUTH): a grade can never change these.
 BUILDER_CALL_KEYS = frozenset({"call_id", "call_date", "showed", "closer", "recorded", "callix_call_id", "cash",
                                "payment_id", "payment_ids", "followup_recorded", "prospect_matched", "rubric_score",
@@ -385,7 +388,7 @@ def decide(inp):
                          "stopper": c.get("stopper") or "unknown", "followup_dated": bool(c.get("followup_dated"))})
     near.sort(key=lambda x: x["call_date"], reverse=True)
     if near:
-        moves.append({"move": "re-close drafts", "gated": True, "n": len(near),
+        moves.append({"move": "re-close drafts", "gated": False, "n": len(near),
                       "projection": projection_reclose(len(near), cpd or 0.0)})
 
     # CH-LEVERS + CH-RUBRIC (coaching drafts, never sent by the head)
@@ -474,7 +477,6 @@ def decide(inp):
     if unknown_pay:
         flags.append(f"CH-PAID: {len(unknown_pay)} held calls have no payment lookup; check list_payments before trusting the rate")
 
-    allowed = bool(near) and not inp.get("pending_card")
     tg = truth_gate.gate(inp, truth_gate.HEAD_CHECKS["close"])
     unmatched = [c for c in hw if not matched(c)]
     unmatched_share = len(unmatched) / len(hw) if hw else 0.0
@@ -483,9 +485,8 @@ def decide(inp):
         hold.append(f"CH-MATCH: builder cash is {(inp.get('freshness') or {}).get('cash', 'missing')}, not verified")
     if unmatched_share > UNMATCHED_MAX:
         hold.append(f"CH-MATCH: {len(unmatched)} of {len(hw)} held calls (30d) have no payment match")
-    if allowed and hold:
-        held_moves.append({"rule": "CH-ANDY", "held_because": hold})
-        allowed = False
+    if near and hold:
+        held_moves.append({"rule": "CH-REMIND", "held_because": hold})
     if hold:  # review 14 Dec: hand-offs to other heads (fit, decider) are moves too; only Data-bound cards go out
         for card in [w for w in wanted if w.get("to") != "data-head"]:
             wanted.remove(card)
@@ -505,14 +506,14 @@ def decide(inp):
         "qualified_share": qualified, "grade": grade, "coverage_14d": coverage, "levers": levers, "rubric": rubric,
         "truth_gate": tg, "held": held_moves, "unmatched_30d": len(unmatched),
         "data_first": truth_gate.data_first("close-head", hold, held_moves),
-        "near_misses": near, "rules_in_force": rif, "moves": moves, "morning_asks": asks, "sends_allowed": False,
+        "near_misses": near, "reminder_queue": [] if hold else near, "rules_in_force": rif, "moves": moves, "morning_asks": asks, "sends_allowed": False,
         "hq_cards": cards, "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "run_card": f"[Close run {inp['date']}]", "flags": flags,
         "research_required": swarm.stuck("close-head", cash_history(calls, day), inp.get("changes", []), inp["date"],
                                          has_move=bool(moves), current=cash_30d),
         "memory_pages": [swarm.MEMORY["close-head"], swarm.MEMORY["shared"]],
         **swarm.onboarding("close-head"),
-        "card_allowed": allowed, "card_question": CARD_QUESTION if allowed else None,
+        "card_allowed": False, "card_question": None,
     }
 
 
