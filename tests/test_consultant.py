@@ -178,6 +178,18 @@ class Verdict(Base):
     def test_builder_cannot_write_the_verdict(self):
         self.assertIn("CJ-AUTHOR", " ".join(self.judged(verdict(), author=None)))
 
+    def test_looking_at_the_verdict_is_not_writing_it(self):
+        self.assertEqual(self.judged(verdict()), [])
+        v = os.path.join(self.job, "verdict-1.json")
+        for cmd, want in (("sleep 20; ls " + v + "; python3 -c 'print(json.dumps(x))'", "helper"), ("a=1\ncat " + v + " | tee y", "helper"),
+                          ("cat x > " + v, "builder"), ("cat a | tee " + v, "builder"), ("ls " + v + "; sed -i s/a/b/ " + v, "builder"),
+                          ("python3 - <<E\njson.dump(x, open('" + v + "', 'w'))\nE", "builder")):
+            self.ran()
+            with open(os.path.join(self.logs, "s.jsonl"), "a") as f:
+                f.write(json.dumps({"sessionId": "S", "isSidechain": False, "message": {"content": [
+                    {"type": "tool_use", "id": "look", "name": "Bash", "input": {"command": cmd}}]}}) + "\n")
+            self.assertEqual(C.evidence(self.job, "verdict-1.json", {})[1], want, cmd)
+
     def test_verdict_has_to_hold_together(self):
         must = {"must": True, "problem": "Text is tiny", "evidence": "22 px at full size", "source": 1, "fix": "Set it at 48 px or cut it"}
         r = research(self.d)
