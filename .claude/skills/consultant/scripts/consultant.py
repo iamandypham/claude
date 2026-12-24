@@ -7,7 +7,8 @@ the same ("agents reliably skew positive when grading their own work"), and judg
 they hold their own answer first (arXiv 2509.19880, 2503.05061).
 
 usage:
-  consultant.py new --topic TOPIC --ask "the request in the owner's words, who it's for" [--facts "prices, limits, "]
+  consultant.py new --topic TOPIC --ask "the request in the owner's words, his later changes, who it's for" [--facts "prices, limits, "]
+        Leave out a later change and the judge will mark the work down for following it.
         Makes a job folder and prints brief 1 (research only). Start ONE fresh helper on it. Don't tell it your plan,
         your files or what you think. Work on your own version meanwhile.
   consultant.py seal JOB          The helper runs this when its research is done: checks it and locks it.
