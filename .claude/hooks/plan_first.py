@@ -456,7 +456,7 @@ def hand_over(data):
     handing = tool in PUBLISH or (data.get("hook_event_name") == "Stop" and not st.get("thread")) or bool(refs)
     if data.get("agent_id") or not handing or not st.get("made") or not os.path.exists(RESEARCH):
         return None
-    times, left = int(st.get("handed") or 0), unchecked(st["made"])
+    times, left = int(st.get("handed") or 0), unchecked(refs or st["made"])  # a message hands over what it attaches
     if times > 1 or (times and not left):
         return None
     st["handed"] = times + 1

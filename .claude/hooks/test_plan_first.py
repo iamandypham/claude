@@ -278,6 +278,16 @@ class PF1(unittest.TestCase):
         pf.on_prompt("hot2", wake("write the report"))  # built by a script, first seen when it is attached
         ev = dict(ev, session_id="hot2", tool_input={"text": "x", "attached_outputs": [{"kind": "file", "ref": "/mnt/project-files/a/report.docx"}]})
         self.assertIn("HO1", pf.hand_over(ev))
+        with tempfile.TemporaryDirectory() as d:  # notes written along the way aren't what is handed over (24 Dec, first live use)
+            for n in ("notes.md", "report.md"):
+                with open(os.path.join(d, n), "w") as f:
+                    f.write(n)
+            pf.on_prompt("hot3", wake("write the report"))
+            pf.note_making({"session_id": "hot3", "tool_name": "Write", "cwd": d, "tool_input": {"file_path": "notes.md"}})
+            ev = dict(ev, session_id="hot3", tool_input={"text": "x", "attached_outputs": [{"kind": "file", "ref": os.path.join(d, "report.md")}]})
+            said = pf.hand_over(ev)
+            self.assertIn("report.md", said)
+            self.assertNotIn("notes.md", said)
 
     def test_a_compacted_conversation_is_not_a_new_ask(self):
         """24 Dec: the summary put in front of Claude after compaction closed the gate again, hours into the work."""
