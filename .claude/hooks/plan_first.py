@@ -18,19 +18,24 @@ people post, and names its judge (.claude/skills/consultant).
                     route: text written between tool calls can be saved as a thinking summary, so the plan is
                     lost (a scheduled run was blocked 6 times that way, 21 Dec).
 
+  Stop / hand-over  HO1 (24 Dec), twice at most per ask: before finished work goes to a person, read it once as the owner, and
+                    pass `research.py check` on the files as they are now (a failed check doesn't count). In a project thread it fires on the message that attaches the file or on
+                    publishing an artifact, elsewhere when Claude stops. In round 1 of the 24 Dec test no agent did it from text alone.
+
 The plan is never an approval step, and it never replaces a go that another rule needs. A yes, a stop, or a plain
 question keeps the plan already shown. A thread another Claude
 starts is gated by its opening note; later notes with no new words from a person are not. Helpers (subagents) are not gated; their parent shows the plan.
 Not covered: clicks in a browser or a desktop app, n8n execute_workflow (also used for reads), and Bash beyond
 git/gh/deploy writes. Code checks the plan names its
 sources, questions, options, angles and references; whether they are the right ones is the consultant's job.
-Self-contained, so other projects can install this one file. Fails open on its own bugs. PLAN_FIRST=off disables it.
+Self-contained, so other projects can install this one file. Its own bugs don't block, but they are printed, kept and told to Claude at the next message. PLAN_FIRST=off disables it.
 
 Usage: python3 plan_first.py method    print the full method
        python3 plan_first.py show      check the plan on stdin and print it (the hook sees it)
        python3 plan_first.py install   add the hook to ~/.claude/settings.json (skips if already wired)
        (with a hook event on stdin)    run as the hook
 """
+import hashlib
 import json
 import os
 import re
@@ -90,6 +95,22 @@ one line per item. For a costly or reusable job also follow `python3 {me} method
 If the ask itself is the wrong move, say so in the plan's first line. An ask to look into, research, audit or compare \
 something is a task and gets a plan. A plain question gets its answer, no plan. If the plan changes midway, post what \
 changed and why.
+MAKING THE FINISHED THING. The plan is not the product. The owner judges the output: "significantly more extensive, better \
+design, more creative, numerically more sources, especially social media" (24 Dec).
+- Sources: {research} Keep a source only if it changed the work. When you deliver, say in one line how many you opened and how \
+many were social, and what the best one changed.
+- Wide before deep: for anything creative make 3 real rough versions from different ideas (pages: 3 different first \
+screens; hooks, names, headlines, angles: 20, then keep the best), put them side by side next to the best reference, pick, \
+and move the best part of the others into it. If a version would still fit another company with the name swapped, drop it.
+- Look: a report or script is a design too: read "Documents" or "Scripts" in {making} before you write one. Make visuals look better than your first instinct. Real material from the subject's own world \
+(what its people see, use and say) beats decoration. Build steps for pages and graphics: skill taste-critic.
+- Depth: don't set yourself a length. Keep the summary short and let the body hold everything that would change what the \
+reader does, best first (a month holds about 7 actions, not 11): who said it, the number, the example, how to do it, how to tell if it worked, what would prove it wrong. No filler.
+- People: put what real people said (a complaint, a story, a number from their own account) into the work itself, not only in the \
+source list, with who and when.
+- True: every number, quote and result has a source you opened or was given to you, and says no more than it does. A helper's \
+find counts once you opened it. Mark guesses, samples and previews as such, where the reader sees them.
+- Before you hand it over, put it next to the best reference and fix whatever is weaker.
 The plan is not a go. Anything that already needs the owner's go (messages to leads or clients, Discord posts, \
 spend, ads, deletions) still needs it: do the rest and ask for that one step."""
 CONSULT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "consultant", "scripts",
@@ -98,6 +119,15 @@ JUDGE_REPO = "Start it right after the plan so its findings help the work: pytho
 JUDGE_ALONE = ("Start one fresh helper with only the request and the fixed facts, never your plan. It does its own research "
                "(10+ sources it opened, 3+ of them social or reviews, one flop) and writes 6 pass/fail checks. Only then send "
                "it your work, to pass or fail against its checks with the evidence and a fix for each miss.")
+RESEARCH = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "research", "scripts",
+                                         "research.py"))
+MAKING = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "kit", "design", "making.md"))
+RESEARCH_REPO = ("skill research. python3 " + RESEARCH + " searches public social places and studies at once, opens many pages "
+                 "in one call and counts what you keep. Its `check` sets the floor for anything people will read, see or act on: "
+                 "20 sources, 6 of them social or reviews from 3 different places (at most 3 count per site), 1 that failed. Point it at the finished "
+                 "files: it also finds links nobody opened and quotes that aren't on the page. Small jobs: --small.")
+RESEARCH_ALONE = ("open 20 or more for anything people will read, see or act on, 6 of them social posts, comments, forums or "
+                  "reviews from 3 different places, 1 that failed. Keep a list with the link, the exact fact and what it changed. Small jobs: fewer, and say so.")
 WHERE_THREAD = ("Where: one mcp__hearthbot__post_message before the first change. If you are the coordinator and a "
                 "thread will do the work, that thread shows the plan.")
 WHERE_TEXT = ("Where: in a scheduled run with a thread, put it at the top of mcp__hearthbot__update_progress_checklist "
@@ -141,7 +171,8 @@ result too, and fix what's weaker."""
 ROUTINE_MARK = "one scheduled run of the routine"
 MSG = re.compile(r'<message(?=[^>]*\btrust="principal")(?=[^>]*\bfrom="human")(?=[^>]*\bid="([^"]+)")[^>]*>(.*?)</message>', re.S)
 CITED = re.compile(r'<cited(?=[^>]*\bauthor="user")(?=[^>]*\bid="([^"]+)")[^>]*>(.*?)</cited>', re.S)
-MACHINE = re.compile(r"<(wake|relay|coordinator-relay|agent-message|task-notification)\b|\[SYSTEM NOTIFICATION|^\s*<system-")
+MACHINE = re.compile(r"<(wake|relay|coordinator-relay|agent-message|task-notification)\b|\[SYSTEM NOTIFICATION|^\s*<system-"
+                     r"|^This session is being continued from a previous conversation|^\[Image: original ")
 # Shapes only a project thread's prompts have. The opening prompt puts a long <session-context> block before the wake.
 THREAD = re.compile(r"^<(wake|relay|coordinator-relay|session-context)\b", re.M)
 # A thread started by another Claude: the relay is marked as the spawn, or the opening message has no person behind it.
@@ -269,12 +300,15 @@ def on_prompt(session, prompt):
     fresh = [t for _, t in new if first or (TASK.search(t) and not KEEP.match(t))]
     if run or fresh or spawned:
         st["need"] = True
-        st.pop("gap", None)
+        for k in ("gap", "made", "handed"):
+            st.pop(k, None)
     save(session, st)
     if not (run or fresh or spawned):
         return ""
     me = os.path.abspath(__file__)
-    return SHORT.format(me=me, judge=JUDGE_REPO if os.path.exists(CONSULT) else JUDGE_ALONE, where=WHERE_THREAD if st["thread"] else WHERE_TEXT.format(show=SHOW.format(me=me)))
+    return SHORT.format(me=me, judge=JUDGE_REPO if os.path.exists(CONSULT) else JUDGE_ALONE,
+                        making=MAKING if os.path.exists(MAKING) else "kit/design/making.md if you have it",
+                        research=RESEARCH_REPO if os.path.exists(RESEARCH) else RESEARCH_ALONE, where=WHERE_THREAD if st["thread"] else WHERE_TEXT.format(show=SHOW.format(me=me)))
 
 
 def changes_something(tool, inp):
@@ -368,6 +402,93 @@ def on_tool(data):
             "It doesn't replace a go that another rule needs.")
 
 
+MADE = re.compile(r"\.(html?|md|docx|pdf|pptx)$", re.I)
+OURS = re.compile(r"(^|/)(readme|claude|agents|skill|memory|progress|checks|handoff[\w-]*|plan)\.md$|/\.claude/|/(memory|\.notes|handoff)/", re.I)
+INTO = re.compile(r"(?:>|\btee)\s*[\"']?([\w./$~{}-]+\.(?:html?|md))\b", re.I)
+PASSES = os.path.join(os.path.expanduser("~"), ".claude", "research-checks.jsonl")  # research.py check writes it: {path: sha256}
+CRASHES = os.path.join(os.path.expanduser("~"), ".claude", "hook-crashes.log")  # crash.py writes it
+
+
+PUBLISH = ("mcp__claude-artifacts__publish_files", "mcp__claude-artifacts__publish_version")
+
+
+def note_making(data):
+    """Remember what this session made that a person will read."""
+    if data.get("agent_id"):
+        return
+    tool, inp = data.get("tool_name") or "", data.get("tool_input") or {}
+    path = inp.get("file_path") or "" if tool in ("Write", "Edit") else ""
+    paths = [path] if path else INTO.findall(inp.get("command") or "") if tool == "Bash" else []
+    made = [p for p in paths if MADE.search(p) and not OURS.search(p) and not re.search(r"(^|/)(research|consult\w*|look|roughs?|critic|tmp)/", p)]
+    made = [os.path.normpath(os.path.join(data.get("cwd") or ".", os.path.expanduser(p))) for p in made if "$" not in p]
+    if made:
+        st = load(data.get("session_id"))
+        st["made"] = (st.get("made", []) + [p for p in made if p not in st.get("made", [])])[-5:]
+        save(data.get("session_id"), st)
+
+
+def unchecked(paths):
+    """The files whose words, as they are now, have no passed `research.py check`. Running the check and failing it doesn't count."""
+    passed = set()
+    try:
+        with open(os.environ.get("RESEARCH_PASSES") or PASSES, encoding="utf-8") as f:
+            for ln in f:
+                passed.update(json.loads(ln).values())
+    except (OSError, ValueError):
+        pass
+    out = []
+    for p in paths:
+        if os.path.isfile(p):
+            with open(p, "rb") as f:
+                if hashlib.sha256(f.read()).hexdigest() not in passed:
+                    out.append(p)
+    return out
+
+
+def hand_over(data):
+    """HO1, before finished work goes to a person: read it as the owner (once), and pass the source check on the file as it is now.
+    Blocks twice at most per ask, so it can't loop."""
+    tool, inp = data.get("tool_name") or "", data.get("tool_input") or {}
+    st = load(data.get("session_id"))
+    refs = [str(a.get("ref", "")) for a in inp.get("attached_outputs") or [] if isinstance(a, dict)] if tool == "mcp__hearthbot__post_message" else []
+    refs = [r for r in refs if MADE.search(r) and not OURS.search(r)]
+    st["made"] = st.get("made", []) + [r for r in refs if r not in st.get("made", [])]  # a Word or PDF file built by a script is only seen here
+    handing = tool in PUBLISH or (data.get("hook_event_name") == "Stop" and not st.get("thread")) or bool(refs)
+    if data.get("agent_id") or not handing or not st.get("made") or not os.path.exists(RESEARCH):
+        return None
+    times, left = int(st.get("handed") or 0), unchecked(st["made"])
+    if times > 1 or (times and not left):
+        return None
+    st["handed"] = times + 1
+    save(data.get("session_id"), st)
+    run = "python3 %s check %s" % (RESEARCH, " ".join(left))
+    if times:
+        return ("HO1, last time: this hasn't passed the source check as it is now: " + run + " (small jobs: add --small). Fix what it lists, or "
+                "tell the owner in one line what it still misses.")
+    todo = "Run " + run + " and fix what it lists until it passes (small jobs: add --small). " if left else ""
+    return ("HO1: before you hand this over. " + todo + "Then read the finished work once as the owner: take out words about how it "
+            "was made (judge, reviewer, draft), anything you didn't see yourself, and any note that says more than its source. Name its "
+            "weakest part next to the best reference and fix it. If this wasn't work for a person to read, or it's a small job, carry on.")
+
+
+def crash_note(session):
+    """Rules that crashed since this session last heard about it, so a guard can't be off without anyone knowing."""
+    try:
+        with open(os.environ.get("HOOK_CRASH_LOG") or CRASHES, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:  # no crash yet on this machine: remember that, so the first one is news
+        lines = []
+    st = load(session)
+    new = lines[st["crashes"]:] if "crashes" in st else []
+    if st.get("crashes") != len(lines):
+        st["crashes"] = len(lines)
+        save(session, st)
+    if not new:
+        return ""
+    return ("A rule hook crashed since the last message, so it did not check your calls: " + " | ".join(dict.fromkeys(x[26:] for x in new[-5:]))
+            + ". Follow that rule by hand, fix the hook, and tell the owner in one line.")
+
+
 def install(home=None):
     home = home or os.path.expanduser("~")
     d = os.path.join(home, ".claude")
@@ -410,13 +531,24 @@ def main():
     try:
         data = json.loads(raw)
         if data.get("hook_event_name") == "UserPromptSubmit":
-            text = on_prompt(data.get("session_id"), data.get("prompt") or "")
+            text = "\n".join(x for x in (crash_note(data.get("session_id")), on_prompt(data.get("session_id"), data.get("prompt") or "")) if x)
             if text:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}))
             return 0
-        reason = on_tool(data)
-    except Exception:
-        return 0
+        if data.get("hook_event_name") == "Stop":
+            reason = hand_over(data)
+        else:
+            note_making(data)
+            reason = on_tool(data) or hand_over(data)
+    except Exception as e:  # never silent: shown now, and told to Claude at the next message
+        line = "plan_first.py crashed, rule not running: %s: %s" % (type(e).__name__, str(e)[:200])
+        print(line, file=sys.stderr)
+        try:
+            with open(os.environ.get("HOOK_CRASH_LOG") or CRASHES, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%dT%H:%M:%S+00:00 ", time.gmtime()) + line + "\n")
+        except OSError:
+            pass
+        return 1
     if reason:
         print(reason, file=sys.stderr)
         return 2

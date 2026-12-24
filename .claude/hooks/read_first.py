@@ -33,6 +33,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import crash  # noqa: E402
+
 MAX_AGE_MIN = 60
 HB = "mcp__hearthbot__"
 ASK_WORDS = re.compile(r"MORNING ASK|\bneeds? (your|an?) (yes|go|ok|okay|answer|approval|call|decision)\b"
@@ -291,8 +294,8 @@ def main():
             return 0
         events = load(history_path(data))
         reason = check(tool, inp, events, data.get("session_id"))
-    except Exception:  # fail open on our own bugs
-        return 0
+    except Exception as e:
+        return crash.report("read_first.py", e)
     if reason:
         try:
             if "may already answer" not in reason:  # showing the comments once is planned, not a miss

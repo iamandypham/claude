@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+os.environ["HOOK_CRASH_LOG"] = os.devnull  # tests break rules on purpose; that isn't news for a live session
+
 os.environ["META_REJECT_STORE"] = "/nonexistent/log.jsonl"  # never the live log
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)

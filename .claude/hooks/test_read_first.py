@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Tests for read_first.py (RD1). The first case replays 22 Dec 2026: card read, context compressed twice, ask sent."""
 import datetime, json, os, subprocess, sys, tempfile, unittest
+import os
+
+os.environ["HOOK_CRASH_LOG"] = os.devnull  # tests break rules on purpose; that isn't news for a live session
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import read_first as rf
@@ -187,9 +190,10 @@ class RD1(unittest.TestCase):
         log(dict(read, tool_response=BODY.replace("Two updates", "Two updates " + "x" * 9000)))
         self.assertIn("sounds good", self.hook(data).stderr)
 
-    def test_garbage_fails_open(self):
+    def test_garbage_does_not_block_but_says_so(self):
         r = subprocess.run([sys.executable, os.path.join(HERE, "read_first.py")], input="{", capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("crashed", r.stderr)
 
 
 if __name__ == "__main__":

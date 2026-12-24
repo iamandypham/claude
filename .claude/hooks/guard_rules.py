@@ -21,6 +21,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import crash  # noqa: E402
+
 SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts")
 N8N = r"^mcp__n8n(-[0-9a-f]+)?__"
 
@@ -329,11 +332,14 @@ def known_flows(path, tool):
 
 
 def check_guards(tool, inp, uses, text="", known=None):
-    """The first guard that fires. Each fails open alone, so a bug in one never switches off another."""
+    """The first guard that fires. A bug in one never switches off another; it is kept in crash.py's log."""
     for rule in (lambda: ky1(tool, inp), lambda: mr1(tool, inp, uses, text, known), lambda: ex1(tool, inp), lambda: ky2(tool, inp)):
         try:
             reason = rule()
-        except Exception:
+        except Exception as e:
+            line = crash.keep("guard_rules.py", e)
+            if crash.NO_UNDO.search(tool or ""):
+                return line + ". This call can't be taken back, so it waits: fix the rule, then repeat the call."
             continue
         if reason:
             return reason

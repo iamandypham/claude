@@ -7,6 +7,8 @@ import subprocess
 import sys
 import unittest
 
+os.environ["HOOK_CRASH_LOG"] = os.devnull  # tests break rules on purpose; that isn't news for a live session
+
 sys.path.insert(0, os.path.dirname(__file__))
 from weekday_check import problems  # noqa: E402
 
@@ -51,9 +53,10 @@ class WeekdayCheck(unittest.TestCase):
     def test_year_boundary(self):
         self.assertEqual(problems("Fri 1 Jan", dt.date(2026, 12, 20)), [])  # 1 Jan 2027 is a Friday
 
-    def test_fails_open_on_bad_input(self):
+    def test_bad_input_does_not_block_but_says_so(self):
         p = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True)
-        self.assertEqual(p.returncode, 0)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("crashed", p.stderr)
 
     def test_weekday_as_predicate(self):
         self.assertEqual(problems("26 Oct 2026 is a Monday, 27 Oct is a Tuesday; 12/19 Oct = Monday, 13 Oct = Tuesday", dt.date(2026, 10, 11)), [])

@@ -4,10 +4,14 @@
 judge finds a place that was worth it, or the owner corrects something a judge should have caught.
 
 Reaching sources from a cloud container (tried 24 Dec 2026):
-- Work with a plain fetch: YouTube pages, Hacker News (hn.algolia.com/api/v1/search), refero.design, mobbin.com,
-  saaslandingpage.com, swipefile.com, arXiv, most blogs. Live pages: screenshot them with Playwright and LOOK.
-- Virlo tools: TikTok, Instagram and YouTube Shorts search, comments and transcripts, plus Meta ads. 6 calls at most.
-- Refused: Reddit, Awwwards, Land-book, Lapa, the Meta Ad Library page. Use web search limited to that site, or a browser.
+- `python3 .claude/skills/research/scripts/research.py search "QUERY" "QUERY"` looks through Hacker News, Bluesky, Lemmy, podcasts and
+  studies at once; `reviews "APP"` gets App Store reviews; `read LINK LINK ...` opens many pages or threads in one call.
+- Whop buyer reviews: `read` a store link (find stores with web search `site:whop.com ... reviews`). The best open place for
+  what members of paid trading groups say. YouTube pages give titles only; for the words use Virlo.
+- Also open with a plain fetch: refero.design, mobbin.com, saaslandingpage.com, swipefile.com, arXiv, most blogs.
+  Live pages: screenshot them with `.claude/skills/taste-critic/scripts/page_look.py LINK LINK` and LOOK.
+- Virlo tools: TikTok, Instagram and YouTube Shorts search, comments and transcripts, plus Meta ads. 1 credit a call, 12 at most.
+- Refused: Reddit, X, Trustpilot, Awwwards, Land-book, Lapa, the Meta Ad Library page. Use web search limited to that site, or a browser.
 - A search result is a lead, not a source. Open it.
 
 ## design

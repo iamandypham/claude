@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import datetime, json, os, re, subprocess, sys, tempfile, unittest
+import os
+
+os.environ["HOOK_CRASH_LOG"] = os.devnull  # tests break rules on purpose; that isn't news for a live session
 os.environ["META_REJECT_STORE"] = "/nonexistent/log.jsonl"  # rule MR1: never the live log
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, log_refusal, cl1, ob1, recipients
@@ -395,10 +398,11 @@ class P(unittest.TestCase):
         self.assertEqual(uses, [("X", {"a": 1})])
         self.assertIn('from="human" trust="principal"', text)
 
-    def test_fail_open_cli(self):
+    def test_bad_input_does_not_block_but_says_so(self):
         r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "project_rules.py")],
                            input="not json", capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.returncode, 1)  # not blocked, and it says so
+        self.assertIn("crashed", r.stderr)
 
 
 class H1(unittest.TestCase):

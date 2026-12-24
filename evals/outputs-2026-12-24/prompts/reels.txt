@@ -1,0 +1,6 @@
+Andy wants 6 finished Instagram reel scripts he can film tomorrow. Write them in reels.md in the folder ./work.
+
+Andy co-owns BusinessGrowR, a done-for-you organic growth agency for trading educators with paid Discord/Whop communities. He talks to camera, plain words, no hype. Goal: owners of trading communities follow him or comment a keyword. 25 to 45 seconds each. For each reel: the hook (spoken and on screen), the full script, what is on screen beat by beat, the caption, and why it should work.
+Facts you may use: $20M+ in client revenue; the agency does not teach trading. No client names, no invented results.
+
+Research what is working first. Save anything you relied on in work/sources.md (link and what you took from it). Finish them; don't ask questions.
