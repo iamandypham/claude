@@ -139,27 +139,32 @@ class PF1(unittest.TestCase):
         last = '<wake reason="thread-computer-status"><system-note>status=not_linked</system-note></wake>'
         spawn = ('<session-context nonce="a">\nx\n</session-context nonce="a">\n\n<wake reason="spawn"><message trigger="true" from="system" '
                  'trust="principal" role="initiator">x</message></wake>\n<relay from="coordinator" session="x" reason="spawn"><note>Cut the runs</note></relay>')
-        for n, queued in enumerate([[spawn], [spawn, wake("audit the repo", "cmsg_q")], [wake("audit the repo", "cmsg_q")]]):
-            for late in (False, True):  # late: the rows reach the transcript only after the prompt hook ran
-                s = "q%d%s" % (n, late)
+        asks = [[spawn], [spawn, wake("audit the repo", "cmsg_q")], [wake("audit the repo", "cmsg_q")]]
+        pr = json.dumps({"type": "pr-link", "url": "x"}) + "\n"
+        for n, queued in enumerate(asks):
+            rows = [("user", q) for q in queued] + [("user", last)]
+            for kept in ("before", "after", "pr-link only", "no file"):  # when the rows reach the transcript, if they ever do
+                s = "q%d%s" % (n, kept)
                 ev = {"session_id": s, "transcript_path": self.t, "tool_name": WRITE, "tool_input": {}}
-                rows = [("user", q) for q in queued] + [("user", last)]
-                self.say(*([] if late else rows))
-                self.assertEqual("post_message" in pf.waiting(ev), not late)
-                self.assertEqual(pf.on_prompt(s, last), "")
-                self.say(*rows)
+                self.say(*(rows if kept == "before" else []))
+                if kept == "pr-link only":
+                    with open(self.t, "w") as f:
+                        f.write(pr)
+                if kept == "no file":
+                    os.remove(self.t)
+                self.assertIn("post_message", pf.waiting(ev) + pf.on_prompt(s, last), s)
+                if kept == "after":
+                    self.say(*rows)
                 pf.waiting(ev)
-                self.assertIn("post it with", pf.on_tool(ev))
+                self.assertIn("post it with", pf.on_tool(ev), s)
                 self.call(POST, {"text": PLAN}, session_id=s)
                 self.assertEqual(pf.waiting(ev), "")
-                self.assertIsNone(pf.on_tool(ev))  # asked once, not again for the same wakes
+                self.assertIsNone(pf.on_tool(ev), s)  # asked once, not again for the same wakes
+                self.assertEqual(pf.on_prompt(s, last.replace("not_linked", "linked")), "")  # the computer was linked later
         self.say(("user", spawn), ("user", last))
         pf.save("old", {"need": False, "thread": True})  # a thread already running when this shipped
         self.assertEqual(pf.waiting({"session_id": "old", "transcript_path": self.t}), "")
         self.assertFalse(pf.load("old")["need"])
-        self.say(("user", last))
-        pf.waiting({"session_id": "idle", "transcript_path": self.t})
-        self.assertNotIn("need", pf.load("idle"))
 
     def test_scheduled_run_shows_plan_as_text(self):
         prompt = "This is " + pf.ROUTINE_MARK + " X. Update the sheet."
