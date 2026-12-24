@@ -13,6 +13,9 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       never bind a task to a session over 150k; dreaming 225, Daniel ads thread at 281k).
   P3  create_trigger: fresh session per fire + backup-guard STEP 0 (claim_routine_run) in the
       prompt (spend rules 30 Nov; Slite tEdcH7OLnHU_29). Never bound to a session.
+  P4  create_trigger: a schedule that starts Claude more than 4 times a day is blocked unless the
+      prompt names the n8n workflow that does the check, or quotes Andy asking for Claude itself
+      (spend rules: fixed checks live in n8n; dreaming 272, the January reply scan, ~34 a day).
   P5  set_thread_resolved(true): the archive report went to the coordinator first, with
       "Lessons:" and "Board:" lines (project rule 5, archiving rule). Scheduled routine runs skip
       the report but not K1.
@@ -1626,6 +1629,57 @@ def cl1(tool, inp, uses, text):
             "commit or PR to pull and the install steps, then resolve.")
 
 
+MAX_STARTS = 4
+N8N_CHECK = re.compile(r"\bN8N-CHECK:\s*[A-Za-z0-9]{16}\b")
+ASKED_CLAUDE = re.compile(r"ANDY ASKED FOR CLAUDE:\s*[\"\u201c]([^\"\u201d]{12,})[\"\u201d]")
+
+
+def _field(spec, low, high):
+    """How many values one cron field (minute or hour) matches."""
+    hits = set()
+    for part in spec.split(","):
+        rng, _, step = part.partition("/")
+        if rng == "*":
+            a, b = low, high
+        else:
+            a, dash, b = rng.partition("-")
+            a = int(a)
+            b = int(b) if dash else (high if step else a)
+        hits.update(v for v in range(a, b + 1, int(step or 1)) if low <= v <= high)
+    return len(hits)
+
+
+def starts_per_day(cron):
+    """Starts on a day the schedule runs, or 0 when there is no schedule we can read (one-shot, fired by n8n)."""
+    fields = re.sub(r"^\s*(CRON_)?TZ=\S+\s+", "", cron or "").split()
+    if fields[:1] == ["@hourly"]:
+        return 24
+    if len(fields) != 5:
+        return 0
+    try:
+        return _field(fields[0], 0, 59) * _field(fields[1], 0, 23)
+    except ValueError:
+        return 0
+
+
+def p4(inp, text):
+    """P4: a fixed check that runs often lives in n8n; Claude is started only when there is something new."""
+    n = starts_per_day(inp.get("cron_expression"))
+    prompt = inp.get("prompt") or ""
+    if n <= MAX_STARTS or N8N_CHECK.search(prompt):
+        return None
+    flat = lambda t: re.sub(r"\s+", " ", t).strip().lower()
+    said = flat(" ".join((a or "") + " " + (b or "") for a, b in PRINCIPAL_MSG.findall(text)))
+    quote = ASKED_CLAUDE.search(prompt)
+    if quote and flat(quote.group(1)) in said:
+        return None
+    return (f"P4: this schedule starts Claude {n} times a day (limit {MAX_STARTS}). Put the check in an n8n workflow and "
+            "let n8n start Claude only when it finds something: make this task without a schedule and have n8n fire it. "
+            "If it must stay on a schedule, the prompt needs a line \"N8N-CHECK: <workflow id>\" naming the workflow that "
+            "does the check, or, only if Andy asked for Claude itself to run this often (not just for the check), "
+            "\"ANDY ASKED FOR CLAUDE: \\\"<his exact words, from this session>\\\"\".")
+
+
 def guarded(fn):
     """Run one guard_rules call; any error in that file means no guard, never no rules."""
     try:
@@ -1669,7 +1723,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
         if "claim_routine_run" not in (inp.get("prompt") or ""):
             return ("P3: the prompt needs the backup-guard STEP 0 (Slite tEdcH7OLnHU_29): first call "
                     "claim_routine_run action claim with a routine_key and run_key.")
-        return None
+        return p4(inp, text)
     if tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True:
         wrote = [i for n, i in uses if n in SLITE_WRITES]
         logged = any(n == "mcp__Slite__append-blocks" and LOG_ROW.match(i.get("sliteml") or "")
