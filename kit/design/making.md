@@ -4,7 +4,9 @@ Built 24 Dec 2026 from Anthropic's Opus 5.6 guide ("keeps its work simple unless
 harness write-up, the open Unslop (Damir Sokolovsky, CC BY 4.0) and Hallmark skills, and what designers posted that month.
 Removing the AI look is half the job. A clean page that would fit any company is the next template.
 
-1. **Look first.** Open 5+ real pieces that do this job as pictures, at full and phone size, and one from outside the field.
+1. **Rip from a high performer** (Andy, 24 Dec: "always rip from high performing references no matter what it is, ads sites etc"; big names
+   count, a published result isn't needed). Ask Jeremy AI, check the page is live, pick ONE as the base: its section order, first screen and
+   length, with our offer, words and pictures. Someone who sees both should spot the match. Then open 5+ real pieces that do this job as pictures, at full and phone size, and one from outside the field.
    For each: the one idea it is built on, and what it left out. Write down type sizes and spacing you measured.
 2. **Collect material.** List 10 concrete things from the audience's world: screens they stare at, objects, documents, phrases they
    type, a moment they dread. The design comes from this list, never from "modern" or "premium".
@@ -29,6 +31,8 @@ Removing the AI look is half the job. A clean page that would fit any company is
 tap, show one example instead of three, and cut any section that repeats the first screen.
 
 ## Documents
+
+- Built on a named high performer too: a report, email or script from a big name or with a known result.
 
 - Page one alone lets the reader decide: the answer, how sure, then the ranked actions. As many as fit the period, 7 at most; the rest in a
   "Later" list. Then one table, who does what in which week. Dates live there and nowhere else.

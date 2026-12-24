@@ -39,12 +39,26 @@ class Research(unittest.TestCase):
         self.assertEqual(self.run_("read", "https://x.example/a")[0], 0)
         self.assertEqual(self.run_(*n)[0], 0)
         self.assertEqual(self.run_("note", "https://tiktok.com/@a/video/1", "top comment: nobody reads it", "--use", "opening line", "--via", "virlo")[0], 0)
-        self.assertEqual(R.count(), {"sources": 2, "sites": 2, "social": 1, "places": 1, "all_social": 1, "flops": 0})
+        self.assertEqual(R.count(), {"sources": 2, "sites": 2, "social": 1, "places": 1, "all_social": 1, "flops": 0, "winners": 0})
 
     def test_note_needs_a_fact_and_a_use(self):
         self.run_("read", "https://x.example/a")
         self.assertEqual(self.run_("note", "https://x.example/a", "good", "--use", "moved the offer")[0], 1)
         self.assertEqual(self.run_("note", "https://x.example/a", "42% leave in month two", "--use", "n/a")[0], 1)
+
+    def test_finished_work_names_the_high_performer_it_is_ripped_from(self):
+        """Andy 24 Dec: "always rip from high performing references no matter what it is, ads sites etc"; a big name is enough."""
+        zero = [x for k in ("sources", "sites", "social", "places", "flops") for x in ("--" + k, "0")]
+        self.run_("read", "https://x.example/a")
+        n = ("note", "https://x.example/a", "score page with one button", "--use", "our section order")
+        self.run_(*n)
+        code, out = self.run_("check", *zero)
+        self.assertEqual(code, 1)
+        self.assertIn("NO WINNER", out)
+        self.assertEqual(self.run_(*n, "--winner", "it looks nice")[0], 1)
+        self.assertEqual(self.run_(*n, "--winner", "Daniel Priestley", "--flop")[0], 1)
+        self.assertEqual(self.run_(*n, "--winner", "Daniel Priestley")[0], 0)
+        self.assertEqual(self.run_("check", *zero)[0], 0)
 
     def test_same_page_twice_is_one_source(self):
         for link in ("https://www.x.example/a/", "http://x.example/a?utm_source=t", "https://x.example/a"):
@@ -68,7 +82,7 @@ class Research(unittest.TestCase):
     def test_check_names_what_is_missing(self):
         self.assertEqual(self.run_("check")[0], 1)
         self.assertIn("social: 0 of 6", self.run_("check")[1])
-        self.assertEqual(self.run_("check", "--sources", "0", "--sites", "0", "--social", "0", "--places", "0", "--flops", "0")[0], 0)
+        self.assertEqual(self.run_("check", "--sources", "0", "--sites", "0", "--social", "0", "--places", "0", "--flops", "0", "--winners", "0")[0], 0)
         self.assertEqual(self.run_("check", "--small")[0], 0)
 
     def test_one_place_down_does_not_hide_the_others(self):

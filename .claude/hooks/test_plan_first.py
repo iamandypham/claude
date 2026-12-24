@@ -38,9 +38,9 @@ Picked: 1, with the question from 3
 2. Airlines. How: read how check-in opens 24 hours before. Adapt: a "check in for your call" step.
 3. People who came back after missing a call. How: Fathom search "sorry I missed". Adapt: use their reason.
 **References:**
-1. Our October reminder, 61% showed. Take: the first line.
+1. Our October reminder. Winner: 61% showed. Take: the first line.
 2. Our November reminder, which flopped. Take: what it left out.
-3. A dentist chain's text, from the trial above. Take: the confirm question.
+3. A dentist chain's text. Winner: Aspen Dental, a big name. Take: the confirm question.
 **Steps:**
 1. Read the sources, write what they say, check each has a link
 2. Write the reminder
@@ -234,6 +234,7 @@ class PF1(unittest.TestCase):
         for a, b, want in [("which hour do no-shows book in?", "look at it", "research has 4 of the 5"),
                            ("How: search", "Search", "creative angles has 2 of the 3"),
                            ("Take: the first line.", "It's good.", "references has 2 of the 3"),
+                           ("Winner: 61% showed.", "It looks nice.", "Winner:"),
                            ("3. Test it on a test contact\n", "", "steps has 2 of the 3"),
                            ("3. Unusual: ask them to pick a new time first. Wins if they were never going to come.\n", "",
                             "options has 2 of the 3"),
