@@ -163,6 +163,10 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       report with a gap still open needs a "Still open: ... owner: ... next check: ..." line per gap. The head may set
       its own recheck (send_later, up to 20 min, "datafix recheck") once its wake row is in swarm_events. The Data head
       closes a datafix: event only with a "fixed:" or "unresolved:" row from datafix.py answer.
+  H11 Client ads head acts only on its verdict (CA-ASK, client_ads_head.py; Andy 24 Dec 2026: "Can we have an ads head for
+      Dmytrii and Daniel"). In a session that claimed routine_key "client-ads-head", a card must carry the exact question
+      of one of today's asks, and a Meta write may only turn off ids in today's asks, after that ask's card was posted.
+      Budgets, launches and edits never pass: client accounts have no auto-pause.
   AK1 Confirm before acting on a statement (dreaming 231; lesson 13 Dec booking window: Andy described how the
       window already works and a thread published a 24/48h cap). An n8n workflow update/publish/restore or a GHL
       workflow write is blocked while the latest message from Andy or Louis has no ask in it (no question mark, no
@@ -784,6 +788,51 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
         return f"H1: pause only the verdict's targets {card.get('targets')}; not in the verdict: {extra}."
     if AD_EDGE.search(blob) and not AD_PAUSE_ONLY.search(blob):
         return "H1: the Ads head only pauses; budget, launch and creative changes are change-day hand-offs."
+    return None
+
+
+# H11: client ads head follows client_ads_head.py
+CLIENT_VERDICT_DIR = "/mnt/project-files/clients/ads-head/runs"
+CLIENT_META_READ = "8AS04pw3cihag9Rb"  # GET-only workflow; its account id looks like an ad id
+CLIENT_AD_ID = re.compile(r"\b\d{13,}\b")  # client accounts still have 13 and 14 digit ids; AD_ID needs 15
+OTHER_AD_CHANGE = re.compile(r"\b(daily_budget|lifetime_budget|budget|bid|launch|create|duplicate|activate|swap)\b"
+                             r"|\bACTIVE\b", re.I)
+
+
+def h11(tool, inp, uses, verdict_dir=CLIENT_VERDICT_DIR, today=None):
+    """H11 (CA-ASK): in a client ads head run, cards and Meta writes must match today's client_ads_head.py asks."""
+    if not any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") == "client-ads-head" for n, i in uses):
+        return None
+    blob = json.dumps(inp)
+    if tool.endswith("__execute_workflow") and inp.get("workflowId") in (STATUS_WF, CLIENT_META_READ):
+        return None
+    meta = (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
+            or (tool == "Bash" and "graph.facebook.com" in blob) or EXEC_HOOK in blob)
+    if tool not in CARD_TOOLS and not meta:
+        return None
+    if EXEC_HOOK in blob:
+        return "H11 (CA-ASK): the swarm executor is for our own ads, never a client account."
+    if today is None:
+        from zoneinfo import ZoneInfo
+        today = datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    path = os.path.join(verdict_dir, today, "verdict.json")
+    try:
+        with open(path) as f:
+            asks = json.load(f)["asks"]
+    except (OSError, ValueError, KeyError):
+        return f"H11: no verdict for {today}. Run client_ads_head.py check into {path} first and act only on its output."
+    if tool in CARD_TOOLS:
+        if any(inp.get("question") == a["question"] for a in asks):
+            return None
+        return f"H11: a card must use one of today's asks word for word: {[a['question'] for a in asks]}."
+    posted = {i.get("question") for n, i in uses if n in CARD_TOOLS}
+    ids = {i for a in asks if a["rule"] in ("CA-STOP", "CA-COST") and a["question"] in posted for i in a["ids"]}
+    named = set(CLIENT_AD_ID.findall(blob))
+    if not named or not named <= ids:
+        return ("H11 (CA-ASK): on a client account only ads in today's asks can be turned off, after Andy's tap on their card. "
+                f"Not covered: {sorted(named - ids) or 'no ad id named'}.")
+    if OTHER_AD_CHANGE.search(blob) or not AD_PAUSE_ONLY.search(blob) and "PAUSED" not in blob:
+        return "H11 (CA-ASK): the client ads head only turns ads off. Budgets, launches and edits go to the thread that owns them."
     return None
 
 
@@ -1592,7 +1641,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     routine = ROUTINE_MARK in text
     reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text) or k4(tool, inp, uses, text=text) or k5(tool, inp)
-              or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h5(tool, inp, uses)
+              or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h11(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or h8(tool, inp, uses, text=text) or h9(tool, inp, uses, text=text)
               or h10(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
               or ob1(tool, inp, uses) or ak1(tool, inp, said) or sc1(tool, inp, uses) or cl1(tool, inp, uses, text) or dc1(tool, inp) or tc1(tool, inp)

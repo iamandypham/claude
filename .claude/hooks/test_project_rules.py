@@ -3,7 +3,7 @@
 import datetime, json, os, re, subprocess, sys, tempfile, unittest
 os.environ["META_REJECT_STORE"] = "/nonexistent/log.jsonl"  # rule MR1: never the live log
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, log_refusal, cl1, ob1, recipients
+from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, log_refusal, cl1, ob1, recipients
 
 ANDY = '<message from="human" trust="principal" author="Andy">do it</message>'
 ROUTINE = "This thread is one scheduled run of the routine below."
@@ -448,6 +448,55 @@ class H1(unittest.TestCase):
 
     def test_reads_pass(self):
         self.assertIsNone(self.h("mcp__Callix__get_metrics", {"metric": "x"}, [self.CLAIM], "/nonexistent"))
+
+
+class H11(unittest.TestCase):
+    """CA-ASK: the client ads head can only turn off ads its verdict asks about, after the card."""
+    CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "client-ads-head"})
+    Q = "[Client ads] Turn off 1 A ad past the stop line?"
+    CARD = ("mcp__hearthbot__request_decision", {"question": Q})
+    RUN = "mcp__n8n-aed53206__execute_workflow"
+    AD, OTHER = "52537681467964", "52537681489564"
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.d, "2026-12-24"))
+        with open(os.path.join(self.d, "2026-12-24", "verdict.json"), "w") as f:
+            json.dump({"asks": [{"rule": "CA-STOP", "question": self.Q, "ids": [self.AD]}]}, f)
+
+    def h(self, tool, inp, uses, d=None):
+        return h11(tool, inp, list(uses), verdict_dir=d or self.d, today="2026-12-24")
+
+    def off(self, *ids, **kw):
+        return {"workflowId": "x", "inputs": {"webhookData": {"body": {"ids": list(ids), "status": "PAUSED", **kw}}}}
+
+    def test_other_sessions_untouched(self):
+        self.assertIsNone(self.h(self.RUN, self.off(self.OTHER), []))
+
+    def test_needs_verdict(self):
+        self.assertIn("no verdict", self.h(*self.CARD, [self.CLAIM], "/nonexistent"))
+
+    def test_card_word_for_word(self):
+        self.assertIsNone(self.h(*self.CARD, [self.CLAIM]))
+        self.assertIn("H11", self.h(self.CARD[0], {"question": "Raise the budget?"}, [self.CLAIM]))
+
+    def test_write_only_asked_ids_after_card(self):
+        self.assertIn("H11", self.h(self.RUN, self.off(self.AD), [self.CLAIM]))
+        self.assertIsNone(self.h(self.RUN, self.off(self.AD), [self.CLAIM, self.CARD]))
+        self.assertIn(self.OTHER, self.h(self.RUN, self.off(self.AD, self.OTHER), [self.CLAIM, self.CARD]))
+
+    def test_never_budget_launch_or_executor(self):
+        for bad in (self.off(self.AD, daily_budget=100), {"workflowId": "x", "ids": [self.AD], "status": "ACTIVE"}):
+            self.assertIn("H11", self.h(self.RUN, bad, [self.CLAIM, self.CARD]))
+        self.assertIn("executor", self.h("Bash", {"command": f"curl swarm-meta-exec action pause {self.AD}"}, [self.CLAIM, self.CARD]))
+
+    def test_reads_pass(self):
+        read = {"workflowId": "8AS04pw3cihag9Rb", "inputs": {"webhookData": {"query": {"account": "act_1234567890123456"}}}}
+        self.assertIsNone(self.h(self.RUN, read, [self.CLAIM]))
+        self.assertIn("H11", self.h("mcp__n8n-aed53206__update_workflow", read, [self.CLAIM]))
+
+    def test_wired_into_check(self):
+        self.assertIn("H11", check(self.CARD[0], {"question": "Raise the budget?"}, [self.CLAIM], "") or "")
 
 
 class H1Exec(unittest.TestCase):
