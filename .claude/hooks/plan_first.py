@@ -178,6 +178,9 @@ THREAD = re.compile(r"^<(wake|relay|coordinator-relay|session-context)\b", re.M)
 # A thread started by another Claude: the relay is marked as the spawn, or the opening message has no person behind it.
 SPAWN = re.compile(r'<relay\b[^>]*\breason="spawn"|<message\b(?=[^>]*\bfrom="system")(?=[^>]*\brole="initiator")')
 RELAY = re.compile(r"^<(coordinator-)?relay\b", re.M)
+# Queued behind the opening message, and the only prompt the hook gets then. Some cloud sessions keep no transcript to read the
+# opening from (bg-clone, 24 Dec), so as a session's first prompt it means a thread just started.
+OPENED = re.compile(r'^<wake\b[^>]*\breason="thread-computer-status"', re.M)
 KEEP = re.compile(r"^\W*(yes|yep|yeah|yup|sure|go|ok(ay)?|approved?|do (it|all|them|that)|send (it|them|all)|ship it|apply( it| all)?"
                   r"|thanks?|thank you|perfect|great|nice|good|cool|stop|pause|hold|wait|cancel|undo|revert|roll ?back"
                   r"|turn (it|that|them) off)\b", re.I)
@@ -300,7 +303,7 @@ def on_prompt(session, prompt, once=False):
     st["seen"] = (st.get("seen", []) + [i for i, _ in new if i])[-200:]
     st["thread"] = st.get("thread", False) or (not run and bool(THREAD.search(prompt)))
     first = "need" not in st
-    spawned = first and bool(THREAD.search(prompt)) and bool(SPAWN.search(prompt) or RELAY.search(prompt))
+    spawned = first and bool(THREAD.search(prompt)) and bool(SPAWN.search(prompt) or RELAY.search(prompt) or OPENED.search(prompt))
     fresh = [t for _, t in new if first or (TASK.search(t) and not KEEP.match(t))]
     if run or fresh or spawned:
         st["need"] = True
