@@ -84,6 +84,10 @@ class HeldCalls(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             run([event()], [recording()], status=500)
 
+    def test_a_full_callix_page_writes_nothing(self):
+        with self.assertRaises(RuntimeError):
+            run([event()], [recording("r%d" % i) for i in range(25)])
+
     @given(st.integers(0, 120), st.integers(0, 120))
     @settings(max_examples=25, deadline=None)
     def test_both_sides_must_talk(self, host, lead):
