@@ -4,6 +4,9 @@
 Andy, 21 Dec 2026: "as soon as I give a task, or I want to do something, or I want to look into something, you run
 that. You show me it and run it at the same time. You do this before actually taking actions." / "just show me the
 plan and do it" / "in every single thread and every single run, like in code, in the project, in the repo."
+Andy, 24 Dec 2026: "for the plans, I want it to be super extensive always and go into detail about exactly what it needs
+to research and use as references for the highest quality result" / "come up with ideas on what to look into, how to
+find it ... extensive and creative". So one full format replaced the quick, normal and big sizes.
 
   UserPromptSubmit  a new ask (or a scheduled run) puts the short method in front of Claude and opens the gate.
   PreToolUse        reading is always free. The first tool that changes something is blocked until the plan is
@@ -16,7 +19,8 @@ The plan is never an approval step, and it never replaces a go that another rule
 question keeps the plan already shown. A thread another Claude
 starts is gated by its opening note; later notes with no new words from a person are not. Helpers (subagents) are not gated; their parent shows the plan.
 Not covered: clicks in a browser or a desktop app, n8n execute_workflow (also used for reads), and Bash beyond
-git/gh/deploy writes. Whether the plan is any good is not something code can judge.
+git/gh/deploy writes. Code checks the plan names its
+sources, questions, angles and references; whether they are the right ones is not something code can judge.
 Self-contained, so other projects can install this one file. Fails open on its own bugs. PLAN_FIRST=off disables it.
 
 Usage: python3 plan_first.py method    print the full method
@@ -31,19 +35,45 @@ import shutil
 import sys
 import time
 
-SHORT = """PLAN FIRST (rule PF1; the owner's standing instruction). Before you change anything for this task:
-1. Pick the size. quick = a question, a lookup, a small fix or edit. normal = most work. big = costly to get wrong \
-or built to be reused (offer, funnel, VSL, ad angle, hire, new system). Don't run a big study on a quick ask.
-2. Study at that size, reading only. quick: just what you need. normal: our own past results and one or two strong \
-examples. big: run `python3 {me} method` and follow all of it.
-3. Show the plan, then carry on in the same turn. Never wait for approval of the plan.
+TEMPLATE = """**Plan**
+**Goal:** the result wanted, who it's for, and what would make it a failure
+**Why this way:** why this beats the other ways to do it
+**Research:** at least 3 numbered items. Each: the exact place (page, file, tab, past ad or call, study, court case), \
+the search words or filter, and the question it answers, ending in "?"
+**Creative angles:** at least 3 numbered items. Each: a neighbouring field, group of people or odd source that has \
+already solved this problem; "How:" the way to find it; how it would be adapted for us
+**References:** at least 2 numbered items the result is modelled on. Each: name and link or path, why that one \
+(its proof), and "Take:" exactly what we copy. Include one that failed and why, when there is one
+**Steps:** at least 3 numbered items. Each: what is done, what it produces, how we know it's right
+**Quality checks:** pass/fail checks a stranger could run, taken from the references
+**Could go wrong:** the likeliest failures and what stops each one
+**Done when:** the proof that it's finished"""
+
+COVER = """What the plan must cover for some kinds of work (add your own for the rest):
+- Ads and creative: our own winners and flops with their numbers, and the theme and messaging our winners share, which \
+we keep; other advertisers' winning ads, broken down with the REA tools; why each one works, and why some might not for us.
+- Legal and contracts: our own terms and signed contracts; real cases and disputes in the agency space and how they \
+ended; the wording that protects us best; what a lawyer has to confirm.
+- Emails, pages, copy: real high performers opened in full, the audience's own words, Jeremy's read.
+- Health, science, how something works: studies on top performers (athletes) AND on people who need it to work \
+(patients, older people), then what the two agree on.
+- Systems and fixes: the live state, earlier fixes to the same thing, the vendor's docs, how others hit and solved it."""
+
+SHORT = """PLAN FIRST (rule PF1; the owner's standing instruction, 21 + 24 Dec). Every plan is extensive and creative: "super \
+extensive always ... exactly what it needs to research and use as references for the highest quality result". There is \
+no short version.
+1. Look around first, reading only, just enough to name real sources instead of guesses.
+2. Show the full plan below, before the deep research and before you change anything.
+3. Carry on in the same turn: do the research, say what it changed, then do the work. Never wait for approval of the plan.
 {where}
-Format (plain words; under 60 words for quick, 150 for normal, 300 for big):
-  **Plan (quick)** what you'll do. Why: the reason.
-  **Plan (normal)** then lines starting Goal: / Why this way: / Steps: / Done when:
-  **Plan (big)** the same, plus Checked: / Copying: (the best example, and our spin) / Could go wrong:
-If the study says the ask is the wrong move, say so in the plan's first line.
-A question that changes nothing needs no plan: just answer it. If the plan changes midway, post what changed and why.
+FORMAT (keep every heading, plain words, numbered items on their own lines):
+""" + TEMPLATE + """
+""" + COVER + """
+Extensive means specific, not padded: "check Slite" or "look at competitors" is not a source. Small job: same headings, \
+one line per item. For a costly or reusable job also follow `python3 {me} method`.
+If the ask itself is the wrong move, say so in the plan's first line. An ask to look into, research, audit or compare \
+something is a task and gets a plan. A plain question gets its answer, no plan. If the plan changes midway, post what \
+changed and why.
 The plan is not a go. Anything that already needs the owner's go (messages to leads or clients, Discord posts, \
 spend, ads, deletions) still needs it: do the rest and ask for that one step."""
 WHERE_THREAD = ("Where: one mcp__hearthbot__post_message before the first change. If you are the coordinator and a "
@@ -53,17 +83,20 @@ WHERE_TEXT = ("Where: in a scheduled run with a thread, put it at the top of mcp
               "\"Why:\" line in whatever the run reports. Anywhere else, run {show}")
 SHOW = "python3 {me} show <<'PLAN' with the plan on the next lines, then PLAN."
 
-METHOD = """FULL METHOD (size: big). Read and research only until the plan is shown.
+METHOD = """FULL METHOD, for costly or reusable work. Steps 1 and 2 come before the plan is shown, steps 3 to 8 are its research.
+Post the plan after step 2, then update it with what steps 3 to 8 changed. Read and research only until step 9.
 
 1. UNDERSTAND THE JOB. What is wanted, who it's for, what it has to make happen, what would make it a failure. List
    assumptions. Find answers yourself. If something would change the plan and can't be found, ask it in the plan with
    your best guess and carry on with the guess.
 2. LIST THE DATA BEFORE COLLECTING IT, before the first search. Everything a top expert would want: our own past
    results and earlier tries, the audience's own words, the best examples and ones that failed, platform rules and
-   limits, what experts disagree about, and at least 3 sources most people wouldn't check. For each: which decision
-   does it change? None means drop it.
-3. COLLECT IT. Our own data first, then outside. Broad, then narrow. Open originals, not summaries. Keep link, date,
-   exact number or quote. Label anything read only as a summary. Never fill a gap with a guess that looks like a fact.
+   limits, and what experts disagree about. Then get creative: who else has had to solve this? Far-off fields, the
+   people with the most to lose, people who do it at the extreme. Far fields give newer ideas that are harder to use
+   as they are (Franke, Poetz and Schreier 2014), so say how each would be adapted. For each source: the search
+   words, and which decision it changes. None means drop it. SHOW THE PLAN NOW.
+3. COLLECT IT. Our own data first, then outside. Short broad searches first, then narrow. Skip content-farm pages.
+   Open originals, not summaries. Keep link, date, exact number or quote. Label anything read only as a summary. Never fill a gap with a guess that looks like a fact.
    Stop when new sources stop changing the answer; if a limit stops you sooner, say what's missing.
 4. STUDY WHO DOES IT BEST. 5 to 10 top performers with proof of results, and at least 3 that failed or did average.
    What did they do, in what order, what happened? What do winners share that losers DON'T? If both do it, it isn't
@@ -76,8 +109,8 @@ METHOD = """FULL METHOD (size: big). Read and research only until the plan is sh
 8. AUDIT IT. Reread as a tough expert who didn't write it. Pretend it failed 30 days later: 5 likely reasons, fix
    each. Reopen the sources behind the biggest claims. Put it next to the best example and fix what's weaker. Repeat
    until a pass changes nothing, 3 at most.
-9. SHOW THE PLAN in the "Plan (big)" format, with links, each claim marked proven, likely or guess. Put long working
-   in a file and link it. Then start on step 1 of the plan in the same turn.
+9. POST WHAT THE RESEARCH CHANGED, with links, each claim marked proven, likely or guess. Put long working in a
+   file and link it. Then start on the steps in the same turn.
 WHILE DOING IT. Check each step against the bar and show proof. If something breaks the plan, stop, re-plan, post
 what changed and why. Before calling it done, compare the result with the best example and fix what's weaker."""
 
@@ -110,9 +143,17 @@ BASH_WRITE = re.compile(r"\bgit\s+(-C\s+\S+\s+)?(commit|push)\b|\bgh\s+api\b[^\n
 SCRATCH = re.compile(r"/scratchpad/|^/tmp/|/(progress|checks)\.md$")
 
 WAIT = float(os.environ.get("PLAN_FIRST_WAIT", "3"))
-HEAD = re.compile(r"^\W*plan\s*\((quick|normal|big)\)", re.I | re.M)
-NEEDS = {"quick": ["why"], "normal": ["goal", "why", "steps", "done when"],
-         "big": ["goal", "why", "steps", "done when", "checked", "copying", "could go wrong"]}
+START = r"^[ \t]*(?:(?:#+|>)[ \t]*)?(?:\*\*|__)?"  # a heading or bold label, not a "* bullet"
+HEAD = re.compile(START + r"plan\b(?! *first)", re.I | re.M)
+SECTIONS = ["goal", "why", "research", "creative angles", "references", "steps", "quality checks", "could go wrong",
+            "done when"]
+LABEL = re.compile(START + r"(%s)\b[^:\n]{0,90}(?::|$)" % "|".join(SECTIONS), re.I | re.M)
+ITEM = re.compile(r"^([ \t]*)(?:[-*\u2022][ \t]+|\d+[.)][ \t]*|\|(?![\s:|-]*$))[ \t]*\S")
+# section: (how many items, what each item needs, how to say it)
+ITEMS = {"research": (3, r"\?", "the question it answers, ending in \"?\""),
+         "creative angles": (3, r"\bhow\b", "\"How:\" and the way to find it"),
+         "references": (2, r"\btak(e|es|en|ing)\b", "\"Take:\" and what we copy from it"),
+         "steps": (3, r"", "")}
 
 
 def state_path(session):
@@ -135,14 +176,44 @@ def save(session, st):
         json.dump(st, f)
 
 
+def items(text):
+    """Top-level list items (or table rows) of a section, each with the lines under it."""
+    rows = [(ITEM.match(ln), ln) for ln in text.split("\n")]
+    indents = [len(m.group(1)) for m, _ in rows if m]
+    out = []
+    for m, ln in rows:
+        if m and len(m.group(1)) == min(indents):
+            out.append(ln)
+        elif out:
+            out[-1] += "\n" + ln
+    return out
+
+
 def plan_gap(text):
-    """None when text holds a complete plan, else what is missing."""
-    m = HEAD.search(text or "")
-    if not m:
-        return "no line starting \"Plan (quick)\", \"Plan (normal)\" or \"Plan (big)\""
-    size, body = m.group(1).lower(), text[m.start():]
-    missing = [n for n in NEEDS[size] if not re.search(r"\b" + n + r"\b[^:\n]{0,30}:", body, re.I)]
-    return "Plan (%s) is missing: %s" % (size, ", ".join(n + ":" for n in missing)) if missing else None
+    """None when text holds a full plan, else what is missing."""
+    text = text or ""
+    gaps = [_gap(text[m.start():]) for m in HEAD.finditer(text)]
+    if not gaps:
+        return "no plan found: start it with a line \"**Plan**\""
+    return None if None in gaps else min(gaps, key=len)
+
+
+def _gap(body):
+    found, marks = {}, list(LABEL.finditer(body))
+    for n, m in enumerate(marks):
+        end = marks[n + 1].start() if n + 1 < len(marks) else len(body)
+        found.setdefault(m.group(1).lower(), body[m.end():end])
+    missing = [x for x in SECTIONS if not re.search(r"\w", found.get(x, ""))]
+    thin = []
+    for name, (least, need, words) in ITEMS.items():
+        if name not in missing:
+            good = [i for i in items(found[name]) if re.search(need, i, re.I)]
+            if len(good) < least:
+                thin.append("%s has %d of the %d items it needs%s" % (
+                    name, len(good), least, ", each on its own line" + (" with " + words if words else "")))
+    if missing:
+        thin.insert(0, "missing: " + ", ".join(x + ":" for x in missing))
+    return "the plan is too thin: " + "; ".join(thin) if thin else None
 
 
 def asks(prompt):
@@ -164,6 +235,7 @@ def on_prompt(session, prompt):
     fresh = [t for _, t in new if first or (TASK.search(t) and not KEEP.match(t))]
     if run or fresh or spawned:
         st["need"] = True
+        st.pop("gap", None)
     save(session, st)
     if not (run or fresh or spawned):
         return ""
@@ -233,10 +305,13 @@ def on_tool(data):
         st["need"] = False
         save(session, st)
         return None
+    if shown and HEAD.search(shown):  # a plan was tried: say what it lacks when the next change is blocked
+        st["gap"] = plan_gap(shown)
+        save(session, st)
     if not changes_something(tool, inp):
         return None
     where = "post it with mcp__hearthbot__post_message"
-    gap = "none posted since the latest ask"
+    gap = st.get("gap") or "none posted since the latest ask"
     if not st.get("thread"):
         said = said_since_ask(data.get("transcript_path"))
         if said is None:  # nothing to read, so nothing to judge
@@ -251,12 +326,12 @@ def on_tool(data):
             st["need"] = False
             save(session, st)
             return None
+        gap = st.get("gap") or gap
         where = ("put it at the top of mcp__hearthbot__update_progress_checklist (silent), or if you don't have that tool "
                  "run " + SHOW.format(me=os.path.abspath(__file__)) + " Plain text between tool calls may not be saved, so don't rely on it")
-    return ("PF1: show the plan before the first change (" + gap + "). Now " + where + ". Then repeat this call in the "
-            "same turn; don't wait for approval. Small job: \"**Plan (quick)** <what>. Why: <reason>.\" Otherwise "
-            "\"**Plan (normal)**\" with Goal:, Why this way:, Steps:, Done when: (big adds Checked:, Copying:, Could go "
-            "wrong:). It doesn't replace a go that another rule needs.")
+    return ("PF1: show the full plan before the first change (" + gap + "). Now " + where + ". Then repeat this call in the "
+            "same turn; don't wait for approval. There is no short version. Fill this in:\n" + TEMPLATE + "\n"
+            "It doesn't replace a go that another rule needs.")
 
 
 def install(home=None):
