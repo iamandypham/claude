@@ -175,6 +175,37 @@ class FontFallback(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
+class DeadAir(unittest.TestCase):
+    """R-106 (Andy, 24 Dec 2026: "there's silences, not paced well"; repeat of 10 Dec)."""
+
+    @staticmethod
+    def gate(parts, beat=None, sr=1000):
+        """parts = [(is_speech, seconds)]; speech = loud square wave."""
+        from check_render import pace_gate, pauses
+        x = []
+        for on, sec in parts:
+            x += [(9000 if (i // 2) % 2 else -9000) if on else 0 for i in range(round(sec * sr))]
+        return pace_gate(pauses(x, sr), len(x) / sr, beat)
+
+    def test_tight_cut_passes(self):
+        self.assertTrue(self.gate([(1, 3), (0, 0.2), (1, 4), (0, 0.15), (1, 3), (0, 0.3)])[0])
+
+    def test_long_pause_fails(self):
+        ok, why = self.gate([(1, 4), (0, 0.8), (1, 8), (0, 0.3)])
+        self.assertFalse(ok)
+        self.assertIn("4.0s for 0.8", why)
+
+    def test_silent_end_fails(self):
+        self.assertFalse(self.gate([(1, 14), (0, 1.1)])[0])
+
+    def test_many_short_pauses_fail(self):
+        self.assertFalse(self.gate([(1, 1), (0, 0.25)] * 8 + [(1, 1)])[0])
+
+    def test_one_planned_beat_only(self):
+        self.assertTrue(self.gate([(1, 6), (0, 0.4), (1, 6)], beat=0.4)[0])
+        self.assertFalse(self.gate([(1, 6), (0, 0.4), (1, 6), (0, 0.4), (1, 6)], beat=0.4)[0])
+
+
 class Render(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
