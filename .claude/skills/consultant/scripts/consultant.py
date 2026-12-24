@@ -202,8 +202,11 @@ def evidence(job, filename, links, root=None):
     if not calls:
         return None, "unchecked"
     # the path can be split, as in J=.../job; cat > $J/research.json (first live run)
+    # a command that only looks at the file is no write, even with json.dumps beside it (24 Dec, blocked a real verdict)
+    look_only = re.compile(r'(?:^|(?<=[;&|\n"]))\s*(?:ls|cat|head|tail|wc|stat)\b[^;&|\n>]*(?=$|[;&|\n])')
     writes = [c for c in calls if filename in c["in"] and name in c["in"] and (c["tool"] in ("Write", "Edit")
-              or (c["tool"] == "Bash" and re.search(r">\s*\S*%s|write|dump|sed -i|tee" % re.escape(filename), c["in"])))]
+              or (c["tool"] == "Bash" and filename in (cmd := look_only.sub("", c["in"].replace("\\n", "\n")))
+                  and re.search(r">\s*\S*%s|write|dump|sed -i|tee" % re.escape(filename), cmd)))]
     builders = {c["who"] for c in calls if c["tool"] == "Bash" and re.search(r"consultant\.py\S*\s+(new|reveal)\b", c["in"])
                 and name in c["in"] + c["out"]}
     authors = {c["who"] for c in writes}
