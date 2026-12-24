@@ -20,6 +20,8 @@ REACT_F = "JNnXlDJ8oq3WakYM"
 WHOP_E = "x0eTxFkbegpRTcKU"
 T = "tests.property."
 MUTATIONS = [
+    ("NOrvG59OWR2mbZQ6", "Gate & Compose", "if (cur.deleted === true || !['noshow', 'no_show', 'no-show'].includes(curStatus))", "if (false)", T + "test_noshow_recovery"),
+    ("NOrvG59OWR2mbZQ6", "Gate & Compose", "if (!curStatus) return", "if (false) return", T + "test_noshow_recovery"),
     ("DbWsLlIWeT1sdSzj", "Settle", "&& today.length) reason", "&& false) reason", T + "test_n8n_fixes.SwarmStatusRace"),
     ("DbWsLlIWeT1sdSzj", "Settle", "Number(r.id) < Number(me.id)", "Number(r.id) !== Number(me.id)", T + "test_n8n_fixes.SwarmStatusRace"),
     (NEG, "Normalize + classify", "const quietWhole = ['stop','unsubscribe','dnc'];\nconst quietHas", "const quietWhole = ['stop','unsubscribe','cancel','dnc','no','nah','nope'];\nconst quietHas", T + "test_n8n_fixes.NoReplyNotOptout"),

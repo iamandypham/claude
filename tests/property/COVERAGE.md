@@ -37,6 +37,7 @@ failure library F-001..F-041. Row-by-row classification: `/mnt/project-files/met
 | SUPPRESS-SWCLIENT: software-client (any case/padding) is a client tag in the canonical SMS suppression rule, so a client never enters the reactivation texts; plain lead tags still pass (Andy 16 Dec, Jeff Montgomery) | Reactivation F JNnXlDJ8oq3WakYM (a68ce974) + D cLiwJdaPut8ciBqO (372a8190) | test_n8n_fixes.ReactivationClientSuppress |
 | CANCEL-CALENDLY-1222: a demo cancelled in Calendly with no other upcoming call clears the booked-call enrolment (no more "hopping on the call now"); a moved demo, another upcoming call, or any unread Calendly/GHL page keeps the lead enrolled (22 Dec) | Post-Appt Enroll Tag Clear qjUo7nbZ0ougKRuc (0c651e66) | test_cancel_cleaner |
 | CLAIM-TIE-1222: claims for the same scheduled run at the same moment give exactly one owner; the lowest row id wins after a re-read, `check` writes nothing (22 Dec, swarm-eod ran in both projects) | Routine run claim tFRSj4ZSRRhghTyt (15846b81; rollback 2d0db9c3) | test_routine_claim |
+| NOSHOW-CORRECTED-1223: the next-day no-show text (and the +2h video) goes out only while the booking is still a no-show at send time; showed/confirmed/cancelled/deleted = skipped for good, unreadable status = held and retried until the window expires; first same-day text unchanged (23 Dec) | Same-day no-show recovery NOrvG59OWR2mbZQ6 (a18d4f4c; rollback 13a4b5d8) | test_noshow_recovery |
 
 ## Memory rules now in code (.claude/skills/house-rules/scripts/)
 
