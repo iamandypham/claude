@@ -134,6 +134,33 @@ class PF1(unittest.TestCase):
             self.assertEqual(pf.on_prompt(s, note), "")  # same goal, no new words from a person
             self.assertIsNone(self.call(WRITE, session_id=s))
 
+    def test_wakes_the_prompt_hook_never_saw_are_read_from_the_transcript(self):
+        # 24 Dec, both projects: three wakes queued as the thread opened, the hook fired for the last one only
+        last = '<wake reason="thread-computer-status"><system-note>status=not_linked</system-note></wake>'
+        spawn = ('<session-context nonce="a">\nx\n</session-context nonce="a">\n\n<wake reason="spawn"><message trigger="true" from="system" '
+                 'trust="principal" role="initiator">x</message></wake>\n<relay from="coordinator" session="x" reason="spawn"><note>Cut the runs</note></relay>')
+        for n, queued in enumerate([[spawn], [spawn, wake("audit the repo", "cmsg_q")], [wake("audit the repo", "cmsg_q")]]):
+            for late in (False, True):  # late: the rows reach the transcript only after the prompt hook ran
+                s = "q%d%s" % (n, late)
+                ev = {"session_id": s, "transcript_path": self.t, "tool_name": WRITE, "tool_input": {}}
+                rows = [("user", q) for q in queued] + [("user", last)]
+                self.say(*([] if late else rows))
+                self.assertEqual("post_message" in pf.waiting(ev), not late)
+                self.assertEqual(pf.on_prompt(s, last), "")
+                self.say(*rows)
+                pf.waiting(ev)
+                self.assertIn("post it with", pf.on_tool(ev))
+                self.call(POST, {"text": PLAN}, session_id=s)
+                self.assertEqual(pf.waiting(ev), "")
+                self.assertIsNone(pf.on_tool(ev))  # asked once, not again for the same wakes
+        self.say(("user", spawn), ("user", last))
+        pf.save("old", {"need": False, "thread": True})  # a thread already running when this shipped
+        self.assertEqual(pf.waiting({"session_id": "old", "transcript_path": self.t}), "")
+        self.assertFalse(pf.load("old")["need"])
+        self.say(("user", last))
+        pf.waiting({"session_id": "idle", "transcript_path": self.t})
+        self.assertNotIn("need", pf.load("idle"))
+
     def test_scheduled_run_shows_plan_as_text(self):
         prompt = "This is " + pf.ROUTINE_MARK + " X. Update the sheet."
         self.assertIn("scheduled run", pf.on_prompt("s", prompt))

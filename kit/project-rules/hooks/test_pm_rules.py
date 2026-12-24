@@ -122,7 +122,7 @@ class T(unittest.TestCase):
     def test_hook_fails_open_and_blocks(self):
         hook = os.path.join(HERE, "pm_rules.py")
         bad = subprocess.run([sys.executable, hook], input="not json", capture_output=True, text=True)
-        self.assertEqual(bad.returncode, 0)
+        self.assertEqual(bad.returncode, 1)  # says it crashed, blocks nothing
         p = jsonl({"x": 1})
         ev = json.dumps({"tool_name": "mcp__claude-code-remote__send_later", "tool_input": {"initiation": "own"},
                          "transcript_path": p})

@@ -289,8 +289,12 @@ def asks(prompt):
     return found
 
 
-def on_prompt(session, prompt):
-    st = load(session)
+def on_prompt(session, prompt, once=False):
+    """once: the prompt was read back from the transcript, so skip it if the hook already had it."""
+    st, mark = load(session), hashlib.sha256(prompt.strip().encode("utf-8", "replace")).hexdigest()[:12]
+    if once and mark in st.get("prompts", []):
+        return ""
+    st["prompts"] = (st.get("prompts", []) + [mark])[-50:]
     run = ROUTINE_MARK in prompt
     new = [(i, t) for i, t in asks(prompt) if not i or i not in st.get("seen", [])]
     st["seen"] = (st.get("seen", []) + [i for i, _ in new if i])[-200:]
@@ -309,6 +313,42 @@ def on_prompt(session, prompt):
     return SHORT.format(me=me, judge=JUDGE_REPO if os.path.exists(CONSULT) else JUDGE_ALONE,
                         making=MAKING if os.path.exists(MAKING) else "kit/design/making.md if you have it",
                         research=RESEARCH_REPO if os.path.exists(RESEARCH) else RESEARCH_ALONE, where=WHERE_THREAD if st["thread"] else WHERE_TEXT.format(show=SHOW.format(me=me)))
+
+
+def waiting(data):
+    """Wakes and runs in the transcript that no prompt hook saw. When several wakes are queued as a thread opens, the hook
+    fires for the last one only, so the ask or the opening note was missed (seen 24 Dec in two threads)."""
+    st, path = load(data.get("session_id")), data.get("transcript_path") or ""
+    if data.get("agent_id") or not os.path.isfile(path):
+        return ""
+    end = os.path.getsize(path)
+    start = st.get("read", end if "need" in st else 0)  # a session gated before this existed isn't asked again for old wakes
+    if end == start:
+        if "read" not in st:
+            save(data.get("session_id"), dict(st, read=end))
+        return ""
+    prompts = []
+    with open(path, "rb") as f:
+        f.seek(min(start, end))
+        lines = f.read(end - min(start, end))
+    lines = lines[:lines.rfind(b"\n") + 1]  # a half-written row waits for the next call
+    for line in lines.splitlines():
+        if b'"user"' not in line or (b"<wake" not in line and b"relay" not in line and ROUTINE_MARK.encode() not in line):
+            continue
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(o, dict) or o.get("type") != "user" or o.get("isCompactSummary") or o.get("isMeta") or o.get("isSidechain"):
+            continue
+        c = (o.get("message") or {}).get("content")
+        text = c if isinstance(c, str) else "\n".join(b.get("text") or "" for b in c or [] if isinstance(b, dict) and b.get("type") == "text")
+        if THREAD.search(text) or ROUTINE_MARK in text:
+            prompts.append(text)
+    st["read"] = min(start, end) + len(lines)
+    save(data.get("session_id"), st)
+    said = [on_prompt(data.get("session_id"), p, once=True) for p in prompts]
+    return next((x for x in said if x), "")
 
 
 def changes_something(tool, inp):
@@ -531,13 +571,16 @@ def main():
     try:
         data = json.loads(raw)
         if data.get("hook_event_name") == "UserPromptSubmit":
-            text = "\n".join(x for x in (crash_note(data.get("session_id")), on_prompt(data.get("session_id"), data.get("prompt") or "")) if x)
+            crashed, early = crash_note(data.get("session_id")), waiting(data)
+            now = on_prompt(data.get("session_id"), data.get("prompt") or "")
+            text = "\n".join(x for x in (crashed, early or now) if x)
             if text:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}))
             return 0
         if data.get("hook_event_name") == "Stop":
             reason = hand_over(data)
         else:
+            waiting(data)
             note_making(data)
             reason = on_tool(data) or hand_over(data)
     except Exception as e:  # never silent: shown now, and told to Claude at the next message

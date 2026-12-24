@@ -30,6 +30,31 @@ class HooksLive(unittest.TestCase):
                 r = run(event, script, {"session_id": "x"}, project="/nowhere")
                 self.assertEqual((r.returncode, "file missing: " + script in r.stderr), (1, True), event + " " + script)
 
+    def test_a_repo_set_up_from_the_kit_has_every_rule(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["sh", os.path.join(ROOT, "kit", "project-rules", "install.sh"), d], check=True, capture_output=True)
+            with open(os.path.join(d, ".claude", "settings.json"), encoding="utf-8") as f:
+                hooks = json.load(f)["hooks"]
+            self.assertIn("Stop", hooks)
+            page, home = os.path.join(d, "report.md"), os.path.join(d, "home")
+            with open(page, "w") as f:
+                f.write("# Report")
+            env = dict(os.environ, CLAUDE_PROJECT_DIR=d, HOME=home, PLAN_FIRST_DIR=os.path.join(d, "st"))
+            fire = lambda ev, **data: [subprocess.run(["sh", "-c", h["command"]], input=json.dumps(dict(data, hook_event_name=ev, session_id="k", cwd=d)),
+                                                      capture_output=True, text=True, env=env) for g in hooks[ev] for h in g["hooks"]]
+            for r in fire("PreToolUse", tool_name="Write", tool_input={"file_path": "report.md"}):
+                self.assertNotIn("crashed", r.stderr)
+                self.assertNotIn("missing", r.stderr)
+            self.assertIn("HO1", fire("Stop")[0].stderr)
+            for n in os.listdir(os.path.join(d, ".claude", "hooks")):
+                p = os.path.join(d, ".claude", "hooks", n)
+                if os.path.isfile(p):
+                    os.remove(p)
+            for ev in hooks:
+                for r in fire(ev, tool_name="Bash", tool_input={}):
+                    self.assertEqual(r.returncode, 1)
+                    self.assertIn("file missing", r.stderr)
+
     def test_a_crash_is_said_kept_and_told_to_claude(self):
         """Judge's finding, 24 Dec: a rule with a missing module let a refused action through with exit 0 and no words."""
         import shutil

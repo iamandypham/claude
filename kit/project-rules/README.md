@@ -5,10 +5,11 @@ Reusable project-management rules for Claude projects: paste-ready instructions 
 | File | What it is |
 |---|---|
 | `INSTRUCTIONS.md` | Paste-ready project instructions. Replace each `<...>`. |
-| `hooks/pm_rules.py` | PreToolUse hook. Blocks a tool call that breaks a rule and says what to do instead (rules P2 P2b P3 P5 K1 K2 K3 A1 C1 D1 W1 W2, plus your own gates G* and banned phrases B*). Fails open on its own bugs. |
+| `hooks/pm_rules.py` | PreToolUse hook. Blocks a tool call that breaks a rule and says what to do instead (rules P2 P2b P3 P5 K1 K2 K3 A1 C1 D1 W1 W2, plus your own gates G* and banned phrases B*). Its own bugs don't block, but it says it crashed. |
 | `hooks/pm_rules.json` | Per-project settings: owner name, knowledge-base tools, outbound-message tools, gates, banned phrases. |
 | `hooks/weekday_check.py` | Blocks a thread message whose weekday doesn't match its date ("Mon 13 Oct" when it's a Tuesday). Time zone: `PM_TZ` env, default America/New_York. |
-| `.claude/hooks/plan_first.py` (repo root, copied by `install.sh`) | Rule PF1: every task shows a full plan (what it researches, creative angles, references, steps) before the first change, then carries on without waiting. |
+| `.claude/hooks/plan_first.py` (repo root, copied by `install.sh`) | Rule PF1: every task shows a full plan (what it researches, creative angles, references, steps) before the first change, then carries on without waiting. Rule HO1: finished work passes the source check before it is handed over (needs `Stop` in settings.json). |
+| `.claude/skills/research` (repo root, copied by `install.sh`) | Finds, opens and counts sources; HO1 runs its `check`. |
 | `hooks/test_pm_rules.py` | Tests for the hook. |
 | `skills/long-task` | checks.md / progress.md for live-system or multi-sitting tasks (`taskfiles.py init|lint`). |
 | `skills/flywheel` | Lessons log and eval library for corrections (`lessons.py add|repeats|lint|eval-lint|eval-tasks`). |
