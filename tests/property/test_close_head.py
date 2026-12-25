@@ -226,7 +226,7 @@ class Track(unittest.TestCase):
         rows = [self.row(1, "posted", posted_on="2026-11-20"), self.row(2, "queued", due_date="2026-12-01"),
                 self.row(3, "queued", due_date="2026-12-30"), self.row(4, "stopped", note="paid 23 Dec, row 412"),
                 self.row(5, "stopped", note="no: wants a job, not a program"), self.row(6, "stopped", note="no reply after 2 texts"),
-                self.row(7, "posted", posted_on="2026-12-24"), self.row(8, "queued", key="zztest-1", due_date="2026-12-01"),
+                self.row(7, "posted", posted_on="2026-12-24"), self.row(8, "queued", key="zztest-1", call_url="https://fathom.video/calls/2", due_date="2026-12-01"),
                 self.row(9, "queued", key="ghl-abc", due_date="2026-12-01")]
         t = ch.track(rows, "2026-12-24", ["fathom-901"])
         self.assertEqual(t["counts"], {"paid": 1, "no": 1, "dated": 2, "next": 3})

@@ -564,7 +564,7 @@ def track(rows, today, flagged=()):
     newest, final = {}, {}
     for r in rows:
         k = lead_key(r)
-        if not k or k.lower().startswith("zztest"):
+        if not k or "zztest" in (str(r.get("lead_key")) + str(r.get("who"))).lower():  # a test row can carry a call link
             continue
         if str(r.get("status") or "").strip().lower() == "stopped":
             if k not in final or int(r["id"]) > int(final[k]["id"]):
