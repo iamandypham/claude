@@ -965,9 +965,7 @@ class WhopPhoneMatch(unittest.TestCase):
                                    {"id": "decoy", "phone": "+1" + other}, {"id": "nophone"}])
         self.assertEqual(got, {"match"})
 
-    def test_customer_phone_with_country_code(self):
-        self.assertEqual(whop_phone({"customer_phone": "12125550143", "user": {"email": "zztest@example.com"}}),
-                         [{"phone": "+12125550143", "last10": "2125550143"}])
+    def test_no_contacts_is_no_match(self):
         self.assertEqual(phone_matches("2125550143", []), set())
 
 

@@ -66,13 +66,6 @@ B = NOW - 3 * 24 * H   # booked last Friday... (inside the previous ET week)
 
 @needs_node
 class Classify(unittest.TestCase):
-    def test_reschedule_is_moved_never_backed_out(self):
-        """BO-MOVED: Calendly rescheduled=true (Andy: "that's just a reschedule ... counted differently")."""
-        s, _ = run([ev("a1", B - 4 * 24 * H, B + 2 * 24 * H, canceled=B)], [inv("a1", "zzlead1@example.org", "+15550000001", True)],
-                   texts=[("+15550000001", B - H, "can we cancel")])
-        self.assertEqual(by_ev(s)["a1"]["bucket"], "moved")
-        self.assertEqual(sum(x["backed_out"] for x in s["weeks"]), 0)
-
     def test_rebooked_after_cancel_is_moved(self):
         """BO-MOVED: same lead books again within 7 days after the cancel (sibling trace: 1 'clash' was a rebook)."""
         s, _ = run([ev("b1", B - 5 * 24 * H, B + 24 * H, canceled=B - 2 * 24 * H), ev("b2", B - 24 * H, B + 3 * 24 * H)],

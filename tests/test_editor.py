@@ -168,7 +168,6 @@ class FontFallback(unittest.TestCase):
         self.assertTrue(any("No Such Font Zz" in x for x in fallbacks(p, d)))
 
 
-@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
 class DeadAir(unittest.TestCase):
     """R-106 (Andy, 24 Dec 2026: "there's silences, not paced well"; repeat of 10 Dec)."""
 
@@ -200,6 +199,7 @@ class DeadAir(unittest.TestCase):
         self.assertFalse(self.gate([(1, 6), (0, 0.4), (1, 6), (0, 0.4), (1, 6)], beat=0.4)[0])
 
 
+@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
 class Render(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

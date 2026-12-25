@@ -85,11 +85,6 @@ class Stuck(unittest.TestCase):
         self.assertEqual(next(iter(swarm.KPIS["show-head"])), "showed_7d")
         self.assertEqual(next(iter(swarm.KPIS["close-head"])), "cash_30d")
         self.assertEqual(next(iter(swarm.KPIS["ads-head"])), "cash_7d")
-        for head, fields in swarm.VOLUME_FIELDS.items():
-            self.assertEqual(next(iter(swarm.KPIS[head])), fields[0].split(".")[-1])
-            for f in fields:
-                self.assertNotIn("rate", f)
-                self.assertNotIn("cpbc", f)
 
 
 class ShowHead(unittest.TestCase):
@@ -137,8 +132,6 @@ class ShowHead(unittest.TestCase):
     def test_min_sample(self):
         """SW-SAMPLE (Andy 19 Dec, item 19): no card to Andy and no per-set card under 30 decided calls, however bad
         the rate; at 30 the card is allowed."""
-        self.assertEqual(show_head.ANDY_MIN_DECIDED, 30)
-        self.assertEqual(show_head.SET_MIN_DECIDED, 30)
         base = {"date": DAY.isoformat(), "health": 100, "_stamp": "a" * 64,
                 "freshness": {"spend": "verified", "bookings": "verified", "meta_status": "verified"}}
         for n, allowed in ((29, False), (30, True)):

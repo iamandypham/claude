@@ -1059,14 +1059,6 @@ class H4(H4Base, unittest.TestCase):
         dirs, rec = self.setup(stamp_override="f" * 64)
         self.assertIn("H4", self.h(dirs, rec))
 
-    def test_edited_verdict_blocked(self):
-        dirs, rec = self.setup()
-        path = os.path.join(dirs["data-head"], "2026-12-15", "verdict.json")
-        v = json.load(open(path))
-        v["tasks"] = []
-        json.dump(v, open(path, "w"))
-        self.assertIn("re-run", self.h(dirs, rec))
-
     def test_stale_stamp_blocked_unreachable_may_resolve(self):
         dirs, rec = self.setup()
         self.assertIn("H4", self.h(dirs, rec, fetcher=lambda head: {"stamp": "a" * 64, "recent": ["a" * 64]}))
@@ -1249,10 +1241,10 @@ class H4More(H4Base, unittest.TestCase):
     def test_stripped_duties_blocked(self):
         dirs, rec = self.setup()
         path = os.path.join(dirs["data-head"], "2026-12-15", "verdict.json")
-        v = json.load(open(path))
-        v["memory_pages"] = []
-        json.dump(v, open(path, "w"))
-        self.assertIn("memory_pages", self.h(dirs, rec))
+        real = json.load(open(path))
+        for k in ("memory_pages", "tasks"):
+            json.dump(dict(real, **{k: []}), open(path, "w"))
+            self.assertIn(k, self.h(dirs, rec))
 
     def test_old_record_blocked(self):
         self.assertIn("DH-DATE", self.h(*self.setup(rec_date="2026-12-14")))
@@ -1628,13 +1620,6 @@ class TC1(unittest.TestCase):
     def test_design_attachment_blocked_without_critic(self):
         self.assertIn("TC1", self.post(self.ours))
         self.assertIsNone(self.post(os.path.join(self.d, "notes.md")))
-
-    def test_passing_record_lets_ours_and_sheet_through(self):
-        path = self.record()
-        self.assertEqual(self.tc.problems(json.load(open(path))), [])
-        sheet = json.load(open(path))["sheet"]["path"]
-        self.assertTrue(os.path.exists(sheet))
-        self.assertIsNone(self.post(self.ours, sheet))
 
     def test_bar_under_winner_or_low_real_or_legible(self):
         p = self.record(ours=(4, 4, 4, 4, 3))

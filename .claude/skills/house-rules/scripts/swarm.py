@@ -40,7 +40,7 @@
   SW-VOLKPI   (scorecard follow-up to SW-VOLUME, 19 Dec) the Show and Close heads' main KPIs are totals, not rates:
               Show = showed calls in the last 7 days (showed_7d, goal SHOWED_GOAL_7D) then cash; Close = cash collected
               from held calls in its 30-day window (cash_30d, goal CASH_GOAL) then showed (held) calls. Each verdict
-              carries showed_* and cash_* (VOLUME_FIELDS); show/close rates stay in the verdict as explanation only.
+              carries showed_* and cash_*; show/close rates stay in the verdict as explanation only.
               Ads = cash collected in the last 7 days (volume.cash_7d: tracker H/M house rule = DFY deals closed + ad
               first purchases; goal CASH_GOAL x 7/30), then showed calls, then bookings (volume.*). Data head is
               unchanged (data health is its product). Cash lag: every cash total is cash that has LANDED in the
@@ -147,8 +147,6 @@ VERDICT_MIN = {"show-head": "show_verdict_decided", "close-head": "close_verdict
 # A change the builder logs with only before/after carries the old rate KPI (CPBC, show %, close %): judge it in that
 # rate's direction and say so; volume_before/volume_after win when given (SW-VOLUME).
 LEGACY_CHANGE_KPI = {"ads-head": ("cpbc", False), "show-head": ("show_rate", True), "close-head": ("close_rate_held", True)}
-VOLUME_FIELDS = {"ads-head": ("volume.cash_7d", "volume.showed_7d", "volume.bookings_7d"),
-                 "show-head": ("showed_7d", "cash_7d"), "close-head": ("cash_30d", "showed_30d")}
 STUCK_RUNS = 3
 CHANGE_DAYS = 7
 MEMORY = {"shared": "hcWGSitznQNPoD", "ads-head": "2v3nJ6s1wr1y_U", "show-head": "2jcdqkQ8I8U4qm", "close-head": "ccZE_1IDPt1Z5B",

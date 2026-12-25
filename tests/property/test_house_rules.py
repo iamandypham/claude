@@ -137,8 +137,18 @@ contact = st.fixed_dictionaries({"email": emails, "phone": phones, "name": names
                                  "stage": st.just("open"), "appointments": st.just([])})
 
 
+# Written out, not read from outreach.py, so a tag dropped there fails here.
+NEVER_MESSAGE = ["unsubscribed", "reactivation-do-not-send", "blast-suppress", "suppress-optout-dnd", "suppress-negative-reply",
+                 "do-not-contact", "bf-gmail-stop", "jay-remove-from-blasts", "blast-exclude-hiring", "setter-dq",
+                 "customer-dfy", "closed-dfy", "customer-lt", "blast-exclude-customer"]
+
+
 class Exclusion(unittest.TestCase):
-    @given(contact, st.sampled_from(sorted(outreach.SUPPRESS_TAGS | outreach.CUSTOMER_TAGS)), case, st.lists(st.sampled_from(["lead", "optin"])))
+    def test_no_tag_was_dropped(self):
+        for tag in NEVER_MESSAGE:
+            self.assertTrue(outreach.exclusion_reasons({"tags": [tag]}, outreach.buyer_index([]), TODAY), tag)
+
+    @given(contact, st.sampled_from(NEVER_MESSAGE), case, st.lists(st.sampled_from(["lead", "optin"])))
     def test_any_suppression_or_customer_tag_excludes(self, c, tag, cs, other):
         """F-041: every GHL suppression tag and customer tag, any case, among other tags."""
         c["tags"] = other + [cs(tag)]
