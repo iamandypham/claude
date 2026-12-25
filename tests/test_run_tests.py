@@ -58,6 +58,12 @@ class RunTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             R.part(found, "3/2")
 
+    def test_a_part_never_stamps_the_files_as_passed(self):
+        with open(os.path.join(ROOT, "tools", "check.sh"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertLess(text.index("key=$("), text.index('[ -z "$SHARD" ] || key=""'))
+        self.assertLess(text.index('[ -z "$SHARD" ] || key=""'), text.index("check_stamp.py passed"))
+
 
 if __name__ == "__main__":
     unittest.main()
