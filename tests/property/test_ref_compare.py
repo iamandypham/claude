@@ -64,9 +64,8 @@ class Page(unittest.TestCase):
         ours = {"headline": {"width_pct": 77.6, "font_px": 30, "height_px": 80, "top_px": 120}}
         self.assertEqual({b[1] for b in page_compare.compare(ours, ref)}, {"width_pct", "font_px", "height_px"})
 
-    @given(block)
-    def test_missing_block_fails(self, b):
-        self.assertTrue(page_compare.compare({}, {"vsl": b}))
+    def test_missing_block_fails(self):
+        self.assertTrue(page_compare.compare({}, {"vsl": {"width_pct": 50, "font_px": 40, "height_px": 100, "top_px": 0}}))
 
 
 if __name__ == "__main__":

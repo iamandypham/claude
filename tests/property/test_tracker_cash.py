@@ -66,14 +66,14 @@ class AdFirst(unittest.TestCase):
     @given(st.lists(st.tuples(st.sampled_from(["Content Coaching", "Software", "Done-For-You Setup"]),
                               st.integers(100, 12000), st.integers(1, 8)), min_size=1, max_size=5),
            st.sampled_from(["Meta direct", "Whop", "unknown", "self-reported: YouTube"]))
-    def test_never_more_than_dfy_month_plus_first_payment(self, ps, source):
+    def test_exactly_dfy_month_plus_first_payment(self, ps, source):
         pays = [whop("a@example.com", amt, d, t, "p%d" % i) for i, (t, amt, d) in enumerate(ps)]
         w = run([row("a@example.com", source, "2026-12-01")], pays)
         m = (w.get("M27:N27") or [0])[0]
         first = min(range(len(ps)), key=lambda i: (-ps[i][2], i))
         dfy = sum(a for t, a, d in ps if t.startswith("Done"))
         extra = ps[first][1] if source in ("Meta direct", "Whop") and not ps[first][0].startswith("Done") else 0
-        self.assertLessEqual(m, dfy + extra + 0.01)
+        self.assertEqual(m, dfy + extra)
 
 
 if __name__ == "__main__":

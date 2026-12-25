@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import datetime, json, os, re, subprocess, sys, tempfile, unittest
+import unittest.mock
 import os
 
 os.environ["HOOK_CRASH_LOG"] = os.devnull  # tests break rules on purpose; that isn't news for a live session
 os.environ["META_REJECT_STORE"] = "/nonexistent/log.jsonl"  # rule MR1: never the live log
+# rule TC1: never the live design records. They cover files on the network mount, and hashing those took this file from 4 s to 4 minutes.
+os.environ["TASTE_CRITIC_DIR"] = "/nonexistent/critic"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, log_refusal, cl1, ob1, recipients
 
@@ -36,8 +39,8 @@ class P(unittest.TestCase):
 
     def test_p2_send_later(self):
         t = "mcp__claude-code-remote__send_later"
-        self.assertIn("P2", self.blocked(t, {"initiation": "own_followup", "message": "check stats"}))
-        self.assertIn("P2", self.blocked(t, {"initiation": "own_initiative"}))
+        for inp in ({"initiation": "own_followup", "message": "check stats"}, {"initiation": "own_initiative"}):
+            self.assertIn("P2:", self.blocked(t, inp, usage=90000))
         self.assertIsNone(self.blocked(t, {"initiation": "human_request"}, usage=90000))
 
     def test_p2b_reminder_needs_small_session(self):
@@ -702,7 +705,6 @@ class H10(unittest.TestCase):
         return h10(*call, uses or [self.CLAIM], dirs=self.dirs, today=self.TODAY, now=self.now)
 
     def test_no_report_before_the_fix(self):
-        h10("x", {}, [])  # puts the scripts folder on the path
         for asked in (None, 10):
             self.write(asked_min=asked)
             for call in (self.status("Morning. I'm holding both."), self.card("holds"), ("mcp__hearthbot__set_thread_resolved", {"resolved": True})):
@@ -754,13 +756,16 @@ class H10(unittest.TestCase):
         self.assertIsNone(self.h(self.status("x"), data))
 
     def test_recheck_is_the_only_own_followup(self):
+        import project_rules as pr
+        p = unittest.mock.patch.dict(pr.HEAD_DIRS, {k: tempfile.mkdtemp() for k in pr.HEAD_DIRS})  # not today's live run
+        p.start(); self.addCleanup(p.stop)
         inp = {"delay_minutes": 10, "initiation": "own_followup", "message": "datafix recheck ads-head"}
-        go = lambda uses, i=inp: check("mcp__claude-code-remote__send_later", i, uses, "")
+        go = lambda uses, i=inp: check("mcp__claude-code-remote__send_later", i, uses, "", usage=90000)
         self.assertIsNone(go([self.CLAIM, self.ASKED]))
-        self.assertIn("P2", go([self.CLAIM]))          # must ask for the fix first
-        self.assertIn("P2", go([self.ASKED]))          # not a head run
-        self.assertIn("P2", go([self.CLAIM, self.ASKED], dict(inp, delay_minutes=90)))
-        self.assertIn("P2", go([self.CLAIM, self.ASKED], dict(inp, message="check the ads")))
+        self.assertIn("P2:", go([self.CLAIM]))          # must ask for the fix first
+        self.assertIn("P2:", go([self.ASKED]))          # not a head run
+        self.assertIn("P2:", go([self.CLAIM, self.ASKED], dict(inp, delay_minutes=90)))
+        self.assertIn("P2:", go([self.CLAIM, self.ASKED], dict(inp, message="check the ads")))
 
     def test_data_head_answers_with_the_script(self):
         data = ("mcp__n8n__claim_routine_run", {"routine_key": "data-head-event"})
@@ -1009,8 +1014,8 @@ class H2(unittest.TestCase):
 
 
 
-class H4(unittest.TestCase):
-    """H4 stamped inputs (Andy 14 Dec: the hook blocks any verdict whose inputs don't match the builder's stamp)."""
+class H4Base:
+    """A stamped Data head run on disk. Not a TestCase, so H4 and H4More don't both run the same tests."""
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "data-head", "run_key": "2026-12-15"})
     RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
@@ -1038,6 +1043,10 @@ class H4(unittest.TestCase):
     def h(self, dirs, rec, fetcher=None, tool=None):
         f = fetcher or (lambda head: {"stamp": rec["stamp"], "recent": [rec["stamp"]]})
         return h4(*(tool or self.RES), [self.CLAIM], dirs=dirs, fetcher=f)
+
+
+class H4(H4Base, unittest.TestCase):
+    """H4 stamped inputs (Andy 14 Dec: the hook blocks any verdict whose inputs don't match the builder's stamp)."""
 
     def test_matching_inputs_pass(self):
         self.assertIsNone(self.h(*self.setup()))
@@ -1106,7 +1115,12 @@ class H4Truth(unittest.TestCase):
         self.assertIn("AH-TRUTH", r)
 
     def test_card_blocked(self):
-        self.assertIsNotNone(self.h("mcp__hearthbot__request_decision", {"question": "[Ads head] Pause 3 per Ad Rules v1?"}))
+        card = ("mcp__hearthbot__request_decision", {"question": "[Ads head] Pause 3 per Ad Rules v1?"})
+        self.assertIn("card_allowed", self.h(*card))
+        import ads_head
+        real = ads_head.decide  # a verdict that wrongly allows the card still meets the truth gate
+        with unittest.mock.patch.object(ads_head, "decide", lambda i: dict(real(i), card_allowed=True)):
+            self.assertIn("AH-TRUTH", self.h(*card))
 
     def test_executor_call_blocked(self):
         r = self.h("Bash", {"command": "curl -X POST https://x.app.n8n.cloud/webhook/swarm-meta-exec -d '{\"action\":\"pause\"}'"})
@@ -1221,7 +1235,7 @@ class H4Close(unittest.TestCase):
             self.assertIsNotNone(self.h(dirs, rec), name)
 
 
-class H4More(H4):
+class H4More(H4Base, unittest.TestCase):
     """Review 14 Dec: no fail-open, whole verdict compared, record dated today, builder-down resolve, card_allowed."""
 
     def test_crash_in_head_script_blocks(self):
@@ -1368,6 +1382,7 @@ class Dreaming226to231(unittest.TestCase):
         self.assertIsNone(self.go(self.PM, {"text": "Working on it."}, said="yes"))
         self.assertIsNone(self.go(self.PM, {"text": "Done.", "last_message": True}, said="yes", thread=False))
 
+    # GOOD TEST: caught a real mistake (a second HANDOFF in the hook broke rule W1c). Don't purge.
     def test_w1c_later_read_needs_handoff(self):
         msg = {"text": "Shipped. I'll read the first live run tomorrow at 8:30. Nothing else open.", "last_message": True}
         self.assertIn("W1c", self.go(self.PM, msg))
@@ -1538,7 +1553,7 @@ class LogFallback(unittest.TestCase):
         env = {**os.environ, "BG_SESSION_LOG_DIR": d}
         ev = {"hook_event_name": "PreToolUse", "session_id": "S2", "transcript_path": os.path.join(d, "none.jsonl"),
               "tool_name": "mcp__claude-code-remote__send_later", "tool_input": {"initiation": "own_followup"}, "cwd": d}
-        self.assertIn("P2", self.run_hook("project_rules.py", ev, env).stderr)
+        self.assertIn("P2:", self.run_hook("project_rules.py", ev, env).stderr)
 
 
 class K4K5(unittest.TestCase):
@@ -1640,12 +1655,14 @@ class TC1(unittest.TestCase):
             for side in ("winner", "ours"):
                 rec["scores"][side]["original"] = 4
             json.dump(rec, open(p, "w"))
-            return check(pm, {"text": text, "attached_outputs": [{"kind": "file", "ref": self.ours}]}, [], "")
+            return say(text)
+        say = lambda text: check(pm, {"text": text, "attached_outputs": [{"kind": "file", "ref": self.ours}]}, [], "")
         self.assertIsNone(shown((4, 4, 4, 4, 3), "First look: 23 of 30 against 24 for the winner."))
         self.assertIsNone(shown((4, 4, 4, 3, 3), "It scored 22 against 24."))
+        shown((4, 4, 4, 4, 3), "")
         for text in ("Here it is", "Scored 23.", "Shot on 23 Dec, live 24 Dec", "$23.50 a day and 24% CTR", "24 against 23",
                      "$23 vs 24%", "Spend on 23 vs 24 Dec"):
-            self.assertIn("TC1", shown((4, 4, 4, 4, 3), text), text)
+            self.assertIn("TC1", say(text), text)
         self.assertIn("TC1", shown((4, 3, 4, 3, 3), "21 of 30 against 24"))  # 3 under
         self.assertIn("TC1", shown((3, 4, 5, 4, 4), "24 against 24"))  # low real is not a missed total
         self.assertIn("TC1", shown((4, 4, 4, 4, 3), "23 against 24", hard_fails=["misspelt word"]))

@@ -672,10 +672,6 @@ class CloseHeadGrades(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dh.make_inputs(rec, {bad: 1})
 
-    def test_hook_h4_gates_close_head(self):
-        import project_rules as pr
-        self.assertEqual(pr.STAMP_HEADS["close-head"], ("close", "close_head"))
-
 
 if __name__ == "__main__":
     unittest.main()

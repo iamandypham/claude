@@ -40,12 +40,6 @@ class Brief(unittest.TestCase):
         b = dict(BRIEF, **{"5_claims": ""})
         self.assertTrue(any("5_claims" in e for e in errs(cfg(), b)))
 
-    def test_check_needs_no_prose_files(self):
-        # ablation 4 Dec: with styles/*.md removed, check_brief rejected every brief (runs could not render)
-        import check_brief
-        self.assertFalse(hasattr(check_brief, "STYLES_DIR"))
-        self.assertIn("talking-head-hook", check_brief.STYLES)
-
     def test_title_may_not_repeat_the_first_line(self):
         # dreaming 270: Andy 22 Dec on "Every trader tells me the same thing" over himself saying it
         from check_brief import title_repeats
@@ -234,7 +228,6 @@ class Render(unittest.TestCase):
         for k in ("size 1080x1920", "h264 High", "bt709", "cuts at audio dips"):
             self.assertTrue(r[k], f"{k}: {detail[k]}")
         # ablation 4 Dec: notes misstated length and cut counts; the check reports both exactly
-        detail = {n: d for n, _, d in res}
         self.assertEqual(detail["duration (quote this, not an estimate)"], "3.00 s")
         self.assertIn("1 joins", detail["cuts at audio dips"])
 

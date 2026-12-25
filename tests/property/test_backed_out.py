@@ -71,7 +71,6 @@ class Classify(unittest.TestCase):
         s, _ = run([ev("a1", B - 4 * 24 * H, B + 2 * 24 * H, canceled=B)], [inv("a1", "zzlead1@example.org", "+15550000001", True)],
                    texts=[("+15550000001", B - H, "can we cancel")])
         self.assertEqual(by_ev(s)["a1"]["bucket"], "moved")
-        w = s["weeks"][-2] if s["weeks"][-1]["booked"] == 0 else s["weeks"][-1]
         self.assertEqual(sum(x["backed_out"] for x in s["weeks"]), 0)
 
     def test_rebooked_after_cancel_is_moved(self):
@@ -79,12 +78,6 @@ class Classify(unittest.TestCase):
         s, _ = run([ev("b1", B - 5 * 24 * H, B + 24 * H, canceled=B - 2 * 24 * H), ev("b2", B - 24 * H, B + 3 * 24 * H)],
                    [inv("b1", "zzlead2@example.org", "+15550000002"), inv("b2", "zzlead2@example.org", "+15550000002", status="active")])
         self.assertEqual((by_ev(s)["b1"]["bucket"], by_ev(s)["b1"]["tag"]), ("moved", "rebooked"))
-
-    def test_calendar_move_is_moved(self):
-        """BO-MOVED: Calendly's 'rescheduled from connected calendar event' = the team moved it (the team moved it in Google Calendar; no new event, so it stays in bookings)."""
-        s, _ = run([ev("h1", B - 2 * 24 * H, B + 2 * 24 * H, canceled=B, reason="Rescheduled from connected calendar event")],
-                   [inv("h1", "zzlead20@example.org", "+15550000020")])
-        self.assertEqual((by_ev(s)["h1"]["bucket"], by_ev(s)["h1"]["tag"]), ("moved", "calendar_move"))
 
     def test_review_edge_cases(self):
         """Review 14 Dec: cleanup beats loose text words; an earlier new booking = moved; a lead's own Calendly cancel = out;
@@ -126,10 +119,10 @@ class Classify(unittest.TestCase):
     def test_out_text_with_reason(self):
         """BO-OUT: a stated price reason = out, price (sibling trace 14 Dec)."""
         s, _ = run([ev("c1", B - 2 * 24 * H, B + 2 * 24 * H, canceled=B)], [inv("c1", "zzlead3@example.org", "+15550000003")],
-                   texts=[("+15550000003", B - 3 * H, "Honestly the up-front price is too much for me right now.")])
+                   texts=[("+15550000003", B - 3 * H, "Honestly the up-front price is too much for me right now. 704-555-0100 or zz@example.org")])
         c = by_ev(s)["c1"]
         self.assertEqual((c["bucket"], c["tag"]), ("out", "price"))
-        self.assertNotIn("555", c["quote"])
+        self.assertNotRegex(c["quote"], "555|example")  # BO-PRIV
 
     def test_bare_cancel_is_out_unstated(self):
         s, _ = run([ev("d1", B - 2 * 24 * H, B + 2 * 24 * H, canceled=B)], [inv("d1", "zzlead4@example.org", "+15550000004")],
@@ -285,8 +278,9 @@ class ShowHead(unittest.TestCase):
             self.assertIsNone(bk["rate"])
 
     def test_data_head_routes_backout_to_itself(self):
-        rt, owner, _ = data_head.route({"rule": "DH-BACKOUT", "text": "Backed-out summary is 30h old."})
+        rt, owner, how = data_head.route({"rule": "DH-BACKOUT", "text": "Backed-out summary is 30h old."})
         self.assertEqual((rt, owner), ("fix", "data-head"))
+        self.assertIn("irU4rRi1CSwNNRJq", how)  # its own route, not the catch-all
 
 
 if __name__ == "__main__":

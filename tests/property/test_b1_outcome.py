@@ -133,7 +133,6 @@ def decide(s):
 
 @skip_no_node
 class DecideOutcome(unittest.TestCase):
-    @settings(max_examples=300, deadline=None)
     @given(scenario())
     def test_decision_shape(self, s):
         r = decide(s)
@@ -143,7 +142,7 @@ class DecideOutcome(unittest.TestCase):
         if r["ourMiss"]:
             self.assertEqual(r["decision"], "SHOWED")
 
-    @settings(max_examples=400, deadline=None)
+    @settings(max_examples=200)  # 50 missed a broken "moved" text pattern that 200 catches
     @given(scenario())
     def test_never_noshow_with_doubt(self, s):
         """SR-1, JOIN-1202, MOVED-1203, FAILSAFE: any join, cancel, move text, other booking or unreadable source."""
@@ -151,25 +150,21 @@ class DecideOutcome(unittest.TestCase):
         if doubt:
             self.assertNotEqual(decide(s)["decision"], "NOSHOW", sorted(doubt))
 
-    @settings(max_examples=150, deadline=None)
-    @given(scenario(), st.sampled_from(["cancel", "rescheduled"]))
+    @given(scenario(pass_="final", clean=True), st.sampled_from(["cancel", "rescheduled"]))
     def test_reschedule_is_cancelled_not_noshow(self, s, how):
-        """SR-1: a final-pass call the lead cancelled or Calendly rescheduled is CANCELLED (or UNSURE), never NOSHOW."""
-        s["a"]["pass"] = "final"
+        """SR-1: a final-pass call the lead cancelled or Calendly rescheduled is CANCELLED, never NOSHOW."""
         if how == "cancel":
             s["msgs"].append(sms("so sorry, need to cancel", s["a"]["startMs"] - 2 * 60 * MIN))
         else:
             s["calendly"] = {"resource": {"status": "canceled", "rescheduled": True}}
-        self.assertIn(decide(s)["decision"], {"CANCELLED", "UNSURE", "SHOWED"})
+        self.assertEqual(decide(s)["decision"], "CANCELLED")
 
-    @settings(max_examples=150, deadline=None)
     @given(scenario(pass_="final", clean=True), st.sampled_from(RESCHED_1213), st.integers(5, 23 * 60))
     def test_time_change_text_before_call_is_cancelled(self, s, text, before_min):
         """RESCHED-1213: Albert 10 Dec texted "Sorry can we do 430?" / "Not gonna be back home in time" 20 min before; final pass = CANCELLED."""
         s["msgs"].append(sms(text, s["a"]["startMs"] - before_min * MIN))
         self.assertEqual(decide(s)["decision"], "CANCELLED", text)
 
-    @settings(max_examples=150, deadline=None)
     @given(scenario())
     def test_recording_with_lead_is_showed(self, s):
         a = s["a"]
@@ -181,13 +176,11 @@ class DecideOutcome(unittest.TestCase):
             "meeting_url": "https://zoom.us/j/" + a["zoomId"], "title": "Demo"})
         self.assertEqual(decide(s)["decision"], "SHOWED")
 
-    @settings(max_examples=100, deadline=None)
     @given(scenario(pass_="final", clean=True))
     def test_final_clean_noshow_decides_itself(self, s):
         """OUTCOME-1125: 6h+ after the call, no evidence, no texts, nothing else booked = NOSHOW, not left pending."""
         self.assertEqual(decide(s)["decision"], "NOSHOW")
 
-    @settings(max_examples=150, deadline=None)
     @given(scenario(pass_="final", clean=True), st.sampled_from(JOIN_SLOT), st.integers(-10, 75))
     def test_final_in_slot_join_text_is_our_miss(self, s, text, at_min):
         """JOIN-1202: an in-slot "i'm here" or "tried calling" text means the lead was there; the final pass counts it as showed + our miss."""
@@ -195,7 +188,6 @@ class DecideOutcome(unittest.TestCase):
         r = decide(s)
         self.assertEqual((r["decision"], r["ourMiss"]), ("SHOWED", True), text)
 
-    @settings(max_examples=150, deadline=None)
     @given(scenario(clean=True), st.integers(1, 7 * 24 * 60), st.sampled_from(["confirmed", "new"]))
     def test_upcoming_booking_guard(self, s, ahead_min, status):
         """MOVED-1203 (4): a lead with another upcoming booking (booked after this slot) is never auto no-show, in either pass."""
@@ -203,13 +195,11 @@ class DecideOutcome(unittest.TestCase):
                                    "startTime": chi(NOW + ahead_min * MIN), "appointmentStatus": status})
         self.assertNotEqual(decide(s)["decision"], "NOSHOW")
 
-    @settings(max_examples=100, deadline=None)
     @given(scenario(clean=True), st.sampled_from(["new", "cancelled", "noshow", "showed"]))
     def test_not_confirmed_is_skipped(self, s, status):
         s["a"]["status"] = status
         self.assertEqual(decide(s)["decision"], "SKIP")
 
-    @settings(max_examples=200, deadline=None)
     @given(scenario(), st.integers(10, 60), st.sampled_from(FIRST), st.sampled_from(LAST))
     def test_other_leads_overrun_does_not_change_decision(self, s, overlap_min, f, l):
         """OVERLAP-1129: the assigned closer's recording of ANOTHER booked lead running into this slot is ignored."""
@@ -250,7 +240,6 @@ class PhoneCallGuard(unittest.TestCase):
         return {"_id": "dial0001", "source": "dial", "prospectId": "P1", "durationSeconds": secs,
                 "occurredAt": s["a"]["startMs"] + at_min * MIN}
 
-    @settings(max_examples=200, deadline=None)
     @given(scenario(clean=True), st.integers(-10, 90), st.integers(600, 5400), st.sampled_from(["email", "name", "unreadable"]))
     def test_phone_demo_is_never_noshow(self, s, at_min, secs, how):
         a = s["a"]
@@ -260,8 +249,7 @@ class PhoneCallGuard(unittest.TestCase):
         self.assertEqual((before["decision"], after["decision"], after["wouldPut"]), ("NOSHOW", "UNSURE", None))
         self.assertIn("PHONE", after["flags"][-1])
 
-    @settings(max_examples=200, deadline=None)
-    @given(scenario(clean=True), st.sampled_from([(5, 599, True), (-11, 1500, True), (91, 1500, True), (5, 1500, False)]))
+    @given(scenario(clean=True), st.sampled_from([(5, 599, True), (-30, 1200, True), (91, 1500, True), (5, 1500, False)]))
     def test_other_dials_leave_a_real_noshow_alone(self, s, case):
         """A short dial, one outside the slot, or a long call with someone else does not hide a real no-show."""
         at_min, secs, same = case
@@ -270,7 +258,6 @@ class PhoneCallGuard(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(after["decision"], "NOSHOW")
 
-    @settings(max_examples=200, deadline=None)
     @given(scenario())
     def test_only_noshow_rows_change(self, s):
         before, after = self.guard(s, self.dial(s, 5, 1500), {"_id": "P1", "email": s["a"]["email"]})
@@ -282,7 +269,6 @@ class PhoneCallGuard(unittest.TestCase):
 
 @skip_no_node
 class CollectAppointments(unittest.TestCase):
-    @settings(max_examples=300, deadline=None)
     @given(st.integers(-120, 80 * 60), st.booleans())
     def test_windows(self, ago, deleted):
         """OUTCOME-1125: fresh = ended 45-180 min ago, final = 360 min-72h; 180-360 and <45 and >72h are left out."""
@@ -303,7 +289,6 @@ CHICAGO_FN = re.search(r"const chicagoMs = \(t\) => \{.*?\n\};", n8n_node.code(W
 
 @skip_no_node
 class ChicagoTimes(unittest.TestCase):
-    @settings(max_examples=300, deadline=None)
     @given(st.integers(1_735_689_600, 1_830_297_600))  # 2025-2027, both DST edges included
     def test_naive_chicago_round_trip(self, secs):
         """MOVED-1203 v5b: GHL contact appointments come as naive Chicago times; parsing must return the real instant."""

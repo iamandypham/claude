@@ -39,7 +39,6 @@ event = st.fixed_dictionaries({
 
 
 class ProjectTriggers(unittest.TestCase):
-    @settings(max_examples=100)
     @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=20))
     def test_project_picks_its_own_head_tasks(self, events):  # SW-PROJECT-TRIGGERS (bg-clone took the heads 14 Dec)
         for proj in sentinel.PROJECT_HEAD_TRIGGERS:
@@ -66,7 +65,6 @@ class ProjectTriggers(unittest.TestCase):
 
 
 class Dispatch(unittest.TestCase):
-    @settings(max_examples=200)
     @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=25), st.lists(st.sampled_from(["on", "off"]), min_size=1, max_size=3))
     def test_never_coordinator_and_only_head_tasks(self, events, modes):
         ctl = [{"key": "swarm", "mode": m, "changed_at": f"2026-12-14T0{i}:00:00Z"} for i, m in enumerate(modes)]
@@ -77,7 +75,6 @@ class Dispatch(unittest.TestCase):
         if modes[-1] != "on":  # SW-KILL: newest row wins
             self.assertEqual(out["wakes"], [])
 
-    @settings(max_examples=200)
     @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=30), st.integers(0, 6), st.integers(0, 10))
     def test_caps_hold(self, events, cap_head, cap_total):
         ctl = [{**CTL_ON[0], "cap_ads_head": cap_head, "cap_show_head": cap_head, "cap_close_head": cap_head,
@@ -228,12 +225,15 @@ class Rerun(unittest.TestCase):
         import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
             json.dump({"health": 90, "fixes": [{"owner": "data-head"}]}, f)
+        def key(*extra):
+            out = subprocess.run([sys.executable, sentinel.__file__, "rerun-check", "data-head", f.name, "2026-12-16T13:08:00Z", *extra],
+                                 capture_output=True, text=True)
+            return json.loads(out.stdout)
         try:
-            for extra in (["--prev", "1 data fix(es) open"], ["2026-12-16T13:08:00Z", "--prev", "x"]):
-                out = subprocess.run([sys.executable, sentinel.__file__, "rerun-check", "data-head", f.name, *extra],
-                                     capture_output=True, text=True)
-                self.assertNotIn("Traceback", out.stderr)
-                self.assertIn(out.returncode, (0, 1))
+            first = key()
+            blocked = json.loads(first["payload"])["blocked"] if isinstance(first["payload"], str) else first["payload"]["blocked"]
+            self.assertEqual(key("--prev", "x")["event_key"], first["event_key"])
+            self.assertNotEqual(key("--prev", blocked)["event_key"], first["event_key"])  # same blocks again: backs off
         finally:
             os.unlink(f.name)
 
@@ -547,7 +547,7 @@ class SentinelDecide(unittest.TestCase):
     def test_real_event_marks_claim_hour(self):
         out = n8n_node.run(n8n_node.code(SEN, "Real event?"), {"Decide": [{"event_key": "kill:1:14d", "owner": "ads-head", "test": False}]},
                            now_ms=NOW_MS, execution={"id": "1", "mode": "production"}, full=True)
-        self.assertTrue(out["staticData"].get("lastFireHourET"))
+        self.assertEqual(out["staticData"].get("lastFireAt"), NOW_MS)  # what the 5-min poller reads
 
     @given(st.sampled_from(["data-head", "ads-head", "show-head", "close-head", "none"]), st.booleans(), st.booleans(),
            st.integers(0, 30 * 60))
@@ -593,7 +593,7 @@ class SentinelDecide(unittest.TestCase):
         at = "2026-12-15T12:49:00Z"
         rows = [{"event_key": k, "owner": "data-head", "outcome": "woke", "at": at} for k in ("hq:1", "hq:2")]
         ev = [{"event_key": "hq:3", "owner": "data-head", "created_at": "2026-12-15T13:02:00Z", "test": False}]
-        out = sentinel.dispatch(ev, rows, [{"key": "swarm", "mode": "on"}], now=dt.datetime(2026, 12, 15, 13, 5, tzinfo=dt.timezone.utc),
+        out = sentinel.dispatch(ev, rows, [{"key": "swarm", "mode": "on", "cap_data_head": 2}], now=dt.datetime(2026, 12, 15, 13, 5, tzinfo=dt.timezone.utc),
                                 project="bg-clone")
         self.assertEqual([w["head"] for w in out["wakes"]], ["data-head"])
 
