@@ -386,6 +386,22 @@ class PF1(unittest.TestCase):
         self.assertIn("already", pf.install(self.d.name))
         self.assertTrue(os.path.exists(os.path.join(c, "plan_first.py")))
 
+    def test_calls_sent_together_cannot_undo_a_posted_plan(self):
+        self.ask("build me a page")
+        held = pf.alone("s")  # another call's hook is busy with this session's state
+        if held is None:
+            self.skipTest("no file locks here")
+        ev = {"hook_event_name": "PreToolUse", "session_id": "s", "tool_name": POST, "tool_input": {"text": PLAN}, "transcript_path": self.t}
+        p = subprocess.Popen([sys.executable, os.path.join(HERE, "plan_first.py")], stdin=subprocess.PIPE, text=True, env=os.environ)
+        p.stdin.write(json.dumps(ev))
+        p.stdin.close()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            p.wait(1)
+        pf.save("s", dict(pf.load("s"), read=1))
+        held.close()
+        self.assertEqual(p.wait(10), 0)
+        self.assertEqual((pf.load("s")["need"], pf.load("s")["read"]), (False, 1))
+
     def test_wired_in_repo_settings_and_runs_as_a_process(self):
         cfg = load(os.path.join(HERE, "..", "settings.json"))["hooks"]
         for ev in ("PreToolUse", "UserPromptSubmit"):

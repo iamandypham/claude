@@ -388,6 +388,8 @@ def text_of(f):
         if len(words.strip()) < 40:
             raise ValueError("no readable words in this PDF")
         return words + "\n" + "\n".join(links)
+    if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif")):
+        return ""  # a picture's bytes read as text once "linked" to files that never existed (25 Dec 2026)
     with open(f, encoding="utf-8", errors="replace") as h:
         return h.read()
 

@@ -246,6 +246,37 @@ class Verdict(Base):
         rec["made"], rec["graphics"] = "2026-12-20T09:00:00+00:00", None  # older records stay valid
         self.assertNotIn("TC-GRAPHICS", " ".join(T.problems(rec)))
 
+    def test_words_only_is_measured_not_claimed(self):
+        from PIL import Image, ImageDraw
+
+        def ad(name, ink="white", box=None, photo=False):
+            path = os.path.join(self.d, name)
+            im = Image.new("RGB", (400, 500), (255, 49, 49))
+            d = ImageDraw.Draw(im)
+            for y in range(60, 420, 70):
+                for x in range(40, 340, 40):
+                    d.rectangle([x, y, x + 24, y + 40], fill=ink)
+            if box:
+                d.rectangle(box, outline=ink, width=4)
+            if photo:
+                im.paste(Image.radial_gradient("L").convert("RGB").resize((90, 90)), (300, 400))
+            im.save(path)
+            return path
+        words, boxed, pic = ad("w.png"), ad("b.png", box=[10, 10, 390, 490]), ad("p.png", photo=True)
+        self.assertIsNone(T.words_only(words))
+        self.assertIn("too big to be a letter", T.words_only(boxed))
+        self.assertIn("other colours", T.words_only(pic))
+        self.assertIn("still image", T.words_only("ad.mp4"))
+
+        def says(kind="ad-static", ours=words, ref=words, art="none: words only", covers=()):
+            return T.art_problem({"kind": kind, "graphics": art, "asset": {"path": ours}, "reference": {"path": ref}, "covers": {c: "" for c in covers}})
+        self.assertIsNone(says())
+        self.assertIn("winner must be words only", says(ref=pic))      # the winner had a picture, so ours needs one
+        self.assertIn("doesn't hold", says(covers=[pic]))              # every size that ships is measured
+        self.assertIn("needs pictures", says(kind="page"))
+        self.assertIn("Higgsfield", says(art="none: text only"))
+        self.assertIn("Higgsfield", says(art="none"))
+
     def test_fix_verdict_blocks_until_the_owner_overrules(self):
         must = {"must": True, "problem": "Looks like a template", "evidence": "three icon cards", "source": 1, "fix": "Use the real screenshot"}
         self.assertEqual(self.judged(verdict(verdict="fix", fixes=[must])), [])
