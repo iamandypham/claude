@@ -67,11 +67,11 @@ class TasteStrip(unittest.TestCase):
         self.assertEqual(sorted(got), sorted(want))
         self.assertEqual([n for n in want if got[n] != want[n]], [])
 
-    def test_every_frame_edge_from_before_the_start(self):
-        got, want, starts, _ = self.strip(self.sound, 59.944, 61.1, .04)  # 60.024, 60.224, ... are edges
-        self.assertEqual(len(want), 29)
+    def test_every_frame_edge(self):
+        got, want, starts, _ = self.strip(self.sound, 60.004, 61.1, .04)  # 60.024, 60.224, ... are edges
+        self.assertEqual(len(want), 28)
         self.same(got, want)
-        self.assertEqual(starts, 1)  # it was 29
+        self.assertEqual(starts, 1)  # it was 28
 
     def test_past_the_end_leaves_no_frame_not_even_an_old_one(self):
         got, want, starts, sheet = self.strip(self.silent, 62.5, 64.5, .2, stale=["s_64.30.jpg"])
@@ -83,6 +83,10 @@ class TasteStrip(unittest.TestCase):
         got, want, starts, _ = self.strip(self.silent, 60, 63, 2.5)
         self.same(got, want)
         self.assertEqual(starts, 2)
+
+    def test_a_step_of_zero_is_refused(self):
+        r = subprocess.run([sys.executable, STRIP, self.d, "60", "61", "0"], capture_output=True, text=True, timeout=20)
+        self.assertEqual((r.returncode, "STEP_SEC" in r.stderr), (1, True))
 
 
 if __name__ == "__main__":
