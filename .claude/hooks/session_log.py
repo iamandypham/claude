@@ -24,6 +24,7 @@ import uuid
 RESULT_MAX = 6000
 CARD_MAX = 60000  # read_first.py (RD1) reads the comments on an Asana card, so its JSON must stay whole; guard_rules.py (MR1) reads flow code
 INPUT_MAX = 40000
+FLOW_MAX = 400000  # the code of an n8n flow being made or changed, for guard_rules.py (MR1)
 
 
 def session_log_path(session_id):
@@ -34,7 +35,7 @@ def session_log_path(session_id):
 
 def _cut(obj, limit):
     s = obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False, default=str)
-    return s if len(s) <= limit else s[:limit] + "...[cut]"
+    return s if len(s) <= limit else s[:limit] + "...[cut]" + (" DISAPPROVED" if "DISAPPROVED" in s[limit - 10:] else "")  # MR1 looks for that word
 
 
 def rows(data):
@@ -47,8 +48,9 @@ def rows(data):
     if event == "PostToolUse":
         tid = data.get("tool_use_id") or "log_" + uuid.uuid4().hex[:16]
         inp = data.get("tool_input") or {}
-        if len(json.dumps(inp, default=str)) > INPUT_MAX:
-            inp = {k: (_cut(v, INPUT_MAX // 4) if not isinstance(v, (int, float, bool)) else v) for k, v in inp.items()}
+        most = FLOW_MAX if str(data.get("tool_name")).endswith(("__create_workflow_from_code", "__update_workflow")) else INPUT_MAX
+        if len(json.dumps(inp, default=str)) > most:
+            inp = {k: (_cut(v, most // 4) if not isinstance(v, (int, float, bool)) else v) for k, v in inp.items()}
         return [
             {"type": "assistant", "message": {"role": "assistant", "content": [
                 {"type": "tool_use", "id": tid, "name": data.get("tool_name") or "", "input": inp}]}},

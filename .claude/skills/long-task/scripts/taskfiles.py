@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """checks.md + progress.md for long tasks: create them, and lint them.
 
-  python3 taskfiles.py init DIR --task "outcome Andy asked for" --check "requirement" [--check ...]
+  python3 taskfiles.py init DIR --task "outcome the owner asked for" --check "requirement" [--check ...]
   python3 taskfiles.py lint DIR        # exit 1 on any problem
 
 Lint rules (were prose in long-task/SKILL.md):
   checks.md  table header requirement | verdict | evidence | correction (leading/trailing pipes optional)
              verdict is pass, fail or open (a note may follow: "pass (code)")
-             a pass row needs real evidence (not empty, "done", "ok", "yes", "-")
+             a pass row needs real evidence (not empty, "done", "ok", "yes", "verified", a tick or a dash)
+             every table with that header is read, and check rows that carry on after a blank line
   ads tasks (a folder named ads*/ *-ads* or a checks.md title about ads): checks.md needs a
              conversion-signal row (pixel / Callix / CAPI / conversion event / tracking), rule S1,
-             Andy 12 Dec dreaming 211; the hook S1 blocks the ad write itself until it is read
+             12 Dec dreaming 211, not in repos set up from the kit; the hook S1 blocks the ad write itself until it is read
   progress.md has every label (as 'Label:' or a '## Label' heading): Task, Outputs, Completed, Decisions, Open issues, Failed attempts, Next action
 """
 import argparse
@@ -20,7 +21,7 @@ import sys
 
 HEADER = ["requirement", "verdict", "evidence", "correction"]
 VERDICTS = ("pass", "fail", "open")
-EMPTY_EVIDENCE = {"", "done", "ok", "yes", "-", "n/a", "tbd", "see above"}
+EMPTY_EVIDENCE = {"", "done", "ok", "yes", "n a", "tbd", "see above", "verified", "checked", "passed"}
 PROGRESS_LABELS = ["Task", "Outputs", "Completed", "Decisions", "Open issues", "Failed attempts", "Next action"]
 
 
@@ -33,18 +34,32 @@ def cells(line):
     return [c.strip() for c in s.split("|")]
 
 
+RULE_LINE = re.compile(r"[\s|:\-]*\|[\s|:\-]*")
+
+
+def check_rows(lines):
+    """The rows under every check header, or None without one. After a gap only a full row with a verdict still counts,
+    until another kind of table starts."""
+    rows, where = None, "outside"
+    for l, below in zip(lines, lines[1:] + [""]):
+        if "|" not in l:
+            where = "gap" if where == "table" else where
+        elif [c.lower() for c in cells(l)][:4] == HEADER:
+            rows, where = rows or [], "table"
+        elif RULE_LINE.fullmatch(l):
+            continue
+        elif where == "gap" and RULE_LINE.fullmatch(below):
+            where = "outside"
+        elif where == "table" or where == "gap" and l.lstrip().startswith("|") and "".join(cells(l)[1:2]).lower().strip("* ").startswith(VERDICTS):
+            rows.append(l)
+    return rows
+
+
 def lint_checks(text):
     problems = []
-    lines = text.splitlines()
-    hdr_i = next((i for i, l in enumerate(lines) if "|" in l and [c.lower() for c in cells(l)][:4] == HEADER), None)
-    if hdr_i is None:
+    rows = check_rows(text.splitlines())
+    if rows is None:
         return ["checks.md: no 'requirement | verdict | evidence | correction' header"]
-    rows = []
-    for l in lines[hdr_i + 1:]:  # the table ends at the first line without a pipe
-        if "|" not in l:
-            break
-        if not re.fullmatch(r"[\s|:\-]+", l):
-            rows.append(l)
     if not rows:
         problems.append("checks.md: no check rows")
     for n, l in enumerate(rows, 1):
@@ -55,14 +70,17 @@ def lint_checks(text):
         verdict = c[1].lower().strip("* ")
         if not verdict.startswith(VERDICTS):
             problems.append(f"checks.md row {n}: verdict {c[1]!r} is not pass/fail/open")
-        elif verdict.startswith("pass") and c[2].lower().strip(" .") in EMPTY_EVIDENCE:
+        elif verdict.startswith("pass") and re.sub(r"[\W_]+", " ", c[2].lower()).strip() in EMPTY_EVIDENCE:
             problems.append(f"checks.md row {n}: pass with no evidence ({c[2]!r}); give an id, path or read-back")
     return problems
 
 
-SIGNAL_ROW = re.compile(r"pixel|callix|capi|conversion|signal|tracking|attribution|/events|validate_pixel", re.I)
-ADS_DIR = re.compile(r"(^|[/_-])ads?($|[/_-])", re.I)
-ADS_TITLE = re.compile(r"^#.*\b(ads?|ad ?sets?|creatives?|campaigns?)\b", re.I | re.M)
+# Installed in another repo by kit/project-rules: no S1.
+KIT = os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../hooks/pm_rules.json"))
+SIGNAL_ROW = re.compile(r"pixel|callix|\bcapi\b|conversion|signal|tracking|attribution|/events|validate_pixel", re.I)
+ADS_DIR = re.compile(r"(^|[/_-])(ad(?![_-]?hoc)|(ads|ad[_-]?sets?)\d*)($|[/_-])", re.I)
+ADS_TITLE = re.compile(r"^#.*\b(ad(?![ -]?hoc)|ads|ad ?sets?|creatives?)\b"
+                       r"|^#(?=.*\bmeta\b|(?!.*\b(e-?mails?|sms|text campaigns?|newsletter)\b)).*\bcampaigns?\b", re.I | re.M)
 
 
 def is_ads_task(d, text):
@@ -71,8 +89,7 @@ def is_ads_task(d, text):
 
 def lint_signal(text):
     """S1: an ads task's checks.md has a row for the conversion signal (open is fine; it stays visible)."""
-    rows = [cells(l) for l in text.splitlines() if "|" in l and not re.fullmatch(r"[\s|:\-]+", l)]
-    if any(len(c) >= 2 and SIGNAL_ROW.search(c[0]) and c[0].lower() != "requirement" for c in rows):
+    if any(len(c) >= 2 and SIGNAL_ROW.search(c[0]) for c in map(cells, text.splitlines())):
         return []
     return ["checks.md: ads task with no conversion-signal row (S1): add '| destination page sends conversion "
             "signal (pixel / Callix / Whop events read back) | open | | |' and fill it before any ad loads"]
@@ -92,7 +109,7 @@ def lint(d):
         else:
             body = open(p, encoding="utf-8").read()
             problems += fn(body)
-            if name == "checks.md" and is_ads_task(d, body):
+            if name == "checks.md" and not KIT and is_ads_task(d, body):
                 problems += lint_signal(body)
     return problems
 
@@ -102,7 +119,7 @@ def init(d, task, checks):
     made = []
     cp, pp = os.path.join(d, "checks.md"), os.path.join(d, "progress.md")
     if not os.path.exists(cp):
-        rows = "".join(f"| {c.replace('|', '/')} | open | | |\n" for c in checks) or "| <acceptance check in Andy's words> | open | | |\n"
+        rows = "".join(f"| {c.replace('|', '/')} | open | | |\n" for c in checks) or "| <acceptance check in the owner's words> | open | | |\n"
         open(cp, "w").write(f"# Checks: {task}\n| requirement | verdict | evidence | correction |\n|---|---|---|---|\n{rows}")
         made.append(cp)
     if not os.path.exists(pp):

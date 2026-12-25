@@ -8,19 +8,16 @@ run through node.js. Each test names the fix it holds in place:
   MOVED-1203    a move text, a rebooking, or another upcoming booking is never auto no-show
   OVERLAP-1129  a closer recording that belongs to another booked lead does not change the decision
   FAILSAFE      Fathom or Callix unreadable is never auto no-show
-  RESCHED-1213  "can we do 430?" / "not gonna be back home in time" before the call = CANCELLED (Albert 10 Dec)
+  RESCHED-1213  "can we do 430?" / "not gonna be back home in time" before the call = CANCELLED (10 Dec)
   PHONE-1223    a demo held by phone (10+ min dial to the lead in the slot) is never auto no-show
 """
 import datetime as dt
-import os
 import re
-import sys
 import unittest
 from zoneinfo import ZoneInfo
 
 from hypothesis import given, settings, strategies as st
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import n8n_node  # noqa: E402
 
 WF = "ekl0X6e0Y67H7bFn"
@@ -42,15 +39,13 @@ RESCHED_1213 = ["Sorry can we do 430?", "Not gonna be back home in time", "I won
 MOVE = ["can we do tomorrow", "I thought I booked it for later", "wrong day sorry", "can you make 3pm work", "on the 4th?"]
 NEUTRAL = ["ok", "thanks", "sounds good", "cool", "got it"]
 
-skip_no_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
-
 
 def chi(ms):
     return dt.datetime.fromtimestamp(ms / 1000, CHI).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def iso(ms):
-    return dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return n8n_node.iso(ms, ".000")
 
 
 def sms(body, t):
@@ -118,7 +113,7 @@ def nodes_for(s):
         "Fathom List Meetings": s["fathom"],
         "Callix List Calls": s["callix"],
         "Callix Get Prospect": [{}],
-        "Discord Read #sales-eod": [{}],
+        "Discord Read #sales-eod": [{"id": "900000", "timestamp": iso(NOW), "content": "EOD"}],
         "GHL List DFY Appointments": [{"events": [raw] + s["owners"]}],
         "GHL List Extended DFY Appointments": [{"events": []}],
     }
@@ -131,7 +126,7 @@ def decide(s):
     return rows[0]
 
 
-@skip_no_node
+@n8n_node.needs_node
 class DecideOutcome(unittest.TestCase):
     @settings(max_examples=300, deadline=None)
     @given(scenario())
@@ -152,20 +147,16 @@ class DecideOutcome(unittest.TestCase):
             self.assertNotEqual(decide(s)["decision"], "NOSHOW", sorted(doubt))
 
     @settings(max_examples=150, deadline=None)
-    @given(scenario(), st.sampled_from(["cancel", "rescheduled"]))
-    def test_reschedule_is_cancelled_not_noshow(self, s, how):
-        """SR-1: a final-pass call the lead cancelled or Calendly rescheduled is CANCELLED (or UNSURE), never NOSHOW."""
-        s["a"]["pass"] = "final"
-        if how == "cancel":
-            s["msgs"].append(sms("so sorry, need to cancel", s["a"]["startMs"] - 2 * 60 * MIN))
-        else:
-            s["calendly"] = {"resource": {"status": "canceled", "rescheduled": True}}
-        self.assertIn(decide(s)["decision"], {"CANCELLED", "UNSURE", "SHOWED"})
+    @given(scenario("final", clean=True))
+    def test_reschedule_is_cancelled_not_noshow(self, s):
+        """SR-1: a final-pass call Calendly rescheduled is CANCELLED, never NOSHOW."""
+        s["calendly"] = {"resource": {"status": "canceled", "rescheduled": True}}
+        self.assertEqual(decide(s)["decision"], "CANCELLED")
 
     @settings(max_examples=150, deadline=None)
     @given(scenario(pass_="final", clean=True), st.sampled_from(RESCHED_1213), st.integers(5, 23 * 60))
     def test_time_change_text_before_call_is_cancelled(self, s, text, before_min):
-        """RESCHED-1213: Albert 10 Dec texted "Sorry can we do 430?" / "Not gonna be back home in time" 20 min before; final pass = CANCELLED."""
+        """RESCHED-1213: on 10 Dec a lead texted "Sorry can we do 430?" / "Not gonna be back home in time" 20 min before; final pass = CANCELLED."""
         s["msgs"].append(sms(text, s["a"]["startMs"] - before_min * MIN))
         self.assertEqual(decide(s)["decision"], "CANCELLED", text)
 
@@ -230,7 +221,7 @@ class DecideOutcome(unittest.TestCase):
         self.assertEqual(decide(s)["decision"], base)
 
 
-@skip_no_node
+@n8n_node.needs_node
 class PhoneCallGuard(unittest.TestCase):
     """PHONE-1223: 23 Dec 3 PM ET demo was a 25 min phone call, got marked no-show and the lead was texted "missed each other"."""
 
@@ -261,7 +252,7 @@ class PhoneCallGuard(unittest.TestCase):
         self.assertIn("PHONE", after["flags"][-1])
 
     @settings(max_examples=200, deadline=None)
-    @given(scenario(clean=True), st.sampled_from([(5, 599, True), (-11, 1500, True), (91, 1500, True), (5, 1500, False)]))
+    @given(scenario(clean=True), st.sampled_from([(5, 599, True), (-30, 1200, True), (91, 1500, True), (5, 1500, False)]))
     def test_other_dials_leave_a_real_noshow_alone(self, s, case):
         """A short dial, one outside the slot, or a long call with someone else does not hide a real no-show."""
         at_min, secs, same = case
@@ -280,7 +271,7 @@ class PhoneCallGuard(unittest.TestCase):
             self.assertEqual(after, before)
 
 
-@skip_no_node
+@n8n_node.needs_node
 class CollectAppointments(unittest.TestCase):
     @settings(max_examples=300, deadline=None)
     @given(st.integers(-120, 80 * 60), st.booleans())
@@ -301,7 +292,7 @@ class CollectAppointments(unittest.TestCase):
 CHICAGO_FN = re.search(r"const chicagoMs = \(t\) => \{.*?\n\};", n8n_node.code(WF, "Decide Outcome"), re.S).group(0)
 
 
-@skip_no_node
+@n8n_node.needs_node
 class ChicagoTimes(unittest.TestCase):
     @settings(max_examples=300, deadline=None)
     @given(st.integers(1_735_689_600, 1_830_297_600))  # 2025-2027, both DST edges included
@@ -315,7 +306,3 @@ class ChicagoTimes(unittest.TestCase):
         self.assertEqual(got, secs * 1000)
         with_ms = n8n_node.run(CHICAGO_FN + "\nreturn [{json: {ms: chicagoMs(%r)}}];" % (naive + ".123"))[0]["ms"]
         self.assertEqual(with_ms, secs * 1000)
-
-
-if __name__ == "__main__":
-    unittest.main()

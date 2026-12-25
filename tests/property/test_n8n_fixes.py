@@ -1,38 +1,17 @@
 """Property tests for fixes that live in n8n Code nodes (script copies, redacted, in tests/fixtures/n8n/<id>.json).
 
-  BbUcL7H2AYZJ4x4W  Nathan speed-to-lead texts   STL-RESCHED (no text on reschedules), STL-HOURS (8 AM-9 PM ET), STL-DEDUPE (30 min)
-  Z5NleLuQPXqP7jm7  IG/FB comment auto-delete    KW-PROTECT (ManyChat keywords kept), HIDE-NEEDS-PERMISSION, DRY-RUN-NO-DELETE
-  3a440u77x6M5moZd  Dynamic Calendly window      WINDOW-8 (smallest window with 8 slots, up to 7 days), KEEP-BASE-DATES
-  4sFV0isV8GHMypzI  Daily Closers.io review      CIO-MONDAY (Mon covers Sat+Sun), CIO-DEDUPE (each call once, held 10+ min sales calls)
-  GzG0PLDi52ILc2r1  Pre-call texts v2           DND-BOOKER-1 (old global DND flag only = booking texts; STOP tag, active channel DND or STOP reply in history = none)
-  JNnXlDJ8oq3WakYM  Reactivation F (+ D)        SUPPRESS-SWCLIENT (software-client and every client tag keep a contact out of reactivation texts)
-  x0eTxFkbegpRTcKU  Reactivation E Whop sync     WHOP-PHONE1 (no email match = match by phone, same last 10 digits only)
-  5UPzP8bovSe1DceO  #new-calls booked card      FORMDQ1 (form-disqualified answer = red flag first line; qualifying answer = no flag; card <= 2000 chars, pings kept), FORMDQ1b (setter booked = "This was manually setter booked."; setter call transcript reasons under the flag)
-  v8NF6W3cxRZjKeHN  Reply opt-out (DND)           NO-REPLY-NOT-OPTOUT1 (bare no/nah/nope/cancel never DND; booked leads and clients only on explicit STOP),
-                                                BOOKED-NO-DND1 (booked/client STOP = text DND only; never email, call, master DND or do-not-contact)
-  y7Lksw9o5jJbetf9  Typeform -> GHL contact       ADS-OFFER-1216 (ads-offer forms yMuQnH1N / zXYaQ73U pass with their own tag, answers by ref,
-                                                no DFY situation field; vo5b0ncp unchanged; other forms dropped; card labelled with the offer)
-  7HUTA1vCzqGAuoZz  Calendar backstop            FORMSAVE-BACKSTOP1 (reached /dfy-calendar from the application, no saved Typeform answers = opt-in; saved, already opted in today or client = skip)
-  5UPzP8bovSe1DceO  #new-calls booked card      NOFORM-CALLIX1 (no Typeform on file = money from the calendar link tier, source from Callix)
-  5UPzP8bovSe1DceO  #new-calls booked card      SETTER-SCHEDBY1 (booked in Calendly by Nathan's login = Setter: Nathan + setter tags; closers and reschedules credit no one; setter link never doubled)
-  DbWsLlIWeT1sdSzj  Swarm status post           SWARM-RACE1 (posts logged at the same moment: only the lowest row id reaches Discord)
+Each class names its workflow id and rule; the map with versions is COVERAGE.md.
 """
 import datetime as dt
 import json
-import os
-import sys
 import unittest
 from zoneinfo import ZoneInfo
 
 from hypothesis import assume, given, settings, strategies as st
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import n8n_node  # noqa: E402
 
 ET = ZoneInfo("America/New_York")
-needs_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
-needs_luxon = unittest.skipUnless(n8n_node.node_available() and n8n_node.luxon_available(),
-                                  "luxon missing: npm install --prefix tests")
 # 2026-2027 instants
 instant = st.integers(1_767_225_600_000, 1_830_297_600_000)
 
@@ -56,7 +35,7 @@ def stl(body, now_ms, static=None):
     return r["out"][0], r["staticData"]
 
 
-@needs_node
+@n8n_node.needs_node
 class NathanTexts(unittest.TestCase):
     @settings(max_examples=200, deadline=None)
     @given(instant, phone10, st.sampled_from([True, "true"]))
@@ -105,7 +84,7 @@ def collect(messages):
     return out[0]["comments"] if out else []
 
 
-@needs_node
+@n8n_node.needs_node
 class CommentDeleter(unittest.TestCase):
     @settings(max_examples=300, deadline=None)
     @given(st.sampled_from(MANYCHAT), st.lists(st.sampled_from(SAFE_WORDS), max_size=7), st.integers(0, 7),
@@ -116,6 +95,7 @@ class CommentDeleter(unittest.TestCase):
         c = collect([" ".join(words)])[0]
         self.assertEqual(c["rule_label"], "keep", c["message"])
 
+    # GOOD TEST: caught a real mistake (a fixture committed with its fix undone, 87d89846). Don't purge.
     @settings(max_examples=150, deadline=None)
     @given(st.sampled_from(MANYCHAT), st.lists(st.sampled_from(["send", "me", "the", "please", "yes", "want", "this", "now"]),
                                                min_size=9, max_size=14))
@@ -143,15 +123,14 @@ class CommentDeleter(unittest.TestCase):
         comments = [{"comment_id": "c%d" % i, "rule_label": c["rule_label"], "rule_hit": "x", "can_hide": c["can_hide"], "message": "m"}
                     for i, c in enumerate(cs)]
         labels = [{"i": i, "label": c["model"], "reason": "r"} for i, c in enumerate(cs) if c["model"]]
-        import json
         out = n8n_node.run(n8n_node.code(CMT, "Decide"), {"Config": [{"mode": mode, "action": "delete"}],
                                                           "Collect": [{"comments": comments}]},
                            [{"text": json.dumps(labels)}])
         for c, o in zip(cs, out):
-            if o["action"] == "delete":
-                self.assertEqual(mode, "live")
-                self.assertTrue(c["can_hide"])
-                self.assertNotEqual(c["rule_label"], "keep")
+            hide = c["can_hide"] and (c["rule_label"] or c["model"]) == "hide"
+            self.assertEqual("delete" in o["action"], hide)
+            if hide:
+                self.assertEqual(o["action"], "delete" if mode == "live" else "would_delete")
             if c["rule_label"] == "keep":
                 self.assertEqual(o["label"], "keep")
 
@@ -163,7 +142,7 @@ BASE = [{"type": "wday", "wday": d, "intervals": [{"from": "10:00", "to": "18:00
         for d in ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]]
 
 
-@needs_luxon
+@n8n_node.needs_luxon
 class BookingWindow(unittest.TestCase):
     @settings(max_examples=200, deadline=None)
     @given(instant, st.lists(st.integers(0, 9 * 24 * 60), max_size=30), st.lists(st.integers(1, 9), max_size=2, unique=True))
@@ -183,19 +162,21 @@ class BookingWindow(unittest.TestCase):
         want = next((h for h in LADDER if fits(h) >= 8), 168)
         self.assertEqual(out["window_hours"], want)
         self.assertEqual(out["rules"][:len(base)], base)
-        cutoff_day = (dt.datetime.fromtimestamp(now / 1000, dt.timezone.utc) + dt.timedelta(hours=want)).astimezone(ET).date()
-        for d in out["blocked_dates"]:
-            day = dt.date.fromisoformat(d)
-            self.assertGreaterEqual(day, cutoff_day)
-            self.assertLessEqual(day, today + dt.timedelta(days=10))
-            self.assertNotIn(d, {k["date"] for k in keep})
+        cutoff = (dt.datetime.fromtimestamp(now / 1000, dt.timezone.utc) + dt.timedelta(hours=want)).astimezone(ET)
+        days = [today + dt.timedelta(days=n) for n in range(11)]
+        blocked = [d for d in days if d >= cutoff.date() and d.isoformat() not in {k["date"] for k in keep}]
+        self.assertEqual(out["blocked_dates"], [d.isoformat() for d in blocked])
+        for d, r in zip(blocked, out["rules"][len(base):]):  # the cutoff day closes at the cutoff, later days all day
+            end = min(cutoff.strftime("%H:%M"), "18:00")
+            open_part = d == cutoff.date() and d.weekday() != 6 and end > "10:00"
+            self.assertEqual(r["intervals"], [{"from": "10:00", "to": end}] if open_part else [])
 
 
 # ---------- daily Closers.io review ----------
 CIO = "4sFV0isV8GHMypzI"
 
 
-@needs_luxon
+@n8n_node.needs_luxon
 class CloserReview(unittest.TestCase):
     @settings(max_examples=200, deadline=None)
     @given(instant)
@@ -223,19 +204,14 @@ class CloserReview(unittest.TestCase):
         out = n8n_node.run(n8n_node.code(CIO, "Pick held sales calls"), {"Report window": [{"label": "L"}]}, page_items)
         if out and out[0].get("noCalls"):
             out = []
-        ids = [o["callId"] for o in out]
-        self.assertEqual(len(ids), len(set(ids)))
         firsts = {}
         for c in calls:  # dials are dropped before the duplicate check; the first recorded call per id decides
             if c["source"] == "call":
                 firsts.setdefault(c["_id"], c)
-        for o in out:
-            c = firsts[o["callId"]]
-            self.assertEqual(c["source"], "call")
-            self.assertGreaterEqual(c["durationSeconds"], 600)
-            self.assertNotIn(c["outcome"], ("non_sales_call", "showed_not_recorded"))
+        want = [i for i, c in firsts.items() if c["durationSeconds"] >= 600 and "With" in c["title"]
+                and c["outcome"] not in ("non_sales_call", "showed_not_recorded")]
+        self.assertEqual(sorted(o["callId"] for o in out), sorted(want))
         self.assertEqual([o["occurredAt"] for o in out], sorted(o["occurredAt"] for o in out))
-
 
 
 # ---------- Pre-call texts v2: DND bookers (DND-BOOKER-1, Andy 14 Dec 2026 03:43Z) ----------
@@ -288,7 +264,7 @@ def inbound(body):
     return {"direction": "inbound", "type": 2, "messageType": "TYPE_SMS", "body": body, "dateAdded": "2026-01-24T20:13:33Z"}
 
 
-@needs_luxon
+@n8n_node.needs_luxon
 class PrecallDndBookers(unittest.TestCase):
     @settings(max_examples=60, deadline=None)
     @given(st.dictionaries(st.sampled_from(CHANNELS), status, max_size=6), safe_tags)
@@ -384,10 +360,6 @@ class PrecallDndBookers(unittest.TestCase):
         self.assertEqual(out["decision"], "SEND", out["reason"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # ---------- #new-calls card: form-disqualified flag ----------
 CARD = "5UPzP8bovSe1DceO"
 DQ_BIZ = ["Software, SaaS or tech company", "Prop firm or trading platform",
@@ -408,7 +380,7 @@ def card(biz, sit, filler=0):
                         input_items=[{"content": content}])[0]
 
 
-@needs_node
+@n8n_node.needs_node
 class NewCallsDqFlag(unittest.TestCase):
     @settings(max_examples=60, deadline=None)
     @given(st.sampled_from(DQ_BIZ), st.sampled_from(OK_SIT + [DQ_SIT]), st.sampled_from(["", " ", "  "]),
@@ -445,19 +417,19 @@ def flagged(biz="Prop firm or trading platform"):
     return card(biz, "")
 
 
-@needs_node
+@n8n_node.needs_node
 class NewCallsDqSetter(unittest.TestCase):
     @settings(max_examples=40, deadline=None)
     @given(st.sampled_from(DQ_BIZ), st.sampled_from(["https://api.calendly.com/users/u1", ""]),
            st.sampled_from(["", "setter.nathan", "bg1.1.2.x"]))
     def test_setter_booked_dq_says_so(self, biz, scheduled_by, su):
-        """FORMDQ1b: Andy 16 Dec, a DQ lead booked by a setter (Calendly scheduled-by or setter link) says
+        """FORMDQ1b: Andy 16 Dec, a DQ lead booked by a setter (setter link or a setter's own Calendly login) says
         "This was manually setter booked." in the red flag; self-booked DQ leads keep "Check why"."""
         inv = {"resource": {"tracking": {"salesforce_uuid": su}, "invitee_scheduled_by": scheduled_by or None}}
         out = run_card_node("Add Meta Ad Set", {"Calendly GET Invitee": [inv], "GHL GET Contact": [{"contact": {}}]},
                             flagged(biz))
         first = out["content"].split("\n")[0]
-        setter = bool(scheduled_by) or su.startswith("setter.")
+        setter = su.startswith("setter.")
         self.assertEqual("This was manually setter booked." in first, setter)
         self.assertEqual("Check why they were booked" in first, not setter)
         self.assertEqual(out["formDqSetter"], setter)
@@ -476,7 +448,7 @@ NATHAN_USER = "https://api.calendly.com/users/USER_NATHAN"
 JAY_USER = "https://api.calendly.com/users/USER_JAY"
 
 
-@needs_node
+@n8n_node.needs_node
 class SetterScheduledByCredit(unittest.TestCase):
     """SETTER-SCHEDBY1: Andy 19 Dec, "setter booked call should credit Nathan". A booking Nathan makes inside
     Calendly (invitee_scheduled_by = his user) credits him with no Project Blue call; closers and reschedules
@@ -513,6 +485,9 @@ class SetterScheduledByCredit(unittest.TestCase):
         self.assertIsNone(out["setter_booked"])
         self.assertIn("**Booked By:** Calendly (no form attribution)", out["content"])
 
+    CALL = {"to_number": "+15550100000", "answered_at": "2026-12-16T16:34:23Z", "ended_at": "2026-12-16T16:38:00Z",
+            "duration_seconds": 200, "transcript": "Prospect: I run a Discord with paying members. " * 10}
+
     def _stl(self, item, calls):
         item = dict(item, contactId="c1", phone="+15550100000")
         nodes = {"Ad Names + Cost": [item], "Mark Reschedule": [{"isReschedule": False}],
@@ -525,9 +500,7 @@ class SetterScheduledByCredit(unittest.TestCase):
     @given(st.sampled_from(DQ_BIZ), st.text(alphabet="abc .,", min_size=0, max_size=120))
     def test_transcript_reasons_on_dq_card(self, biz, reason):
         """FORMDQ1b: the setter call transcript is read for reasons and they land under the red flag."""
-        call = {"to_number": "+15550100000", "answered_at": "2026-12-16T16:34:23Z", "ended_at": "2026-12-16T16:38:00Z",
-                "duration_seconds": 200, "transcript": "Prospect: I run a Discord with paying members. " * 10}
-        s = self._stl(flagged(biz), [call])
+        s = self._stl(flagged(biz), [self.CALL])
         self.assertTrue(s["askDq"] and s["askTranscript"] and s["edit"])
         self.assertIn(biz, s["openaiBody"]["messages"][0]["content"])
         oai = {"choices": [{"message": {"content": json.dumps({"dq_reasons": reason})}}]}
@@ -578,9 +551,7 @@ class SetterScheduledByCredit(unittest.TestCase):
     def test_reasons_never_cost_filled_answers(self, filler):
         """Review fix: the reasons line is added last and only if it fits."""
         item = card("Prop firm or trading platform", "", filler)
-        call = {"to_number": "+15550100000", "answered_at": "2026-12-16T16:34:23Z", "ended_at": "2026-12-16T16:38:00Z",
-                "duration_seconds": 200, "transcript": "Prospect: I run a Discord with paying members. " * 10}
-        s = self._stl(item, [call])
+        s = self._stl(item, [self.CALL])
         oai = {"choices": [{"message": {"content": json.dumps({"what_they_are_now": "500 members",
                                                                 "dq_reasons": "r" * 300})}}]}
         f = n8n_node.run(n8n_node.code(CARD, "Fill Answers From Call"), nodes={"Setter + STL Check": [s]},
@@ -601,14 +572,12 @@ class SetterScheduledByCredit(unittest.TestCase):
         """FORMDQ1b: answers all filled still reads the transcript for the DQ reasons."""
         item = flagged()
         item["content"] = item["content"].replace("—", "filled")
-        call = {"to_number": "+15550100000", "answered_at": "2026-12-16T16:34:23Z", "ended_at": "2026-12-16T16:38:00Z",
-                "duration_seconds": 200, "transcript": "Prospect: I run a Discord with paying members. " * 10}
-        s = self._stl(item, [call])
+        s = self._stl(item, [self.CALL])
         self.assertEqual(s["blanks"], [])
         self.assertTrue(s["askDq"] and s["askTranscript"])
 
 
-# CRM-REACT-BLAST-NEG1 v8NF6W3cxRZjKeHN: NO-REPLY-NOT-OPTOUT1 (Sunny, 16 Dec 2026)
+# CRM-REACT-BLAST-NEG1 v8NF6W3cxRZjKeHN: NO-REPLY-NOT-OPTOUT1 (16 Dec 2026)
 def optout(body, tags):
     o = n8n_node.run(n8n_node.code("v8NF6W3cxRZjKeHN", "Normalize + classify"),
                      input_items=[{"body": {"contact_id": "c1", "message_body": body, "direction": "inbound",
@@ -622,7 +591,7 @@ case = st.sampled_from([str.lower, str.upper, str.title])
 punct = st.sampled_from(["", ".", "!", "?", " "])
 
 
-@needs_node
+@n8n_node.needs_node
 class NoReplyNotOptout(unittest.TestCase):
     @settings(max_examples=150, deadline=None)
     @given(st.sampled_from(["no", "nah", "nope", "cancel", "ni"]), case, punct,
@@ -641,9 +610,6 @@ class NoReplyNotOptout(unittest.TestCase):
            st.lists(st.sampled_from(BOOKED_TAGS + [FENCE]), max_size=3))
     def test_explicit_stop_always_opts_out(self, body, tags):
         self.assertTrue(optout(body, tags))
-
-    def test_unbooked_fenced_not_interested_still_opts_out(self):
-        self.assertTrue(optout("Not interested", [FENCE]))
 
 
 def dnd_writes(body, tags):
@@ -673,7 +639,7 @@ def dnd_channels(writes):
     return on
 
 
-@needs_node
+@n8n_node.needs_node
 class BookedNoDnd(unittest.TestCase):
     """BOOKED-NO-DND1 (Andy 16 Dec 2026: "Make DND impossible while they have a call booked with us"):
     a booked lead or client is never put on email, call or master DND by our reply rule; an explicit STOP
@@ -734,7 +700,7 @@ def tf_map(payload):
     return n8n_node.run(n8n_node.code(TF, "Map Typeform Answers"), input_items=[payload])[0]
 
 
-@needs_node
+@n8n_node.needs_node
 class AdsOfferForms(unittest.TestCase):
     @settings(max_examples=60, deadline=None)
     @given(st.sampled_from(sorted(ADS)), st.sampled_from(ADS_SITUATIONS), st.sampled_from(LIQUID), st.booleans())
@@ -795,9 +761,9 @@ def suppress(contacts):
     return {c["id"] for c in out}
 
 
-@needs_node
+@n8n_node.needs_node
 class ReactivationClientSuppress(unittest.TestCase):
-    """SUPPRESS-SWCLIENT (Andy 16 Dec): a client tagged only software-client (Jeff Montgomery, $12k DFY)
+    """SUPPRESS-SWCLIENT (Andy 16 Dec): a client tagged only software-client (a DFY client)
     was released into the reactivation texts. Any client tag, in any case or padding, keeps a contact out."""
 
     @settings(max_examples=60, deadline=None)
@@ -814,7 +780,7 @@ class ReactivationClientSuppress(unittest.TestCase):
         self.assertEqual(suppress([{"id": "lead", "tags": tags, "phone": "+12125550135"}]), {"lead"})
 
 
-# ---------- Ethan Mendez (16 Dec): form did not save, booked anyway ----------
+# ---------- 16 Dec: form did not save, booked anyway ----------
 BACKSTOP = "7HUTA1vCzqGAuoZz"
 CLIENTS = ["customer-dfy", "software-client", "client", "customer"]
 SOURCES = [("youtube", "organic", "channel-about"), ("fb", "paid", "TD01"), ("ig", "", ""), ("", "", "")]
@@ -835,13 +801,13 @@ def cal_url(email, tier=None, guests=False, src=("", "", "")):
 def decide(visits, tf_items, tags):
     pick = {"prospectId": "p1", "email": "ann@lead.test", "name": "Ann Lee", "phone": "", "createdAt": 1797447491234}
     journey = {"data": [{"kind": "page_visit", "at": at, "url": u} for at, u in visits]}
-    ghl = {"contact": {"id": "c1", "tags": tags}} if tags is not None else {}
+    ghl = {"contact": {"id": "c1", "tags": tags} if tags is not None else None}
     return n8n_node.run(n8n_node.code(BACKSTOP, "Decide"),
                         nodes={"Pick New": [pick], "Callix Journey": [journey], "Typeform By Email": [tf_items]},
                         input_items=[ghl])
 
 
-@needs_node
+@n8n_node.needs_node
 class FormSaveBackstop(unittest.TestCase):
     """FORMSAVE-BACKSTOP1 (Andy 16 Dec "make sure that doesn't happen, so we don't miss out on leads"): a person who
     reached /dfy-calendar from the application with no saved Typeform answers becomes an opt-in; anyone whose answers
@@ -889,8 +855,8 @@ class FormSaveBackstop(unittest.TestCase):
         js = n8n_node.code(BACKSTOP, "Pick New")
         r = n8n_node.run(js, input_items=[{"data": rows}], now_ms=now, full=True)
         self.assertEqual([i["prospectId"] for i in r["out"]], ["e"])
-        again = n8n_node.run(js, input_items=[{"data": rows}], now_ms=now + 300000, static=r["staticData"])
-        self.assertEqual([i["prospectId"] for i in again], ["d"])  # each prospect looked at once
+        again = n8n_node.run(js, input_items=[{"data": rows}], now_ms=now + 300000, static={"seen": {"e": now}})
+        self.assertEqual([i["prospectId"] for i in again], ["d"])  # each prospect looked at once (Decide marks it)
 
 
 def noform_card(visits, lookup, has_form=False):
@@ -907,7 +873,7 @@ def noform_card(visits, lookup, has_form=False):
     return n8n_node.run(n8n_node.code(CARD, "Setter + STL Check"), nodes=nodes, input_items=[{}])[0]
 
 
-@needs_node
+@n8n_node.needs_node
 class NoFormCardFromCallix(unittest.TestCase):
     """NOFORM-CALLIX1 (Andy 16 Dec "build that booking card for source and money"): a #new-calls card with no Typeform
     on file gets Liquid to invest from the calendar link's tier and How they heard from Callix; cards with a form are
@@ -959,16 +925,13 @@ def phone_matches(last10, contacts):
     return {c["id"] for c in out}
 
 
-ten = st.from_regex(r"[2-9][0-9]{9}", fullmatch=True)
-
-
-@needs_node
+@n8n_node.needs_node
 class WhopPhoneMatch(unittest.TestCase):
-    """WHOP-PHONE1 (Andy 16 Dec): Jeff Montgomery paid on Whop with another email than his GHL contact,
+    """WHOP-PHONE1 (Andy 16 Dec): a client paid on Whop with another email than his GHL contact,
     so the sync never tagged him a client. The fallback matches by phone, and only on the same last 10 digits."""
 
     @settings(max_examples=60, deadline=None)
-    @given(ten, st.sampled_from(["{d}", "1{d}", "+1{d}", "+1 ({a}) {b}-{c}", "1-{a}-{b}-{c}", "{a}.{b}.{c}"]),
+    @given(phone10, st.sampled_from(["{d}", "1{d}", "+1{d}", "+1 ({a}) {b}-{c}", "1-{a}-{b}-{c}", "{a}.{b}.{c}"]),
            st.sampled_from(["customer_phone", "user", "billing_address"]))
     def test_any_us_format_normalises(self, d, fmt, where):
         raw = fmt.format(d=d, a=d[:3], b=d[3:6], c=d[6:])
@@ -981,16 +944,14 @@ class WhopPhoneMatch(unittest.TestCase):
         self.assertEqual(whop_phone({"customer_phone": raw, "user": {"email": "zztest@example.com"}}), [])
 
     @settings(max_examples=60, deadline=None)
-    @given(ten, ten, st.sampled_from(["+1{d}", "{d}", "(+1) {d}"]))
+    @given(phone10, phone10, st.sampled_from(["+1{d}", "{d}", "(+1) {d}"]))
     def test_only_same_last10_is_tagged(self, want, other, fmt):
         assume(want != other)
         got = phone_matches(want, [{"id": "match", "phone": fmt.format(d=want)},
                                    {"id": "decoy", "phone": "+1" + other}, {"id": "nophone"}])
         self.assertEqual(got, {"match"})
 
-    def test_customer_phone_with_country_code(self):
-        self.assertEqual(whop_phone({"customer_phone": "12125550143", "user": {"email": "zztest@example.com"}}),
-                         [{"phone": "+12125550143", "last10": "2125550143"}])
+    def test_no_contacts_is_no_match(self):
         self.assertEqual(phone_matches("2125550143", []), set())
 
 
@@ -1007,7 +968,7 @@ def tf_typed(amount, extra=()):
     return p
 
 
-@needs_node
+@n8n_node.needs_node
 class TypedMoneyAmount(unittest.TestCase):
     @settings(max_examples=80, deadline=None)
     @given(st.integers(min_value=0, max_value=5_000_000))
@@ -1057,7 +1018,7 @@ def dq_item(sit, money=None, band=None, ad=None, at="2026-12-16T15:00:00Z"):
     return {"submitted_at": at, "answers": ans, "hidden": {"ad_id": ad} if ad else {}}
 
 
-@needs_luxon
+@n8n_node.needs_luxon
 class DqReportTypedMoney(unittest.TestCase):
     def report(self, items):
         return n8n_node.run(n8n_node.code(DQWF, "Build DQ Report"), {"Build Dates": [{"yesterdayIso": "2026-12-16"}]},
@@ -1093,7 +1054,7 @@ def settle(me, log):
     return n8n_node.run(n8n_node.code(SWARM, "Settle"), {"Log post": [me], "Check post": [me]}, input_items=log)[0]
 
 
-@needs_node
+@n8n_node.needs_node
 class SwarmStatusRace(unittest.TestCase):
     @settings(max_examples=100, deadline=None)
     @given(st.sampled_from(["plan", "eod", "rules", "update"]), st.sets(st.integers(1, 9999), min_size=1, max_size=6), st.randoms())

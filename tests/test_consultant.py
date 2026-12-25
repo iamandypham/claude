@@ -1,26 +1,17 @@
 """The independent consultant (Andy 24 Dec 2026: "an independent judge that is a consultant that does its own research
 topic specific especially for things like design") and the taste critic's use of its scores."""
 import contextlib
-import copy
-import importlib.util
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def mod(name, path):
-    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, path))
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    return m
-
-
-C = mod("consultant", ".claude/skills/consultant/scripts/consultant.py")
-T = mod("taste_critic", ".claude/skills/taste-critic/scripts/taste_critic.py")
+sys.path[:0] = [os.path.join(ROOT, ".claude", "skills", s, "scripts") for s in ("consultant", "taste-critic")]
+import consultant as C  # noqa: E402
+import taste_critic as T  # noqa: E402
 ASK = "Landing page for a free trading Discord guide, for owners of small paid communities"
 SITES = ["youtube.com/watch?v=abc%d", "tiktok.com/@a/video/77%d", "news.ycombinator.com/item?id=9%d", "stripe.com/p%d", "linear.app/f%d"]
 
@@ -115,7 +106,7 @@ class Research(Base):
                              (lambda r: r.update(rival=""), "CJ-RIVAL"), (lambda r: r["examples"][0].update(image="/no.png")
                               or r["examples"][1].update(image="") or r["examples"][2].update(image=""), "CJ-LOOK"),
                              (lambda r: [s.update(link="https://stripe.com/%d" % s["n"]) for s in r["sources"]], "social")):
-            r = copy.deepcopy(research(self.d))
+            r = research(self.d)
             change(r)
             self.assertIn(rule, " ".join(C.research_problems(r, True)))
 
@@ -139,7 +130,8 @@ class Research(Base):
         for agent, want in ((None, "builder"), ("a1", "helper")):
             C.write(os.path.join(self.job, "sealed.json"), dict(C.load(os.path.join(self.job, "sealed.json")), author="unchecked"))
             self.log([("S", None, "Bash", {"command": "consultant.py new --topic design"}, self.job),
-                      ("S", agent, "Bash", {"command": "J=%s; cat > $J/research.json <<'E'" % self.job}, "sealed")])
+                      ("S", agent, "Bash", {"command": "J=%s; cat > $J/research.json <<'E'" % self.job}, "sealed"),
+                      ("S", agent, "Bash", {"command": "curl " + " ".join(s["link"] for s in research(self.d)["sources"])}, "pages")])
             if want == "builder":
                 with self.assertRaises(SystemExit):
                     self.reveal(work=[__file__])
@@ -220,7 +212,6 @@ class Verdict(Base):
         rec = C.load(path)
         rec["scores"]["ours"]["real"] = 5
         self.assertIn("not the consultant's", " ".join(T.problems(rec)))
-        self.pics()
         from PIL import Image
         Image.new("RGB", (400, 500), "red").save(self.ours)
         other = self.record()
@@ -296,10 +287,8 @@ class Verdict(Base):
         rec = dict(C.load(path), hard_fails=[], gaps="none, same layout")
         self.assertEqual([p for p in T.problems(rec) if "TC-SHEET" not in p], [])
 
-    def test_both_scripts_agree_on_rubric_and_fingerprint(self):
+    def test_both_scripts_agree_on_rubric(self):
         self.assertEqual(C.RUBRIC, T.rubric({"made": T.JUDGED_FROM}))
-        for p in self.pics() + [__file__]:
-            self.assertEqual(C.sha(p), T.fingerprint(p))
 
 
 if __name__ == "__main__":

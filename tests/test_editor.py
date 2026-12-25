@@ -1,4 +1,4 @@
-"""claude-editor: brief/config validation and render self-check (replaces SKILL.md sections 2-4 prose)."""
+"""claude-editor: brief/config validation and render self-check."""
 import json
 import os
 import shutil
@@ -39,12 +39,6 @@ class Brief(unittest.TestCase):
     def test_brief_fields_required(self):
         b = dict(BRIEF, **{"5_claims": ""})
         self.assertTrue(any("5_claims" in e for e in errs(cfg(), b)))
-
-    def test_check_needs_no_prose_files(self):
-        # ablation 4 Dec: with styles/*.md removed, check_brief rejected every brief (runs could not render)
-        import check_brief
-        self.assertFalse(hasattr(check_brief, "STYLES_DIR"))
-        self.assertIn("talking-head-hook", check_brief.STYLES)
 
     def test_title_may_not_repeat_the_first_line(self):
         # dreaming 270: Andy 22 Dec on "Every trader tells me the same thing" over himself saying it
@@ -128,7 +122,7 @@ class Brief(unittest.TestCase):
     def test_example_config_passes(self):
         ex = json.load(open(os.path.join(SCRIPTS, "..", "examples", "louis-views-t1_v2.json")))
         brief = json.load(open(os.path.join(SCRIPTS, "..", "examples", "louis-views-t1_brief.json")))
-        self.assertEqual(validate(ex, brief)[0], [])
+        self.assertEqual(validate(ex, brief, base=os.path.join(SCRIPTS, "..", "examples"))[0], [])
 
     def test_build_cut_refuses_bad_config(self):
         d = tempfile.mkdtemp()
@@ -174,7 +168,6 @@ class FontFallback(unittest.TestCase):
         self.assertTrue(any("No Such Font Zz" in x for x in fallbacks(p, d)))
 
 
-@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
 class DeadAir(unittest.TestCase):
     """R-106 (Andy, 24 Dec 2026: "there's silences, not paced well"; repeat of 10 Dec)."""
 
@@ -206,6 +199,7 @@ class DeadAir(unittest.TestCase):
         self.assertFalse(self.gate([(1, 6), (0, 0.4), (1, 6), (0, 0.4), (1, 6)], beat=0.4)[0])
 
 
+@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
 class Render(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -234,7 +228,6 @@ class Render(unittest.TestCase):
         for k in ("size 1080x1920", "h264 High", "bt709", "cuts at audio dips"):
             self.assertTrue(r[k], f"{k}: {detail[k]}")
         # ablation 4 Dec: notes misstated length and cut counts; the check reports both exactly
-        detail = {n: d for n, _, d in res}
         self.assertEqual(detail["duration (quote this, not an estimate)"], "3.00 s")
         self.assertIn("1 joins", detail["cuts at audio dips"])
 

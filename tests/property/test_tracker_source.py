@@ -5,19 +5,14 @@ fixed?" Rows still Source 'unknown' that GHL attribution can't place get Source 
 attribution. It never guesses: no Callix ad id and no Meta/YouTube utm -> the row stays 'unknown'. It never touches
 col D, never overwrites a row 'Build sheet writes' already wrote, and a dry run only plans.
 """
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "tests"))
 import n8n_node  # noqa: E402
 
 WF = "GQvBxNetZZm9cLi0"
 TAB = "Tracker (per booking)"
-needs_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
 
 
 def run(plan, callix, data=(), dry=False):
@@ -26,7 +21,6 @@ def run(plan, callix, data=(), dry=False):
              "Callix prospect": [{"data": [c]} if c else {"data": []} for c in callix]}
     inp = {"body": {"data": list(data)}, "changes": [], "dry_run": dry}
     out = n8n_node.run(n8n_node.code(WF, "Callix source fallback"), nodes, input_items=[inp], now_ms=1797861600000)[0]
-    out = out.get("json", out)
     rows = out["planned"] if dry else out["body"]["data"]
     return {d["range"].split("!")[1]: d["values"][0][0] for d in rows}, out
 
@@ -35,7 +29,7 @@ def src(row, email="zztest@example.com"):
     return {"kind": "source", "email": email, "row": row}
 
 
-@needs_node
+@n8n_node.needs_node
 class CallixSourceFallback(unittest.TestCase):
     def test_ad_from_callix_fills_c_and_e_only(self):
         w, out = run([src(923)], [{"lastAdId": "120252692177140295", "lastUtmCampaign": "profile"}])
@@ -79,7 +73,3 @@ class CallixSourceFallback(unittest.TestCase):
             self.assertNotIn("D930", w)
             if "E930" in w:
                 self.assertIn(w["E930"], [i for i in ids if i])
-
-
-if __name__ == "__main__":
-    unittest.main()

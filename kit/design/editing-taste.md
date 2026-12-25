@@ -1,11 +1,9 @@
 # Editing taste rules (read before cutting or reviewing any BG video edit)
 
 How to use:
-1. Edit first. Then run the review pass one pass at a time: story (sound on), muted, pause and joke, music only, SFX only, cut by cut, launch.
-2. After each pass leave timeline notes (marker, what is wrong, rule id, fix) before changing anything you are unsure of. Then fix and run the next pass.
-3. In the cut-by-cut pass, look at the last frame of A and first frame of B for every cut and name what pulls the eye into the next shot (motion, shape, eye-line, sound leading). Nothing named = mark it.
-4. To study a new reference the same way: claude-editor/scripts/taste_fetch.sh NN VIDEOID CITE_SEC (yt-dlp, run on the Mac; cloud YouTube is bot-blocked), then taste_analyze.py WORKDIR CITE_SEC (cuts, frames both sides of each cut, loudness, onsets, beats, transcript), taste_strip.py for a frame strip of one moment. Needs ffmpeg, yt-dlp, librosa, numpy, pillow.
-5. When giving Andy notes, cite rule ids (e.g. 3.1 sound leads picture).
+1. Edit first, then do the Review pass at the end of this file.
+2. To study a new reference the same way: claude-editor/scripts/taste_fetch.sh NN VIDEOID CITE_SEC (yt-dlp, run on the Mac; cloud YouTube is bot-blocked), then taste_analyze.py WORKDIR CITE_SEC (cuts, frames both sides of each cut, loudness, onsets, beats, transcript), taste_strip.py for a frame strip of one moment. Needs ffmpeg, yt-dlp, librosa, numpy, pillow.
+3. When giving Andy notes, cite rule ids (e.g. 3.1 sound leads picture).
 
 
 
@@ -120,5 +118,3 @@ One pass at a time. After each, leave timeline notes (marker + what is wrong, wh
 5. SFX-only pass: 3.6, 3.2, 3.7, 3.3.
 6. Cut-by-cut pass: last frame of A vs first frame of B for every cut; what pulls us into the next shot (motion, shape, eye-line, sound leading 3.1)? Nothing, mark it.
 7. Launch pass: 4.5, 4.4, 4.2, 4.7, 4.8, 4.11.
-
-Automatable for a render-check script (not yet wired into `claude-editor/scripts/check_render.py`): scene-detect cut list (threshold ~0.28); nearest sound onset and beat per cut; loudness every 0.1 s for dips before hits, music drops and hard stops (30 dB+ fall in under 0.1 s); hit intervals in rhythmic sections (flag 1 frame+ off); frames 2 either side of each cut for overlay; muted first-3-seconds contact sheet; how long the last on-screen number stays static.

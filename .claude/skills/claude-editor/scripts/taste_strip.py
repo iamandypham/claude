@@ -5,6 +5,7 @@ if len(sys.argv) < 5:
     print('usage: python3 strip.py WORKDIR START_SEC END_SEC STEP_SEC  (times are global seconds; WORKDIR has window.mp4, window_start.txt, analysis.json)'); sys.exit(2)
 D,a,b,step=sys.argv[1],float(sys.argv[2]),float(sys.argv[3]),float(sys.argv[4])
 S=float(open(D+'/window_start.txt').read()); V=D+'/window.mp4'
+if a<S: sys.exit(f'the clip starts at {S:g} s: START_SEC must be {S:g} or later')
 out=os.path.join(D,f'strip_{int(a)}_{int(b)}.jpg'); os.makedirs(D+'/frames',exist_ok=True)
 items=[];t=a
 while t<=b:

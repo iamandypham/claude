@@ -4,19 +4,15 @@ n8n xou9RgprQYiIc1Ge posts due follow-up texts to the sales team; closers send t
 due, cancelled or already posted, never leaks a phone or email, and never goes over one Discord message.
 """
 import datetime as dt
-import os
-import sys
 import unittest
 from zoneinfo import ZoneInfo
 
 from hypothesis import given, settings, strategies as st
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import n8n_node  # noqa: E402
 
 WF = "xou9RgprQYiIc1Ge"
 MON = dt.date(2026, 12, 28)
-ready = unittest.skipUnless(n8n_node.node_available() and n8n_node.luxon_available(), "node.js or luxon not installed")
 
 
 def row(i, **kw):
@@ -34,7 +30,7 @@ def post(out):
     return next((o for o in out if o["kind"] == "post"), None)
 
 
-@ready
+@n8n_node.needs_luxon
 class Reminder(unittest.TestCase):
     @settings(max_examples=60, deadline=None)
     @given(st.lists(st.tuples(st.integers(1, 6), st.integers(-3, 5), st.sampled_from(["queued", "cancelled", "posted", "blocked", "stopped"]),
@@ -53,6 +49,18 @@ class Reminder(unittest.TestCase):
             self.assertTrue(p["ids"] and set(p["ids"]) <= due)
             self.assertLessEqual(len(p["content"]), 2000)
             self.assertEqual("more will be in the next one" in p["content"], len(p["ids"]) < len(due))
+
+    def test_a_full_message_leaves_rows_for_the_next_one(self):
+        p = post(pick([row(i, draft_text="x" * 450, why="y" * 200) for i in range(1, 7)]))
+        self.assertLessEqual(len(p["content"]), 2000)
+        self.assertLess(len(p["ids"]), 6)
+        self.assertIn("more will be in the next one", p["content"])
+
+    def test_not_due_yet_waits_and_friday_shows_the_weekend(self):
+        fri = MON + dt.timedelta(days=4)
+        rows = [row(n + 1, due_date=(fri + dt.timedelta(days=n)).isoformat()) for n in range(4)]
+        self.assertEqual(post(pick(rows, fri))["ids"], [1, 2, 3])  # Fri, Sat, Sun; not Mon
+        self.assertEqual(pick([row(1, due_date=fri.isoformat())]), [])
 
     def test_bad_rows_are_blocked_not_posted(self):
         for bad in ({"draft_text": "call 704-555-0100"}, {"why": "mail zz@example.com"}, {"who": "<@123>"}, {"who": "@everyone"},
@@ -87,7 +95,3 @@ class Reminder(unittest.TestCase):
         self.assertEqual([(o["row_id"], o["status"]) for o in out], [(3, "posted"), (5, "posted")])
         with self.assertRaises(RuntimeError):
             n8n_node.run(js, nodes=nodes, input_items=[{"message": "failed"}])
-
-
-if __name__ == "__main__":
-    unittest.main()

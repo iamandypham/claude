@@ -2,7 +2,8 @@
 
 Asked for: outputs "significantly more extensive & have better design & more creative and finding numerically more sources especially using
 social media to research". Real asks (`prompts/`), each run headless (`run.sh`) with the same model, medium effort, hooks on. Old = ac08a26.
-Every pair is graded blind by two fresh graders with the order swapped (`grade.py`). `grades.json` holds all of them, the lost ones too.
+Every pair is graded blind by two fresh graders with the order swapped (`grade.py`). All gradings, the lost ones too, are in
+`/mnt/project-files/meta/fix-all-2026-12-25/kept-test-results/outputs-2026-12-24/grades.json`.
 
 **In short:** the new version was preferred overall in 35 of 38 gradings in the last two rounds. More creative and deeper, better-looking pages
 and documents. Reports gained the least: their old version was already strong.
@@ -51,6 +52,9 @@ round 3 and 11 of 14 with 0.6 points in round 4; design **missed** as a whole in
 - Both round 3 pages, and round 4's, use one idea (Discord shows who joined, not who left). It beat the old idea, but it is one idea.
 
 ## What this doesn't show
+
+Corrected 25 Dec, not rerun: `measure.py` also counted failed page fetches and links only typed in a command, so "pages opened" (82 to 109) and the 2x bar
+can be too high. `grade.py` graded in a folder whose name held the version, two levels from the runs, so a grader could have looked; nothing shows that one did.
 
 Graders are the same model family, so looks are model-judged until the owner picks. Few asks, two runs each. Reddit, X, TikTok and Virlo were out of
 reach in these runs, though a project thread can use Virlo. Two grader faults were found and fixed: round 3's first panel missed data files (second panel added; rounds 1 and 2 not

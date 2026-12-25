@@ -1,12 +1,8 @@
 """The read-only Discord reader (DISCORD-READ-1225, Andy 25 Dec 2026 "Turn it on now"): it reads only channels of our own
 server, whatever is typed, and never lets a failed, partial or mistyped read pass for a full one."""
 import json
-import os
-import sys
 import unittest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "tests"))
 import n8n_node as n8n  # noqa: E402
 
 TEAM, EOD, FORUM, KIRAN, SECTION = ("%d" % (d * 111111111111111111) for d in (2, 3, 4, 5, 1))
@@ -29,7 +25,7 @@ def post(mid, channel, text, **more):
             "content": text, **more}
 
 
-@unittest.skipUnless(n8n.node_available() and n8n.luxon_available(), "needs node + luxon")
+@n8n.needs_luxon
 class Reader(unittest.TestCase):
     def test_only_our_channels(self):
         for bad in ("999999999999999999", "../../users/@me", "{{ $env }}", "", "https://discord.com/api", SECTION, "eo"):
@@ -69,7 +65,3 @@ class Reader(unittest.TestCase):
         self.assertIn("no text here", texts[0])
         self.assertEqual(texts[1], "[forwarded] paid")
         self.assertEqual(answer("sales-eod", rows)["channels"][0]["posts"][0]["at"], "2026-12-20 20:00")
-
-
-if __name__ == "__main__":
-    unittest.main()

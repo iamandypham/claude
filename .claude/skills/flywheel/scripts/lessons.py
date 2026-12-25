@@ -9,14 +9,14 @@
   python3 lessons.py eval-tasks DIR                                 # Task lines only, for a blind runner
   python3 lessons.py model-check FILE --model M --date 2026-12-19 [--done]  # FW-MODEL: new model -> re-test due
 
-FW-MODEL (Andy 19 Dec 2026, "1% of AI" action 6: "a dated re-test within two weeks of each release"):
+FW-MODEL (owner, 19 Dec 2026, "1% of AI" action 6: "a dated re-test within two weeks of each release"):
   FILE is a table | date | model | retest due | retest done |. A model not in the last row starts a row with
   "retest due" = date + 14 days and exits 3 (RETEST DUE). An open row past its due date exits 4 (OVERDUE).
-  --done stamps today's date on the open row. The re-test means running each "can't" note, not reading it:
+  --done stamps the date on the open row of --model. The re-test means running each "can't" note, not reading it:
   /mnt/project-files/meta/flywheel/cant-retest/procedure.md.
 
 Formats (were prose in flywheel/SKILL.md):
-  row  | date | thread | what was wrong | Andy's words / cmsg id | cause | class | smallest change | status | eval | area |
+  row  | date | thread | what was wrong | owner's words / msg id | cause | class | smallest change | status | eval | area |
   eval # F-NNN name / Source: / Task ...: / Bad output ...: / Expected: / Pass rule:
 """
 import argparse
@@ -25,7 +25,7 @@ import os
 import re
 import sys
 
-COLUMNS = ["date", "thread", "what was wrong", "Andy's words / cmsg id", "cause", "class",
+COLUMNS = ["date", "thread", "what was wrong", "owner's words / msg id", "cause", "class",
            "smallest change", "status", "eval", "area"]
 CAUSES = {"missing-instruction", "missing-context", "stale-memory", "weak-skill", "missing-test",
           "bad-tool-contract", "permission", "insufficient-evidence", "ambiguous-task"}
@@ -33,6 +33,12 @@ CLASSES = {"reusable", "enforceable"}
 STATUS = re.compile(r"^(observed|repeat( of \S+)?|proposed( \(dreaming #?\d+\))?|promoted( \(.+\))?|rejected( \(.+\))?)$")
 AREAS = {"content-ads", "content-statics", "content-reels", "content-video", "content-copy", "content-script",
          "content-hooks", "content-x", "content-research", "book", "ops"}
+# Installed in another repo by kit/project-rules: any kebab-case area.
+KIT = os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../hooks/pm_rules.json"))
+# What ends a Task in the saved evals. Links and "Page:" lines belong to the task; the pass line must never reach the blind runner.
+AFTER_TASK = (r"(?i:^[*#\s-]*(?:(?:Bad output|Expected|Pass(?:es|ing)?|Fail(?:s|ure)?)\b[^:\n]*"
+              r"|(?:Check(?: that must pass)?|Source|Cause|Case|Rule|Related|Past failures)\b(?: \([^)\n]*\))?)\**:)")
+SMALL_WORDS = set("a an the and or of to in on at for is it as by we he i no not was be".split())
 EVAL_FIELDS = [r"^# F-\d{3}\b", r"^Source:", r"^Task\b.*:", r"^Bad output\b.*:", r"^Expected:", r"^Pass rule:"]
 
 
@@ -52,6 +58,8 @@ def row_problems(c):
     p = []
     if len(c) != len(COLUMNS):
         return [f"{len(c)} columns, need {len(COLUMNS)}"]
+    if not re.match(r"20\d\d-\d\d-\d\d", c[0]):
+        p.append(f"date {c[0]!r} must be YYYY-MM-DD")
     if c[4] not in CAUSES:
         p.append(f"cause {c[4]!r} not in {sorted(CAUSES)}")
     if c[5] not in CLASSES:
@@ -60,16 +68,20 @@ def row_problems(c):
         p.append(f"status {c[7]!r} not observed/repeat of <date>/proposed/promoted (where)/rejected (why)")
     if c[7].startswith("repeat") and not re.search(r"20\d\d-\d\d-\d\d", c[7] + " " + c[6]):
         p.append("repeat row must name the earlier row's date")
-    if c[9] not in AREAS:
+    if KIT and not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", c[9]):
+        p.append(f"area {c[9]!r} must be kebab-case")
+    if not KIT and c[9] not in AREAS:
         p.append(f"area {c[9]!r} not in {sorted(AREAS)}")
     if not c[3]:
-        p.append("Andy's words / cmsg id is empty")
+        p.append("owner's words / msg id is empty")
     return p
 
 
 def lint(path, since=None):
-    problems = []
-    for n, c in parse_rows(open(path, encoding="utf-8").read()):
+    text = open(path, encoding="utf-8").read()
+    problems = [f"line {n}: table row without a YYYY-MM-DD date" for n, l in enumerate(text.splitlines(), 1)
+                if l.startswith("|") and not re.match(r"\|\s*(date\b|20\d\d-\d\d-\d\d)|[\s|:-]+$", l)]
+    for n, c in parse_rows(text):
         if since and c[0][:10] < since:
             continue
         problems += [f"line {n}: {x}" for x in row_problems(c)]
@@ -83,26 +95,31 @@ def add(path, a):
     bad = row_problems(row)
     if bad:
         sys.exit("not written: " + "; ".join(bad))
-    text = open(path, encoding="utf-8").read() if os.path.exists(path) else "| " + " | ".join(COLUMNS) + " |\n|" + "---|" * len(COLUMNS) + "\n"
-    if not text.endswith("\n"):
-        text += "\n"
-    with open(path, "w", encoding="utf-8") as f:  # re-read just above; append only
-        f.write(text + "| " + " | ".join(row) + " |\n")
+    if os.path.exists(path):
+        before = "" if open(path, encoding="utf-8").read().endswith("\n") else "\n"
+    else:
+        before = "| " + " | ".join(COLUMNS) + " |\n|" + "---|" * len(COLUMNS) + "\n"
+    with open(path, "a", encoding="utf-8") as f:  # append only: another thread may be adding a row right now
+        f.write(before + "| " + " | ".join(row) + " |\n")
     return row
 
 
 def repeats(path, cause, topic):
-    toks = {t.lower() for t in re.findall(r"\w{4,}", topic)}
+    words = set(re.findall(r"\w{2,}", topic.lower())) - SMALL_WORDS
+    if not words:
+        sys.exit(f"no usable word in --topic {topic!r}")
+    long = {w for w in words if len(w) > 3}
     hits = []
     for n, c in parse_rows(open(path, encoding="utf-8").read()):
         line = " ".join(c).lower()
-        if cause in line and toks and sum(t in line for t in toks) >= max(1, len(toks) // 2):
+        found = sum(w in line for w in long) + len((words - long) & set(re.findall(r"\w+", line)))
+        if cause in " ".join(c[4:5]).lower() and found >= max(1, len(long) // 2):
             hits.append((n, c[0], c[2]))
     return hits
 
 
 def eval_lint(d):
-    problems = []
+    problems = [] if os.path.isdir(d) else [f"no such folder: {d}"]
     for f in sorted(glob.glob(os.path.join(d, "F-*.md"))):
         text = open(f, encoding="utf-8").read()
         for rx in EVAL_FIELDS:
@@ -114,9 +131,11 @@ def eval_lint(d):
 def eval_tasks(d):
     out = []
     for f in sorted(glob.glob(os.path.join(d, "F-*.md"))):
-        m = re.search(r"^Task\b[^:]*:\s*(.+?)(?=^\S[^:\n]*:|\Z)", open(f, encoding="utf-8").read(), re.M | re.S)
+        m = re.search(r"^Task\b[^:]*:\s*(.+?)(?=" + AFTER_TASK + r"|\Z)", open(f, encoding="utf-8").read(), re.M | re.S)
         if m:
             out.append(f"## {os.path.basename(f)[:5]}\n{m.group(1).strip()}\n")
+        else:
+            print(f"SKIPPED {os.path.basename(f)}: no Task line", file=sys.stderr)
     return "\n".join(out)
 
 
@@ -135,13 +154,14 @@ def model_check(path, model, date, done=False):
     rows = model_rows(text)
     model = esc(model).replace(" ", "")
     if done:
-        if not rows or rows[-1][3]:
-            return 1, "no open re-test to mark done"
-        last = rows[-1]
-        old = "| " + " | ".join(last) + " |"
-        new = "| " + " | ".join(last[:3] + [date]) + " |"
-        open(path, "w", encoding="utf-8").write(text.replace(old, new))
-        return 0, f"re-test for {last[1]} marked done {date}"
+        mine = [(n, c) for n, c in parse_rows(text) if len(c) == 4 and c[1] == model and not c[3]]
+        if not mine:
+            return 1, f"no open re-test for {model} to mark done"
+        n, row = mine[-1]
+        lines = text.splitlines()
+        lines[n - 1] = "| " + " | ".join(row[:3] + [date]) + " |"
+        open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+        return 0, f"re-test for {model} marked done {date}"
     if not rows or rows[-1][1] != model:
         due = (dt.date.fromisoformat(date) + dt.timedelta(days=RETEST_DAYS)).isoformat()
         if not text.endswith("\n"):
@@ -193,11 +213,19 @@ def main():
         print(msg)
         return code
     if a.cmd == "eval-tasks":
-        print(eval_tasks(a.dir))
+        tasks = eval_tasks(a.dir)
+        if not tasks:
+            sys.exit(f"no task found in {a.dir}")
+        print(tasks)
         return 0
-    problems = lint(a.file, a.since) if a.cmd == "lint" else eval_lint(a.dir)
+    if a.cmd == "lint":
+        problems, checked, kind = lint(a.file, a.since), parse_rows(open(a.file, encoding="utf-8").read()), "rows"
+    else:
+        problems, checked, kind = eval_lint(a.dir), glob.glob(os.path.join(a.dir, "F-*.md")), "evals"
     for p in problems:
         print("FAIL", p)
+    if not checked:
+        print("nothing checked: 0 " + kind)
     print("ok" if not problems else f"{len(problems)} problem(s)")
     return 1 if problems else 0
 

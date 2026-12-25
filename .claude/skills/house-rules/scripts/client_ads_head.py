@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Client ads head: one daily head for the ad accounts of our clients (Andy 24 Dec 2026: "Can we have an ads head for
-Dmytrii and Daniel"). Our own ads stay with ads_head.py. The numbers a client is judged by (approved daily spend, stop
+two clients"). Our own ads stay with ads_head.py. The numbers a client is judged by (approved daily spend, stop
 lines, winner line) live in rules.json next to the runs, each with Andy's words as its source, never in this public repo.
 
   CA-FRESH    a client gets a verdict only on fresh data: tracker updated within its max age, ad status read today, last
@@ -21,14 +21,15 @@ lines, winner line) live in rules.json next to the runs, each with Andy's words 
   CA-DECIDED  a finding Andy already answered, or was already asked, is listed under "known" and never asked again
               until that entry's end date.
   CA-ASK      the head never changes an ad by itself: no auto-pause on client accounts. gate passes only an "off" on ids
-              in today's asks; budgets, launches and edits never pass. Hook H11 holds cards and Meta writes to this.
+              in today's asks, or asked earlier and still under "known"; budgets, launches and edits never pass. Hook H11
+              holds cards and Meta writes to this.
   CA-VOLUME   the report leads with cash, then shows, then results over 7 complete days against the 7 before (volume
               first, Andy 19 Dec); cost per result is context.
 
 Usage:
   client_ads_head.py meta-ads <n8n attrsplit run.json> <n8n adstate run.json>   Meta rows as inputs.json "ads" (JSON)
   client_ads_head.py check <inputs.json> <rules.json> <verdict.json> [previous verdict.json]
-  client_ads_head.py gate <verdict.json> off <ad id> [...]                      exit 0 only if today's asks hold every id
+  client_ads_head.py gate <verdict.json> off <ad id> [...]                      exit 0 only if every id was asked about
 """
 import datetime as dt
 import json
@@ -42,6 +43,7 @@ SUM_PCT, SUM_USD = 0.03, 15.0
 BAD = {"DISAPPROVED", "WITH_ISSUES"}
 REVIEW = {"IN_PROCESS", "PENDING_REVIEW"}
 MATCH = ("set_ids", "platform")
+ASK_RULES = ("CA-STOP", "CA-COST", "CA-SPEND")
 
 
 def money(x):
@@ -93,8 +95,13 @@ def holds(c, r, now):
     if any(bad_number(a.get(k)) for a in ads for k in ("spend", "results")) or \
             any(bad_number(d.get("spend")) for d in days):
         return out + ["a spend or result number is missing"]
-    for part, name in ((c.get("ad_totals"), "ads"), ({"days": c.get("days_total")}, "days")):
-        for key, total in (part or {}).items():
+    full = sorted((d for d in days if d["date"] < now.date().isoformat()), key=lambda d: d["date"])[-14:]
+    if any(bad_number(d.get(k)) for d in full for k in (("shows", "results") if r.get("has_shows") else ("results",))) or \
+            any(not isinstance(d.get("cash"), (int, float)) for d in full):  # a refund day can be below zero
+        out.append("a cash, show or result number is missing in the last 14 full days")
+    totals = {**{a.get("platform", "meta"): None for a in ads}, **(c.get("ad_totals") or {})}
+    for part, name in ((totals, "ads"), ({"days": c.get("days_total")}, "days")):
+        for key, total in part.items():
             if total is None:
                 if name == "ads":
                     out.append(f"no {key} total to check the ads against")
@@ -106,6 +113,16 @@ def holds(c, r, now):
     if not c.get("ad_totals"):
         out.append("no total to check the ads against")
     return out
+
+
+def cost(ads):
+    """Cost per result; with no result yet, what was spent so far."""
+    return sum(a["spend"] for a in ads) / max(sum(a["results"] for a in ads), 1)
+
+
+def spent(ads, unit):
+    res = sum(a["results"] for a in ads)
+    return f"{money(sum(a['spend'] for a in ads))}, {plural(res, unit)}" + (f", {money(cost(ads))} each" if res else "")
 
 
 def stop_line(ad, r):
@@ -127,8 +144,9 @@ def decided(client, rule, ids, decisions, today):
     for d in decisions:
         if d["client"] != client or d["rule"] != rule or (d.get("until") and today > dt.date.fromisoformat(d["until"])):
             continue
-        cover = left if d["ids"] == "*" or not ids else left & set(d["ids"])
-        if cover or d["ids"] == "*":
+        whole = d["ids"] == "*" or not (ids or d["ids"])
+        cover = left if whole else left & set(d["ids"])
+        if cover or whole:
             hit = hit or d
             left -= cover
             if not left:
@@ -156,11 +174,14 @@ def judge(name, c, r, decisions, now, prev):
         v["report"] = f"{label}: no call today, {'; '.join(v['hold'])}."
         return v
 
-    def finding(rule, ids, line, question):
+    def known(rule, ids, line):
         d = decided(name, rule, ids, decisions, today)
         if d:
             v["known"].append({"rule": rule, "ids": ids, "line": line, "status": d["status"], "why": d["why"]})
-        else:
+        return d
+
+    def finding(rule, ids, line, question):
+        if not known(rule, ids, line):
             v["asks"].append({"client": name, "rule": rule, "ids": ids, "line": line, "question": question,
                               "notes": [r["notes"][i] for i in ids if i in r.get("notes", {})]})
 
@@ -182,28 +203,21 @@ def judge(name, c, r, decisions, now, prev):
         elif win and a["results"] >= win["min_results"] and a["spend"] / a["results"] <= win["max_cost"]:
             v["winners"].append({"id": a["id"], "name": a["name"], "results": a["results"],
                                  "cost": round(a["spend"] / a["results"], 2)})
-    open_stops = []
-    for a, line in stops:
-        d = decided(name, "CA-STOP", [a["id"]], decisions, today)
-        if d:
-            v["known"].append({"rule": "CA-STOP", "ids": [a["id"]], "line": line, "status": d["status"], "why": d["why"]})
-        else:
-            open_stops.append((a, line))
+    open_stops = [(a, line) for a, line in stops if not known("CA-STOP", [a["id"]], line)]
     if open_stops:
         n = len(open_stops)
         finding("CA-STOP", [a["id"] for a, _ in open_stops], "; ".join(x for _, x in open_stops),
                 f"[Client ads] Turn off {n} {label} ad{'s' if n > 1 else ''} past the stop line?")
     for g in r.get("cost_limit", []):
         rows = [a for a in live if a.get("set_id") in g["set_ids"]]
-        spend, res = sum(a["spend"] for a in rows), sum(a["results"] for a in rows)
-        if not rows or not spend:
-            continue
-        cost = spend / res if res else math.inf
-        line = f"{g['name']}: {money(spend)}, {plural(res, unit)}" + (f", {money(cost)} each" if res else "")
-        if cost > g["max_cost"] and today >= dt.date.fromisoformat(g["from"]):
-            finding("CA-COST", [a["id"] for a in rows], f"{line}, limit {money(g['max_cost'])}",
-                    f"[Client ads] Turn off {label}'s {g['name']}?")
-        elif cost > g["max_cost"]:
+        line = f"{g['name']}: {spent(rows, unit)}"
+        if cost(rows) > g["max_cost"] and today >= dt.date.fromisoformat(g["from"]):
+            still = [a for a in rows if not known("CA-COST", [a["id"]], f"{line}, limit {money(g['max_cost'])}")]
+            if cost(still) > g["max_cost"]:
+                rest = "the rest of " if len(still) < len(rows) else ""
+                finding("CA-COST", [a["id"] for a in still], f"{rest}{g['name']}: {spent(still, unit)}, limit {money(g['max_cost'])}",
+                        f"[Client ads] Turn off {rest}{label}'s {g['name']}?")
+        elif cost(rows) > g["max_cost"]:
             v["watch"].append({"id": g["name"], "rule": "CA-COST", "line": f"{line}, limit {money(g['max_cost'])} from {g['from']}"})
     v["winners"].sort(key=lambda w: (-w["results"], w["cost"], w["id"]))
 
@@ -227,9 +241,9 @@ def judge(name, c, r, decisions, now, prev):
     old = (prev or {}).get("statuses", {})
     for a in c["ads"]:
         was, st = old.get(a.get("id")), a.get("status")
-        if was and was != st and st in BAD:
+        if old and was != st and st in BAD:
             v["tell"].append({"rule": "CA-STATUS", "id": a["id"], "line": f"Meta {'rejected' if st == 'DISAPPROVED' else 'flagged'} {a['name']}"})
-        elif was in REVIEW and st == "ACTIVE":
+        elif was in REVIEW | BAD and st == "ACTIVE":
             v["tell"].append({"rule": "CA-STATUS", "id": a["id"], "line": f"Meta approved {a['name']}"})
 
     now7, before7 = week(days, today, 0), week(days, today, 1)
@@ -265,6 +279,9 @@ def report(label, unit, r, now7, before7, today, v):
 
 def check(inputs, rules, prev=None):
     now = when(inputs["now"])
+    for d in rules.get("decisions", []):
+        if d["rule"] not in ASK_RULES:
+            raise ValueError(f"rules.json: a decision for {d['client']} has rule {d['rule']!r}; write one entry per rule: {ASK_RULES}")
     out = {"date": now.date().isoformat(), "clients": {}}
     for name, r in rules["clients"].items():
         old = ((prev or {}).get("clients") or {}).get(name)
@@ -275,9 +292,14 @@ def check(inputs, rules, prev=None):
     return out
 
 
+def waiting(verdict):
+    return [k for v in verdict.get("clients", {}).values() for k in v["known"] if k["status"] == "asked"]
+
+
 def gate(verdict, action, ids):
-    """CA-ASK: only turning off ads that today's asks name. Everything else on a client account is refused."""
-    allowed = {i for a in verdict.get("asks", []) if a["rule"] in ("CA-STOP", "CA-COST") for i in a["ids"]}
+    """CA-ASK: only turning off ads that today's asks name, or that wait on an earlier ask and still break the rule today.
+    Everything else on a client account is refused."""
+    allowed = {i for a in verdict.get("asks", []) + waiting(verdict) if a["rule"] in ("CA-STOP", "CA-COST") for i in a["ids"]}
     return action == "off" and bool(ids) and set(ids) <= allowed
 
 
@@ -298,6 +320,8 @@ def meta_ads(split, state):
     for x in split:
         key = (x["sid"], x["ad"])
         s = known.get(key)
+        if s and key in seen:
+            raise ValueError("two ads share a live ad's name in its ad set: spend can't be matched")
         seen.add(key)
         buys = [p for p in x.get("purchases") or [] if p["action_type"] == "purchase"]
         out.append({"id": s["id"] if s else f"off:{x['sid']}:{x['ad']}", "name": x["ad"], "set_id": x["sid"], "platform": "meta",

@@ -5,21 +5,15 @@ month only"): col M = DFY cash in the close month + a buyer's FIRST payment of a
 Source is an ad. Later installments go to col AA; upsells, renewals and non-ad first purchases never count.
 Same rule as the swarm builder (test_data_head DH-MONTHCASH), so tracker and Callix count the same thing.
 """
-import datetime
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "tests"))
 import n8n_node  # noqa: E402
 
 WF = "GQvBxNetZZm9cLi0"
 NOW = 1797253200000  # 2026-12-14 08:00 ET
 D = 86400000
-needs_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
 
 
 def row(email, source, booked="2026-12-05"):
@@ -30,7 +24,7 @@ def row(email, source, booked="2026-12-05"):
 
 def whop(email, amt, days_ago, title, pid):
     return {"id": pid, "status": "paid", "total": amt, "currency": "usd", "customer_email": email,
-            "paid_at": datetime.datetime.fromtimestamp((NOW - days_ago * D) / 1000, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "paid_at": n8n_node.iso(NOW - days_ago * D),
             "product": {"title": title}, "user": {"name": "ZZTEST"}}
 
 
@@ -42,11 +36,10 @@ def run(rows, pays):
     out = n8n_node.run(n8n_node.code(WF, "Installments split"), nodes, input_items=[{"body": {"data": []}, "changes": []}],
                        now_ms=NOW)
     out = out[0]
-    out = out.get("json", out)
     return {d["range"].split("!")[1]: d["values"][0] for d in out["body"]["data"]}
 
 
-@needs_node
+@n8n_node.needs_node
 class AdFirst(unittest.TestCase):
     def test_ad_first_purchase_counts_upsell_and_non_ad_do_not(self):
         rows = [row("a@example.com", "Meta direct"),            # row 27: ad buyer, first purchase coaching -> counts
@@ -66,15 +59,11 @@ class AdFirst(unittest.TestCase):
     @given(st.lists(st.tuples(st.sampled_from(["Content Coaching", "Software", "Done-For-You Setup"]),
                               st.integers(100, 12000), st.integers(1, 8)), min_size=1, max_size=5),
            st.sampled_from(["Meta direct", "Whop", "unknown", "self-reported: YouTube"]))
-    def test_never_more_than_dfy_month_plus_first_payment(self, ps, source):
+    def test_exactly_dfy_month_plus_first_payment(self, ps, source):
         pays = [whop("a@example.com", amt, d, t, "p%d" % i) for i, (t, amt, d) in enumerate(ps)]
         w = run([row("a@example.com", source, "2026-12-01")], pays)
         m = (w.get("M27:N27") or [0])[0]
         first = min(range(len(ps)), key=lambda i: (-ps[i][2], i))
         dfy = sum(a for t, a, d in ps if t.startswith("Done"))
         extra = ps[first][1] if source in ("Meta direct", "Whop") and not ps[first][0].startswith("Done") else 0
-        self.assertLessEqual(m, dfy + extra + 0.01)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertEqual(m, dfy + extra)

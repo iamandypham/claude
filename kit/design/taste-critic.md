@@ -2,11 +2,8 @@
 
 Covers ad statics, pages (landing, lead magnet, opt-in, VSL, thank-you, artifacts shown to leads or clients),
 graphics (carousels, thumbnails, banners, social posts) and video graphics (titles, overlays, motion ads: score a
-still frame and cover the .mp4). Built 14 Dec 2026 from Andy's ad-static critic ("most of these graphics and
-designs just suck, compare them deeply to winners") and made required in code the same day after a lead-magnet page
-skipped it ("why did you not use taste critic" / "make it in code that we have to use that and its required for
-design stuff"). Hook rule TC1 refuses to attach, publish or deploy design output without a passing record from
-`.claude/skills/taste-critic/scripts/taste_critic.py`.
+still frame and cover the .mp4). Hook rule TC1 refuses to attach, publish or deploy design
+output without a passing record from `.claude/skills/taste-critic/scripts/taste_critic.py`.
 
 ## 1. Pick the winner first
 A high performer of the same kind: a big name or a proven result (Andy, 24 Dec), never one of ours that has not won.
@@ -57,5 +54,3 @@ or a button off-screen on mobile; a font outside design_rules.py FONTS.
 
 ## Tools checked 14 Dec
 - Higgsfield virality_predictor takes video only, so it does not score statics. Use it on video ads.
-- Juice-1 (MagicPath): design-taste model that outputs HTML designs from up to 4 references; not a critic or photo
-  renderer; needs Andy's account and spend.

@@ -1,5 +1,5 @@
 """grade.py NEWARM TASK REP  : two fresh blind graders, order swapped. Writes grades/<arm>-<task>-<rep>-<n>.json"""
-import json,os,re,shutil,subprocess,sys,concurrent.futures as cf,glob
+import json,os,re,shutil,subprocess,sys,tempfile,concurrent.futures as cf,glob
 B=os.path.dirname(os.path.abspath(__file__)); arm,task,rep=sys.argv[1:4]; oldrep=sys.argv[4] if len(sys.argv)>4 else rep
 LOOK=B+'/../../.claude/skills/taste-critic/scripts/page_look.py'
 ASK=open(f'{B}/prompts/{task}.txt').read()
@@ -21,24 +21,25 @@ Write result.json in this folder, exactly: {"A":{"depth":n,"design":n,"creativit
 def prep(run,dst):
     os.makedirs(dst); w=f'{B}/runs/{run}/repo/work'
     for f in glob.glob(w+'/**/*',recursive=True):
-        if os.path.isfile(f) and f.endswith(('.md','.csv','.json','.py','.txt','.pdf','.docx','.html','.css','.js','.svg','.png','.jpg','.webp','.woff2')) and not re.search(r'/(look|research|critic|shots?|consult[a-z]*|rough[a-z]*)/',f):
-            pass
+        if os.path.isfile(f) and not re.search(r'/(look|research|critic|shots?|consult[a-z]*|rough[a-z]*|node_modules|__pycache__)/',f[len(w):]):
             t=os.path.join(dst,os.path.relpath(f,w)); os.makedirs(os.path.dirname(t),exist_ok=True); shutil.copy(f,t)
     for f in glob.glob(dst+'/*.docx'):
         if not os.path.exists(f[:-5]+'.pdf'): subprocess.run(['soffice','--headless','--convert-to','pdf','--outdir',dst,f],capture_output=True)
     if not glob.glob(dst+'/*'): raise SystemExit('nothing copied from '+run)
     if task=='page':
-        s=dst+'/screens'; subprocess.run([sys.executable,LOOK,dst+'/index.html','--out',s],capture_output=True)
-        for f in glob.glob(s+'/*'):
-            m=re.search(r'-(desktop|phone)(-first)?\.png$',f)
-            os.rename(f,f'{s}/{m[1]}{m[2] or ""}.png') if m else os.remove(f)
+        s=dst+'/screens'; os.makedirs(s,exist_ok=True)
+        with tempfile.TemporaryDirectory() as look:
+            subprocess.run([sys.executable,LOOK,dst+'/index.html','--out',look],capture_output=True)
+            for f in glob.glob(look+'/*'):
+                m=re.search(r'-(desktop|phone)(-first)?\.png$',f)
+                if m: shutil.move(f,f'{s}/{m[1]}{m[2] or ""}.png')
 def go(n):
-    d=f'{B}/grades/w-{arm}-{task}-{rep}-{n}'; shutil.rmtree(d,ignore_errors=True)
+    d=tempfile.mkdtemp(); keep=f'{B}/grades/w-{arm}-{task}-{rep}-{n}'; shutil.rmtree(keep,ignore_errors=True)  # graded away from the runs: this name says which is new
     pair=[f'old-{task}-{oldrep}',f'{arm}-{task}-{rep}']; pair=pair[::-1] if n==1 else pair
     prep(pair[0],d+'/A'); prep(pair[1],d+'/B')
     extra=', and LOOK at all four pictures in each screens folder (desktop, phone, and the first screen of each); also open index.html in a browser with Playwright and use it: click through the main action on a phone size' if task=='page' else ''
     r=subprocess.run(['claude','-p',Q%(extra,ASK),'--model',os.environ['MODEL'],'--effort','medium','--setting-sources','','--permission-mode','acceptEdits','--allowedTools','Bash Read Write Glob Grep WebFetch WebSearch','--output-format','json'],cwd=d,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=1500)
-    j=json.load(open(d+'/result.json')); m={'A':pair[0],'B':pair[1]}
+    j=json.load(open(d+'/result.json')); shutil.move(d,keep); m={'A':pair[0],'B':pair[1]}
     x={'old':j['A' if pair[0].startswith('old') else 'B'],'new':j['B' if pair[0].startswith('old') else 'A'],'prefer':{k:('tie' if v=='tie' else 'old' if m[v].startswith('old') else 'new') for k,v in j['prefer'].items()},'raw':j,'map':m}
     json.dump(x,open(f'{B}/grades/{arm}-{task}-{rep}-{n}.json','w'),indent=1); return x
 os.makedirs(B+'/grades',exist_ok=True)

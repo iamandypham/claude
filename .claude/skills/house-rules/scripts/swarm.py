@@ -40,7 +40,7 @@
   SW-VOLKPI   (scorecard follow-up to SW-VOLUME, 19 Dec) the Show and Close heads' main KPIs are totals, not rates:
               Show = showed calls in the last 7 days (showed_7d, goal SHOWED_GOAL_7D) then cash; Close = cash collected
               from held calls in its 30-day window (cash_30d, goal CASH_GOAL) then showed (held) calls. Each verdict
-              carries showed_* and cash_* (VOLUME_FIELDS); show/close rates stay in the verdict as explanation only.
+              carries showed_* and cash_*; show/close rates stay in the verdict as explanation only.
               Ads = cash collected in the last 7 days (volume.cash_7d: tracker H/M house rule = DFY deals closed + ad
               first purchases; goal CASH_GOAL x 7/30), then showed calls, then bookings (volume.*). Data head is
               unchanged (data health is its product). Cash lag: every cash total is cash that has LANDED in the
@@ -147,8 +147,6 @@ VERDICT_MIN = {"show-head": "show_verdict_decided", "close-head": "close_verdict
 # A change the builder logs with only before/after carries the old rate KPI (CPBC, show %, close %): judge it in that
 # rate's direction and say so; volume_before/volume_after win when given (SW-VOLUME).
 LEGACY_CHANGE_KPI = {"ads-head": ("cpbc", False), "show-head": ("show_rate", True), "close-head": ("close_rate_held", True)}
-VOLUME_FIELDS = {"ads-head": ("volume.cash_7d", "volume.showed_7d", "volume.bookings_7d"),
-                 "show-head": ("showed_7d", "cash_7d"), "close-head": ("cash_30d", "showed_30d")}
 STUCK_RUNS = 3
 CHANGE_DAYS = 7
 MEMORY = {"shared": "hcWGSitznQNPoD", "ads-head": "2v3nJ6s1wr1y_U", "show-head": "2jcdqkQ8I8U4qm", "close-head": "ccZE_1IDPt1Z5B",
@@ -185,7 +183,7 @@ def slite_use_score(read_ids, seat, moves, cited, refailed, kb_logged):
     2 no fix logged as failed proposed again unchanged, 1 KB Change Log row written."""
     need = must_read(seat)
     reads = (len(need) - len(missing_reads(seat, read_ids))) / len(need) if need else 1.0
-    cite = (cited / moves) if moves else 0.0
+    cite = (cited / moves) if moves else 1.0  # "No move because" is a good run (SW-ACT-ONE)
     return round(4 * reads + 3 * min(cite, 1.0) + (2 if refailed == 0 else 0) + (1 if kb_logged else 0), 1)
 
 
@@ -279,6 +277,7 @@ def projection(kind, row=None, **kw):
     row = row or {}
     daily = (row.get("spend_14d") or 0.0) / 14
     if kind == "auto_pause":
+        daily = row.get("daily_budget") or daily  # a set under 14 days old spent less than 14 days of budget
         return {"metric": "wasted spend", "short": f"-${daily:,.0f}/day from tomorrow",
                 "long": f"-${daily * 30:,.0f} over 30 days, moved to sets that book", "horizon_days": 1,
                 "confidence": "high", "because": "0 bookings on $700+ in tracker and Callix"}
@@ -300,19 +299,25 @@ def projection(kind, row=None, **kw):
             "because": kw.get("because", "")}
 
 
-RATE_TALK = re.compile(r"\b(show|close|cancel|no-?show|book(?:ing)?|apply|opt-?in|fit)(?:\s*|-)rate\b|\d\s*%\s*(?:->|→|to)\s*\d|\bCPBC\b", re.I)
+RATE_TALK = re.compile(r"\b(show(?:[- ]?up)?|clos(?:e|ing)|cancel|no-?show|book(?:ing)?|apply|opt-?in|fit)(?:\s*|-)(?:rate\b|%)"
+                       r"|\bcost per book(?:ed call|ing)\b|\d\s*%\s*(?:->|→|to)\s*\d|\bCPBC\b", re.I)
 VOLUME_TALK = (re.compile(r"\d[\d,.]*\s*(?:/\s*(?:day|week|wk|month))?\s*(?:more\s+|fewer\s+|extra\s+)?(?:showed|held|shows\b|calls?\s+(?:held|showed))"
                           r"|(?:showed|held)\s+calls?\D{0,25}\d", re.I),
                re.compile(r"\bcash\b[^.\n]{0,40}\$\s?\d|\$\s?\d[\d,.]*\s*[kK]?\b[^.\n]{0,25}\bcash\b", re.I))
 SHRINK_MOVE = re.compile(r"\brelease|\bconfirm[- ]or[- ]release|\bcancel (?:the |silent |unconfirmed )|\bfilter(?:ing)? out|"
                          r"\bdisqualif|\bfewer (?:calls|bookings)", re.I)
-LIFT_CLAIM = re.compile(r"(?:show|close)(?:\s*|-)rate[^.\n]{0,40}(?:\d+\s*%?\s*(?:->|→|to)\s*\d+|\b(?:up|lift|rise|raise))", re.I)
-MORE_SHOWED = re.compile(r"\+\s?\d[\d.]*\s*(?:/\s*\w+\s*)?(?:showed|held|shows\b)|\b\d[\d.]*\s*more\s+(?:showed|held)"
-                         r"|(?:showed|held)\s+calls?\s*\+\s?\d", re.I)
-CASH_MOVE = re.compile(r"\bcash\b\D{0,15}\$\s?([\d,.]+)\s*([kK]?)\s*(?:->|→|to)\s*\$\s?([\d,.]+)\s*([kK]?)", re.I)
+LIFT_CLAIM = re.compile(r"(?:show(?:[- ]?up)?|clos(?:e|ing))(?:\s*|-)(?:rate|%)[^.\n]{0,40}(?:\d+\s*%?\s*(?:->|→|to)\s*\d+|\b(?:up|lift|rise|raise))", re.I)
+ABOVE_0 = r"(?!0+(?:\.0+)?(?!\.?\d))\d"
+MORE_SHOWED = re.compile(rf"\+\s?{ABOVE_0}[\d.]*\s*(?:/\s*\w+\s*)?(?:showed|held|shows\b)|(?<![\d.]){ABOVE_0}[\d.]*\s*more\s+(?:showed|held)"
+                         rf"|(?:showed|held)\s+calls?\s*\+\s?{ABOVE_0}", re.I)
+SHOWED_MOVE = re.compile(r"\b(?:showed|held)\s+calls?[\s:]*(?:short\s+)?(\d+(?:\.\d+)?)\s*(?:/\s*\w+\s*)?(?:->|→|to)\s*(\d+(?:\.\d+)?)", re.I)
+CASH_PLUS = re.compile(rf"\bcash(?:\s+collected)?[\s:]*\+\s?\$\s?{ABOVE_0}", re.I)
+CASH_MOVE = re.compile(r"\bcash\b\D{0,15}\$\s?([\d,.]+)\s*([kK]?)\s*(?:/\s*\w+\s*)?(?:->|→|to)\s*\$\s?([\d,.]+)\s*([kK]?)", re.I)
 
 
-def _cash_up(text):
+def _totals_up(text):
+    if MORE_SHOWED.search(text) or CASH_PLUS.search(text) or any(float(b) > float(a) for a, b in SHOWED_MOVE.findall(text)):
+        return True
     for a, ka, b, kb in CASH_MOVE.findall(text):
         try:
             x = float(a.replace(",", "").rstrip(".")) * (1000 if ka else 1)
@@ -326,35 +331,41 @@ def _cash_up(text):
 
 def volume_problem(text):
     """SW-VOLUME on a projection / move line: None when it is judged on totals, else what is missing."""
-    text = re.sub(r"\bresearch:.*?(\bbuild \w+|$)", "", text or "", flags=re.I | re.S)  # the question is not a move
+    text = re.sub(r"\bresearch:(?:.*?\bbuild [0-9a-f]{8}\b|.*?(?:\bbuild \w+|$))", "", text or "", flags=re.I | re.S)  # the question is not a move
     if not RATE_TALK.search(text) or not re.search(r"projection:", text, re.I):
         return None
     if not all(r.search(text) for r in VOLUME_TALK):
         return ("a rate move must also project the totals: showed calls (number) and cash ($) on the same line "
                 "(SW-VOLUME, Andy 19 Dec: total output volume, not % vanity metrics)")
-    if SHRINK_MOVE.search(text) and LIFT_CLAIM.search(text) and not (MORE_SHOWED.search(text) or _cash_up(text)):
+    if SHRINK_MOVE.search(text) and LIFT_CLAIM.search(text) and not _totals_up(text):
         return ("releasing, cancelling or filtering bookers is not a show/close-rate win: it only counts if showed calls "
-                "go up (+N showed) or cash goes up (SW-VOLUME)")
+                "go up (+N showed, or showed calls A -> B) or cash goes up (SW-VOLUME)")
     return None
 
 
 def volume_verdict(before, after):
-    """SW-VOLUME: 'better'/'worse'/'same' comparing two periods on cash, then showed calls, then bookings.
+    """SW-VOLUME: 'better'/'worse'/'same' comparing two periods on cash, then showed calls, then bookings; 'unknown'
+    when no total could be compared.
     Rates in the dicts (show_rate, close_rate, cpbc, ...) are ignored on purpose."""
     before, after = before or {}, after or {}
+    verdict = "unknown"
     for key in ("cash", "showed", "bookings"):
         a, b = before.get(key), after.get(key)
         if a is None or b is None:
             continue
         if key == "cash":  # SW-CASH2: one window never decides; two consecutive windows must move the same way
             a2, b2 = before.get("cash_2"), after.get("cash_2")
-            if a2 is None or b2 is None or (b > a) != (b2 > a2) or b == a or b2 == a2:
+            if a2 is None or b2 is None:
+                continue
+            if (b > a) != (b2 > a2) or b == a or b2 == a2:
+                verdict = "same"
                 continue
         if b > a:
             return "better"
         if b < a:
             return "worse"
-    return "same"
+        verdict = "same"
+    return verdict
 
 
 def move_line_ok(text):
@@ -393,16 +404,17 @@ def stuck(head, history, changes=(), today=None, current=None):
         need = MIN_SAMPLE.get(VERDICT_MIN.get(head, ""), 0)
         if need and c.get("n_after") is not None and c["n_after"] < need:  # SW-SAMPLE verdict tier
             continue
+        unsized = f" (sample NOT checked: add n_after, {need}+ calls for a verdict)" if need and c.get("n_after") is None else ""
         if today and (dt.date.fromisoformat(today) - dt.date.fromisoformat(c["date"])).days >= wait:
             if c.get("volume_before") and c.get("volume_after"):  # SW-VOLUME: totals win over the rate
-                if volume_verdict(c["volume_before"], c["volume_after"]) != "better":
-                    reasons.append(f"change of {c['date']} did not raise cash or showed calls")
+                if volume_verdict(c["volume_before"], c["volume_after"]) in ("same", "worse"):
+                    reasons.append(f"change of {c['date']} did not raise cash or showed calls" + unsized)
                 continue
             before, after = c.get("before"), c.get("after")
             ckpi, cup = LEGACY_CHANGE_KPI.get(head, (kpi, up))
             if before is not None and after is not None and not (after > before if cup else after < before):
                 reasons.append(f"change of {c['date']} did not move {ckpi} (rate only: add volume_before/volume_after, "
-                               "SW-VOLUME)")
+                               "SW-VOLUME)" + unsized)
     return reasons
 
 
@@ -410,15 +422,21 @@ def stuck(head, history, changes=(), today=None, current=None):
 MAX_MOVES = 1  # SW-ACT-ONE
 SCALE_STEP = 0.30  # = ads_math.RAISE_CAP (Andy 6 Dec: 30% per set per day)
 NO_RAISE = ("12-23", "01-01")  # Christmas ~50% cut window (Andy's Christmas card), inclusive, wraps the new year
-DOC_LINK = re.compile(r"https://(docs\.google\.com/\S+|claude\.ai/(artifact|public)/\S+)")
+DOC_LINK = re.compile(r"https://(docs\.google\.com/\S+|claude\.ai/(code/)?(artifact|public)/\S+)")
 ASANA_LINK = re.compile(r"https://app\.asana\.com/\S+")
 PING = re.compile(r"@(everyone|here)|<@[!&]?\d+>|<#\d+>")
 PII = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}")
+PHONE = re.compile(r"(?<!\d)(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")  # links out first: they hold long ids
 NEXT_MOVE = re.compile(r"next moves?\b[^\S\n]*:?", re.I)
 NO_MOVE = re.compile(r"\bno move because\b\s*\S.{11,}", re.I)
 NUMBERED = re.compile(r"^\s*(?:[-*\u2022]\s*)?\d+[.)]\s+\S", re.M)
 BULLET = re.compile(r"^\s*[-*\u2022]\s+\S", re.M)
-NEW_PART = re.compile(r"^\s*(#+\s|[*_]*(?:Duties|Data fixes|Unpaid leads|Research)\b|[A-Z][A-Z0-9 /&'-]{3,}(\b|:)|[A-Z][\w /&'-]{2,40}:\s*$)", re.M)  # the next heading on a run card
+# the next heading on a run card; a caps word that runs on into a sentence ("SCALE is over goal") is an ad set, not a
+# heading, and neither is a note when the numbered list goes on (2., 3.) after it
+NEW_PART = re.compile(r"^\s*(#+\s|[*_]*(?i:Duties|Data fixes|Unpaid leads|Research)\b|(?!(?:(?!\n\s*1[.)]\s)[\s\S])*\n\s*[2-9][.)]\s)(?:[A-Z][A-Z0-9 /&'-]{3,}(?![A-Z0-9-])(?=\s*(?:$|[:(\u2013\u2014-]))"
+                      r"|(?!(?:Why|How|Because|Projection|Proof|Expected)\b)[A-Z][\w /&'-]{2,40}:\s|[A-Z][\w /&'-]{2,40}:\s*$))", re.M)
+NO_TEXT = re.compile(r"#+\s|(?:Duties|Data fixes|Unpaid leads)\b|(?:Research|Morning ask|Drafts)[*_]*\s*:?[*_]*[^\S\n]*$|Research:", re.M | re.I)
+NONE_TODAY = re.compile(r"^\W*(?:none|nothing|no (?:next )?moves?)\b", re.I)
 
 
 def in_no_raise(today):
@@ -446,10 +464,12 @@ def scale_step(row, today, budget=None):
     if b14 < MIN_SAMPLE["ads_scale_bookings"] or (age is not None and age < MIN_SAMPLE["ads_scale_days"]) \
             or c14 > CPBC_GOAL or five_k < 1 or (c3 is not None and c3 > CPBC_GOAL):
         return None
+    blind = [n for n, v in (("3-day CPBC", c3), ("days live", age)) if v is None]
     out = {"step": SCALE_STEP, "because": f"14d CPBC ${c14:,.0f} on {b14} bookings with a $5K+ show"
-           + (f", 3-day CPBC ${c3:,.0f} still holds" if c3 is not None else "") + "; repeat daily while it holds"}
+           + (f", 3-day CPBC ${c3:,.0f} still holds" if c3 is not None else "")
+           + (f"; NOT checked, not in the record: {' and '.join(blind)}" if blind else "") + "; repeat daily while it holds"}
     if budget:
-        out["new_budget"] = round(budget * (1 + SCALE_STEP), 2)
+        out["new_budget"] = math.floor(budget * (1 + SCALE_STEP) * 100 + 1e-6) / 100  # down: never a cent over the cap
     return out
 
 
@@ -464,13 +484,18 @@ def moves_problem(text, verdict=None):
     if len(re.findall(r"^\W*(?:next|second|third|2nd|3rd|other|another|extra) move\b", text, re.M | re.I)) > MAX_MOVES:
         return "name one move, under one 'Next move' heading (SW-ACT-ONE)"
     part = text[m.end():]
-    stop = NEW_PART.search(part, part.find("\n") + 1) if "\n" in part else None
+    first = re.match(r"([\s*_:]*)([^\n]*)", part)  # the line with the move on it, inline or below the heading
+    stop = NO_TEXT.match(part, first.end(1)) if "\n" in first.group(1) else None
+    stop = stop or NEW_PART.search(part, first.end())
     part = part[:stop.start()] if stop else part
     n = len(NUMBERED.findall(part)) or len(BULLET.findall(part))
+    if m.group(0).lower().startswith("next moves") and not n and not NO_MOVE.search(part):
+        n = len(re.split(r"[,;]\s+(?=\S)", first.group(2)))
     if n > allowed:
         return (f"name one move under 'Next move', not {n} (SW-ACT-ONE): keep the one aimed at the constraint, put duties "
                 "under their own heading, and correct the card with update_tasks")
-    if n == 0 and len(part.strip()) < 12 and not NO_MOVE.search(text):
+    none = NONE_TODAY.search(part) or re.search(r"\bno[^\S\n]+$", text[:m.start()], re.I)
+    if (n == 0 and len(part.strip()) < 12 or none and not re.search(r"\bbecause\b\s*\S.{11,}", part, re.I)) and not NO_MOVE.search(text):
         return "say the one move, or 'No move because <why>' (SW-ACT-ONE)"
     return None
 
@@ -485,7 +510,8 @@ def draft_post_ok(text):
     """SW-ACT-DRAFT: a #marketing-team draft post links the draft (Google Doc / Claude artifact) and its HQ card,
     with no pings, emails or phone numbers."""
     text = text or ""
-    return bool(DOC_LINK.search(text) and ASANA_LINK.search(text)) and not PING.search(text) and not PII.search(text)
+    return bool(DOC_LINK.search(text) and ASANA_LINK.search(text)) and not PING.search(text) \
+        and not PII.search(text) and not PHONE.search(ASANA_LINK.sub(" ", DOC_LINK.sub(" ", text)))
 
 
 ONBOARD_PATH = "/mnt/project-files/swarm/{head}/onboarding-audit.md"
