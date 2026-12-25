@@ -2,15 +2,20 @@
 """Copy-of-reference gate for video (dreaming 200, Andy 11 Dec 2026; lessons 10 Dec 11:55 AM, 5:16 PM, 7:41 PM).
 
 Measures our render and the reference it copies, picture AND sound, over the full length,
-and fails on any mismatch that is not named with --ok. check_render.py refuses a master whose
+and fails on any mismatch that is not named with --ok. The reference's numbers are kept in
+~/.cache/bg-ref-compare, keyed by the file's contents and this measuring code, so a fix-and-rerun measures only
+our render. check_render.py refuses a master whose
 config has "reference" unless this report exists and passed.
 
 Usage: python3 ref_compare.py ours.mp4 reference.mp4 [--ok FIELD=reason ...] [--sheet out.jpg]
 Writes ours.mp4.ref_compare.json. Exit 0 = pass, 1 = unnamed mismatches.
 """
 import argparse
+import hashlib
+import inspect
 import json
 import math
+import os
 import subprocess
 import sys
 
@@ -83,6 +88,36 @@ def measure(path):
             "loudness_range_lu": round(lra, 1), "onsets_per_s": round(onsets / max(dur, 0.1), 2), "music_bed": bed}
 
 
+CACHE = os.path.join(os.path.expanduser("~"), ".cache", "bg-ref-compare")
+
+
+def measure_once(path, cache=None):
+    """measure(path), reused when the same bytes were measured before by the same code and ffmpeg."""
+    if not (os.path.isfile(path) and path.lower().endswith((".mp4", ".mov", ".m4v", ".webm", ".mkv"))):
+        return measure(path)  # a link or a playlist can change while its own bytes stay the same
+    ff = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout
+    h = hashlib.sha256((ff + inspect.getsource(measure) + inspect.getsource(_pcm)).encode())
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    kept = os.path.join(cache or CACHE, h.hexdigest() + ".json")
+    try:
+        with open(kept) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        pass
+    m = measure(path)
+    try:
+        os.makedirs(os.path.dirname(kept), exist_ok=True)
+        tmp = f"{kept}.{os.getpid()}"
+        with open(tmp, "w") as f:
+            json.dump(m, f)
+        os.replace(tmp, kept)  # never a half-written file
+    except OSError:
+        pass  # no cache is only slower
+    return m
+
+
 def sheet(ours, ref, out):
     """First 3 s, 12 frames each, ours above reference."""
     import io
@@ -110,7 +145,7 @@ def main():
     ap.add_argument("--sheet")
     a = ap.parse_args()
     ok = dict(x.split("=", 1) for x in a.ok)
-    mo, mr = measure(a.ours), measure(a.reference)
+    mo, mr = measure(a.ours), measure_once(a.reference)
     bad = compare(mo, mr, ok)
     if a.sheet:
         sheet(a.ours, a.reference, a.sheet)
