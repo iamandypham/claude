@@ -38,6 +38,7 @@ import concurrent.futures as cf
 import datetime
 import hashlib
 import html
+import http.client
 import json
 import os
 import re
@@ -59,12 +60,16 @@ TARGET = {"sources": 20, "sites": 8, "social": 6, "places": 3, "flops": 1, "winn
 RUN = {"daily": TARGET, "rerun": {"sources": 3, "sites": 2, "social": 1, "places": 1, "flops": 0, "winners": 0}}
 RUNS_LOG = "/mnt/project-files/swarm/research-runs.jsonl"  # every head run's question and what it changed ($RESEARCH_RUNS)
 SAME_DAYS = 14  # a head doesn't ask the same question again within this many days
+LIMIT, MOST = 100, 20_000_000  # seconds and bytes one page may take in all
 PER_SITE = 3  # 24 Dec: a test run "found" 31 social sources, 29 of them from one shop
 PASSES = os.path.join(os.path.expanduser("~"), ".claude", "research-checks.jsonl")  # plan_first.py (HO1) reads it
 STORE = re.compile(r"^https?://(?:www\.)?whop\.com/(?:(?:marketplace|discover)/)?(?!blog\b|docs\b|trends\b|network\b|discover\b|marketplace\b|careers\b"
                    r"|about\b|login\b|pricing\b|sell\b)([\w-]+)(?:/reviews)?/?(?:\?.*)?$", re.I)
 QUOTE = re.compile(r"(?:(?<=[\s(\[*_>:|])|^)[\"\u201c]([^\s\"\u201c\u201d][^\"\u201c\u201d\n]{24,400})[\"\u201d]")
 LINK = re.compile(r"https?://[A-Za-z0-9.-]+\.[a-z]{2,}[^\s\"'<>|`)\]\\]*")
+CODE = re.compile(r"<(script|style|svg|noscript|template)\b")
+BLOCK = re.compile(r"<(p|h\d|li|br|div|tr|blockquote|section|article)\b[^>]*>", re.I)
+TAG = re.compile(r"<[^>]+>")
 BLOCKED = re.compile(r"captcha|verify(ing)? (you are|your|connection)|enable javascript|access denied|are you a robot|just a moment", re.I)
 
 
@@ -113,11 +118,27 @@ def place(link):
     return ".".join(host(link).split(".")[-2:])
 
 
+def body(r, end):
+    """The page's bytes, by `end`. One that stops before its stated length or inside a chunk is an error: r.read(n) hands a short one over as whole."""
+    raw, size = bytearray(), r.length
+    try:
+        while len(raw) < MOST and (part := r.read1(min(1 << 16, MOST - len(raw)))):
+            raw += part
+            if time.monotonic() > end:
+                raise TimeoutError(f"still loading after {LIMIT} s")
+    except http.client.IncompleteRead:
+        size = MOST
+    if size is not None and len(raw) < min(size, MOST):
+        raise ConnectionError(f"cut off after {len(raw)} bytes, the page is not whole")
+    return bytes(raw)
+
+
 def fetch(url, tries=2):
+    end = time.monotonic() + LIMIT
     for i in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=25) as r:
-                raw = r.read(20_000_000)
+                raw = body(r, end)
                 if raw[:5] == b"%PDF-":
                     return pdf(raw)
                 return raw.decode(r.headers.get_content_charset() or "utf-8", "replace")
@@ -125,7 +146,7 @@ def fetch(url, tries=2):
             if e.code not in (429, 500, 502, 503) or i == tries - 1:
                 raise
         except (urllib.error.URLError, TimeoutError, ConnectionError):
-            if i == tries - 1:
+            if i == tries - 1 or time.monotonic() > end:
                 raise
         time.sleep(2)
 
@@ -147,10 +168,29 @@ def api(url, **q):
     return json.loads(fetch(url + ("?" + urllib.parse.urlencode(q) if q else "")))
 
 
+def no_code(t):
+    """Takes out <script>...</script> and the like. A tag that is never closed is looked for once, not again from every place it opens."""
+    out, kept_to, at, unclosed = [], 0, 0, set()
+    while m := CODE.search(t, at):
+        at, close = m.end(), f"</{m[1]}>"
+        end = -1 if close in unclosed else t.find(close, at)
+        if end < 0:
+            unclosed.add(close)
+            continue
+        out += [t[kept_to:m.start()], " "]
+        kept_to = at = end + len(close)
+    return "".join(out) + t[kept_to:]
+
+
+def no_tags(tag, to, t):
+    """tag.sub up to the last ">": after it no tag can end, and looking anyway takes minutes on a page full of "<"."""
+    k = t.rfind(">") + 1
+    return tag.sub(to, t[:k]) + t[k:]
+
+
 def plain(t):
-    t = re.sub(r"(?s)<(script|style|svg|noscript|template)\b.*?</\1>", " ", t or "")
-    t = re.sub(r"(?i)<(p|h\d|li|br|div|tr|blockquote|section|article)\b[^>]*>", "\n", t)
-    t = html.unescape(re.sub(r"<[^>]+>", " ", t))
+    t = no_tags(BLOCK, "\n", no_code(t or ""))
+    t = html.unescape(no_tags(TAG, " ", t))
     return re.sub(r"\n\s*\n+", "\n", re.sub(r"[ \t\r\f\v]+", " ", t)).strip()
 
 
@@ -461,7 +501,8 @@ def check(want, files=()):
         if have["winners"] < want.get("winners", 0):
             print("NO WINNER: everything we make is ripped from a high performer. Which big name or proven result is this built on? "
                   "note it with --winner (ask Jeremy AI if you have none).")
-    never = [x for k, x in cited(files).items() if k not in opened and k not in kept()]
+    noted = kept()
+    never = [x for k, x in cited(files).items() if k not in opened and k not in noted]
     if never:
         print("LINKED BUT NEVER OPENED (read them, note --via how, or take them out): " + " ".join(never))
     gone = missing_files(files)
