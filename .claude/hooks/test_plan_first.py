@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 os.environ["HOOK_CRASH_LOG"] = os.devnull  # tests break rules on purpose; that isn't news for a live session
 
@@ -200,6 +201,13 @@ class PF1(unittest.TestCase):
         self.assertIn("PF1", self.call("Edit", {"file_path": "/home/user/r/a.py"}))
         self.say(("user", "fix the header"), ("assistant", PLAN))
         self.assertIsNone(self.call("Edit", {"file_path": "/home/user/r/a.py"}))
+
+    def test_waiting_for_a_late_plan_reads_an_unchanged_transcript_once(self):
+        pf.on_prompt("s", "fix the header")
+        self.say(("user", "fix the header"))
+        with mock.patch.object(pf, "said_since_ask", wraps=pf.said_since_ask) as read:
+            self.assertIn("PF1", self.call("Edit", {"file_path": "/home/user/r/a.py"}))
+        self.assertEqual(read.call_count, 1)
 
     def test_plan_that_reaches_the_transcript_late_still_counts(self):
         pf.on_prompt("s", "fix the header")
