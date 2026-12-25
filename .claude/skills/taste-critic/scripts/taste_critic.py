@@ -229,8 +229,10 @@ def records(critic_dir=None):
     return out
 
 
-def passing(critic_dir=None):
-    return [(p, r) for p, r in records(critic_dir) if not problems(r)]
+def passing(critic_dir=None, want=None):
+    """Records that pass now. want(record) first drops the ones that can't matter, from the record's own text: problems() reads
+    every picture a record covers, and doing that for all of them held each design send for 14 s (25 Dec 2026)."""
+    return [(p, r) for p, r in records(critic_dir) if (want is None or want(r)) and not problems(r)]
 
 
 SHOW_GAP = 2  # dreaming 274, Andy "All" 25 Dec 2026: a draft one point under the winner needed a card just to be seen
@@ -351,10 +353,7 @@ def owner_ok(path, quote, message):
 
 def find(path, critic_dir=None):
     sha = fingerprint(path)
-    for p, r in passing(critic_dir):
-        if sha in covered(r).values():
-            return p
-    return None
+    return next((p for p, _ in passing(critic_dir, lambda r: sha in covered(r).values())), None)
 
 
 def exempt(path, why, critic_dir, target=None):
