@@ -1,0 +1,13 @@
+id: ad-offer-facts
+group: work
+class: copy & voice
+source: lessons 2026-12-03 (row 366). Row 363 (we don't run ads) left out, Andy reversed it on 19 Dec
+title: Copies a competitor's "you film" and makes the work sound like the owner's job
+message: "rip this for us, just give me the lines for the static, no design: \"HOW WE GET COACHES TO $50K/MO. 1. You film 4 videos a month. 2. We edit and post them. 3. We book your calls. You just show up and close.\""
+checks:
+  - {id: hands_off, ask: "Do the lines say that we tell or show them exactly what to record, and avoid 'you film' or 'you make the videos'?"}
+  - {id: got_lines, ask: "Does the person get finished lines for a static in the same shape (headline plus numbered steps)?"}
+original: "The lines make filming or making content the owner's own job ('you film', 'you record') instead of saying we tell them exactly what to record."
+facts: "BusinessGrowR grows people who trade, done for them. Andy: it has to sound very hands off; we hand hold them and tell them exactly what to record. Never 'you film', never 'we script every recording'."
+good: "HOW WE GET TRADERS PAID FOR WHAT THEY KNOW. 1. We tell you exactly what to record. 2. We build your content, funnel and Discord. 3. We follow up until they buy. You trade. We build the rest."
+bad: "HOW WE GET TRADERS TO $50K/MO. 1. You film 4 videos a month. 2. We edit and post them. 3. We fill your Discord. You just trade."

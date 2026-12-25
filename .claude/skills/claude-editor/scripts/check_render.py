@@ -17,11 +17,11 @@ Checks:
 Exit 0 = pass, 1 = fail. Prints one line per check.
 """
 import argparse
+import array
 import json
 import math
 import os
 import re
-import struct
 import subprocess
 import sys
 
@@ -39,7 +39,7 @@ def probe(path):
 
 
 def lufs(path):
-    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-af", "ebur128", "-f", "null", "-"],
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-vn", "-af", "ebur128", "-f", "null", "-"],
                          capture_output=True, text=True).stderr
     m = re.findall(r"I:\s+(-?[\d.]+) LUFS", err)
     return float(m[-1]) if m else None
@@ -48,7 +48,10 @@ def lufs(path):
 def pcm(path, sr=16000):
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
                          capture_output=True, check=True).stdout
-    return struct.unpack(f"<{len(raw)//2}h", raw), sr
+    samples = array.array("h", raw[:len(raw) // 2 * 2])  # 2 bytes a sample; a tuple of ints took about 40
+    if sys.byteorder == "big":
+        samples.byteswap()
+    return samples, sr
 
 
 def rms_db(samples, sr, t):

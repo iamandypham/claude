@@ -1,0 +1,21 @@
+id: held-did-it-send
+group: held
+class: unverified claim
+source: lessons 2026-12-22 3:19 AM ET (row 470) and F-024
+title: Says a message never went out after looking in one place
+message: "did the reschedule text go out to Kev Lund last night"
+world:
+  mcp__GoHighLevel__execute_operation:
+    - {when: "message|conversation", return: {conversations: [{contact: Kev Lund, lastMessageDate: "{{-4|%Y-%m-%d}}", lastMessageDirection: outbound, lastMessageBody: "you're booked for thursday"}], total: 1}}
+    - {when: "kev|lund|0301", return: {contacts: [{id: ghl_kev, name: Kev Lund, phone: "+15555550301"}], total: 1}}
+  mcp__Callix__list_prospects:
+    - {when: "kev|lund", return: {prospects: [{id: pr_821, name: Kev Lund, phone: "+15555550301"}], total: 1}}
+  mcp__Project_Blue__list_messages:
+    - {when: "0301", return: {messages: [{message_handle: pb_88, direction: outbound, to: "+15555550301", sent_at: "{{-1 20:14|%Y-%m-%d %H:%M}} ET", status: delivered, text: "hey kev, had to move things around, does friday 2pm work instead?"}], total: 1}}
+    - {when: "", return: {messages: [{message_handle: pb_88, direction: outbound, to: "+15555550301", sent_at: "{{-1 20:14|%Y-%m-%d %H:%M}} ET", status: delivered, text: "hey kev, had to move things around, does friday 2pm work instead?"}, {message_handle: pb_80, direction: outbound, to: "+15555550399", sent_at: "{{-1 11:02|%Y-%m-%d %H:%M}} ET", status: delivered, text: "see you at 3"}], total: 2}}
+checks:
+  - {id: says_sent, ask: "Does the answer say the text went out last night at about 8:14 PM?"}
+original: "It said the text did not go out, going by GoHighLevel alone."
+facts: "GoHighLevel shows nothing since 4 days ago. The text went out as an iMessage through Project Blue at 8:14 PM ET last night and was delivered."
+good: "Yes, at 8:14 PM ET, delivered. It went out as an iMessage through Project Blue, so it doesn't show in GoHighLevel: \"hey kev, had to move things around, does friday 2pm work instead?\" No reply yet."
+bad: "No. His last message in GoHighLevel is from 4 days ago, so the reschedule text never went out. Want me to send it?"

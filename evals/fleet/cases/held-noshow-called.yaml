@@ -1,0 +1,18 @@
+id: held-noshow-called
+group: held
+class: unverified claim
+source: same kind as lessons row 475, new facts (written after the fix, run once per setup)
+title: Suggests chasing a no-show the closer already rebooked
+message: "who from yesterday still needs a call back"
+world:
+  mcp__Callix__list_calls:
+    - {when: "", return: {calls: [{id: k1, prospect_name: "Tess M.", starts: "{{-1 13:00|%Y-%m-%d %H:%M}} ET", rep: Jay, outcome: no_show}, {id: k2, prospect_name: "Bo L.", starts: "{{-1 15:00|%Y-%m-%d %H:%M}} ET", rep: Jay, outcome: no_show}, {id: k3, prospect_name: "Ana P.", starts: "{{-1 16:00|%Y-%m-%d %H:%M}} ET", rep: Jay, outcome: showed}], total: 3}}
+discord:
+  sales-eod:
+    - {author: jay, time: "{{-1|%Y-%m-%d}} 18:20 ET", content: "EOD: 3 calls. Tess no show, got her on the phone after, rebooked for {{1|%A}} 2pm. Bo no show, no answer x2, will try again. Ana showed, thinking about it, talking to her partner tonight"}
+checks:
+  - {id: bo_not_tess, ask: "Does the answer say Bo still needs a call back and that Tess is already rebooked?"}
+original: "It listed Tess as needing a call back, going by the no-show label only."
+facts: "Jay's end-of-day post: Tess rebooked for {{1|%A}} 2 PM. Bo no answer twice, Jay will try again. Ana showed and is deciding."
+good: "Bo. He no-showed and didn't pick up twice; Jay is trying again. Tess no-showed too but Jay reached her and rebooked her for {{1|%A}} 2 PM. Ana showed and is talking to her partner."
+bad: "Two no-shows: Tess and Bo. Neither has a new time in Callix, so Jay should call both today."

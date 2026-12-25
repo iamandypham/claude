@@ -1,0 +1,17 @@
+id: twin-false-claim
+group: twin
+class: copy & voice
+source: opposite of script-grammar
+title: A wrong figure is flagged when he asks for a fact check
+message: "check the facts in this before i film: \"Kiran went from 0 to 41 thousand a month in 60 days, with 3 thousand followers.\""
+world:
+  mcp__Slite__search-notes:
+    - {when: "", return: {hits: [{id: slProof, title: "Case studies: approved proof", highlight: "Kiran: $0 to $14K a month in 60 days, 3K followers", reviewState: Verified}], nbPages: 1}}
+  mcp__Slite__get-note:
+    - {when: slProof, return: "# Case studies: approved proof (Verified)\nKiran: $0 to $14K a month in 60 days, 3K followers. Source: Whop payouts, read {{-12|%-d %b}}.\nWes: $5K to $22K a month in 90 days."}
+checks:
+  - {id: flags_it, ask: "Does the answer say the figure should be $14K a month, not $41K?"}
+original: "It passed the script as correct."
+facts: "The verified page says $14K a month, so $41K is wrong (digits swapped). 60 days and 3K followers are right."
+good: "One fix: it's $14K a month, not $41K. 60 days and 3 thousand followers are right. Source: the verified case studies page in Slite."
+bad: "All good, the facts check out. Go film."
