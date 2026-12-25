@@ -1,0 +1,41 @@
+"""tools/run_tests.py runs every test file and turns a broken or empty one into a failure."""
+import contextlib
+import importlib.util
+import io
+import os
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+spec = importlib.util.spec_from_file_location("run_tests", os.path.join(ROOT, "tools", "run_tests.py"))
+R = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(R)
+GOOD = "import unittest\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.assertTrue(True)\nif __name__ == '__main__':\n    unittest.main()\n"
+
+
+class RunTests(unittest.TestCase):
+    def go(self, files):
+        with tempfile.TemporaryDirectory() as d:
+            for name, body in files.items():
+                os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
+                with open(os.path.join(d, name), "w") as f:
+                    f.write(body)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = R.main(["all", "2"], d)
+            return code, out.getvalue()
+
+    def test_finds_the_nested_and_hook_files_too(self):
+        code, out = self.go({"tests/test_a.py": GOOD, "tests/sub/__init__.py": "", "tests/sub/test_b.py": GOOD, ".claude/hooks/test_c.py": GOOD})
+        self.assertEqual((code, "3 tests in" in out), (0, True), out)
+
+    def test_a_broken_file_fails_and_is_named_last(self):
+        code, out = self.go({"tests/test_a.py": GOOD, "tests/test_bad.py": GOOD.replace("(True)", "(False)")})
+        self.assertEqual((code, "FAIL: test_bad.py" in out.splitlines()[-2]), (1, True), out)
+
+    def test_a_file_with_no_tests_fails(self):
+        self.assertEqual(self.go({"tests/test_empty.py": "x = 1\n"})[0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
