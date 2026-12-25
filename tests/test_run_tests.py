@@ -48,7 +48,7 @@ class RunTests(unittest.TestCase):
         bad = GOOD.replace("(True)", "(False)")
         for body in (bad, "import not_a_module\n", "x = 1\n"):
             with open(R.__file__, encoding="utf-8") as f:
-                code, out = self.go({"tests/" + R.CUT[0]: body, "tools/run_tests.py": f.read()})
+                code, out = self.go({"tests/" + R.CUT[1]: body, "tools/run_tests.py": f.read()})
             self.assertEqual(code, 1, out)
 
     def test_the_parts_together_are_every_file_once(self):
@@ -57,6 +57,12 @@ class RunTests(unittest.TestCase):
             self.assertCountEqual([s for k in range(1, n + 1) for s in R.part(found, f"{k}/{n}")], found)
         with self.assertRaises(SystemExit):
             R.part(found, "3/2")
+
+    def test_a_part_never_stamps_the_files_as_passed(self):
+        with open(os.path.join(ROOT, "tools", "check.sh"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertLess(text.index("key=$("), text.index('[ -z "$SHARD" ] || key=""'))
+        self.assertLess(text.index('[ -z "$SHARD" ] || key=""'), text.index("check_stamp.py passed"))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 """Run every test file in its own process, one per CPU core. tools/check.sh calls this.
 
 Usage: python3 tools/run_tests.py all [workers]          (no arguments prints this)
-       python3 tools/run_tests.py piece test_x.py 1/3    every third test of one file
+       python3 tools/run_tests.py piece DIR FILE 1/3     every third test of one file
 
 One process for all of tests/ kept three of CI's four cores idle. New test files are found by name (tests/**/test_*.py,
 .claude/hooks/test_*.py, kit/project-rules/hooks/test_*.py), so nothing has to be listed here. A file that runs no tests
@@ -20,26 +20,28 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Longest first, so no core is left finishing a long file alone. A name that no longer exists does no harm.
-SLOW = ["test_house_rules.py", "test_n8n_fixes.py", "test_b1_outcome.py", "test_close_head.py", "test_plan_first.py",
-        "test_project_rules.py", "test_page_look.py", "test_sentinel.py", "test_swarm.py", "test_ads_head.py", "test_editor.py",
+SLOW = ["test_project_rules.py", "test_house_rules.py", "test_n8n_fixes.py", "test_b1_outcome.py", "test_close_head.py",
+        "test_plan_first.py", "test_page_look.py", "test_sentinel.py", "test_swarm.py", "test_ads_head.py", "test_editor.py",
         "test_truth_gate.py", "test_head_review.py"]
 # Files so long that one of them alone would set the time of the whole run. Each is cut in PIECES by dealing out its tests.
-CUT = SLOW[:4]
+CUT = SLOW[:6]
 PIECES = 3
 
 
 def suites(root=ROOT):
     """[(name, command)] for every test file, slowest first."""
-    names = {os.path.basename(p) for p in glob.glob(os.path.join(root, "tests", "**", "test_*.py"), recursive=True)
+    found = {(os.path.basename(p), "tests") for p in glob.glob(os.path.join(root, "tests", "**", "test_*.py"), recursive=True)
              if "node_modules" not in p}
-    out = []
-    for n in sorted(names):
-        if n in CUT:
-            out += [(n, ["tools/run_tests.py", "piece", n, f"{k}/{PIECES}"]) for k in range(1, PIECES + 1)]
-        else:
-            out.append((n, ["-m", "unittest", "discover", "-s", "tests", "-p", n, "-q"]))
     for d in (".claude/hooks", "kit/project-rules/hooks"):
-        out += [(os.path.basename(p), [os.path.relpath(p, root), "-q"]) for p in sorted(glob.glob(os.path.join(root, d, "test_*.py")))]
+        found |= {(os.path.basename(p), d) for p in glob.glob(os.path.join(root, d, "test_*.py"))}
+    out = []
+    for name, d in sorted(found):
+        if name in CUT:
+            out += [(name, ["tools/run_tests.py", "piece", d, name, f"{k}/{PIECES}"]) for k in range(1, PIECES + 1)]
+        elif d == "tests":
+            out.append((name, ["-m", "unittest", "discover", "-s", d, "-p", name, "-q"]))
+        else:
+            out.append((name, [d + "/" + name, "-q"]))
     return sorted(out, key=lambda s: SLOW.index(s[0]) if s[0] in SLOW else len(SLOW))
 
 
@@ -59,8 +61,8 @@ def flat(suite):
             yield t
 
 
-def piece(name, k_of_n):
-    tests = list(flat(unittest.defaultTestLoader.discover("tests", name)))  # a file that can't be imported is a failing test here
+def piece(folder, name, k_of_n):
+    tests = list(flat(unittest.defaultTestLoader.discover(folder, name)))  # a file that can't be imported is a failing test here
     mine = part(tests, k_of_n)
     ok = unittest.TextTestRunner(verbosity=0).run(unittest.TestSuite(mine)).wasSuccessful()
     return 5 if not tests else 0 if ok else 1
@@ -74,8 +76,8 @@ def run(suite, root=ROOT):
 
 
 def main(argv, root=ROOT):
-    if len(argv) == 3 and argv[0] == "piece":
-        return piece(argv[1], argv[2])
+    if len(argv) == 4 and argv[0] == "piece":
+        return piece(*argv[1:])
     if not argv or argv[0] != "all":
         print(__doc__)
         return 2
