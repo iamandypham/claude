@@ -37,6 +37,20 @@ class RunTests(unittest.TestCase):
     def test_a_file_with_no_tests_fails(self):
         self.assertEqual(self.go({"tests/test_empty.py": "x = 1\n"})[0], 1)
 
+    def test_the_pieces_of_a_file_together_are_every_test_once(self):
+        loader = unittest.TestLoader()
+        tests = [t.id() for t in R.flat(loader.discover(os.path.join(ROOT, "tests"), "test_run_tests.py"))]
+        self.assertEqual(sorted(i for k in range(1, R.PIECES + 1) for i in R.part(tests, f"{k}/{R.PIECES}")), sorted(tests))
+        for name in R.CUT:
+            self.assertEqual([c[-1] for n, c in R.suites() if n == name], [f"{k}/{R.PIECES}" for k in range(1, R.PIECES + 1)], name)
+
+    def test_a_cut_file_that_breaks_fails(self):
+        bad = GOOD.replace("(True)", "(False)")
+        for body in (bad, "import not_a_module\n", "x = 1\n"):
+            with open(R.__file__, encoding="utf-8") as f:
+                code, out = self.go({"tests/" + R.CUT[0]: body, "tools/run_tests.py": f.read()})
+            self.assertEqual(code, 1, out)
+
     def test_the_parts_together_are_every_file_once(self):
         found = R.suites()
         for n in (1, 2, 3):
