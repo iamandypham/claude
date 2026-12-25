@@ -1721,15 +1721,24 @@ def tc1(tool, inp, critic_dir=None):
     if not (files or inline or named or edits is not None):
         return None
     tc = _critic()
-    good = tc.passing(critic_dir)
+    print_of = {f: tc.fingerprint(f) for f in files}
+    ours = set(print_of.values()) | {tc.text_sha(c) for c in inline}
+    slugs = [(SLUG.search(b) or [None])[0] for b in named] + [inp.get("slug") if edits is not None else None]
+
+    def could_matter(r):  # everything below asks a record only about these files, ids and addresses
+        return bool(ours & set(tc.covered(r).values())) or any(
+            any(t in b for b in named) or any(s and s in t for s in slugs)
+            for t in r.get("target") or [] if isinstance(t, str))
+
+    good = tc.passing(critic_dir, could_matter)
     shas = {s for _, r in good for s in tc.covered(r).values()}
-    missing = [f for f in files if tc.fingerprint(f) not in shas]
+    missing = [f for f in files if print_of[f] not in shas]
     if missing and tool in ("mcp__hearthbot__post_message", "mcp__hearthbot__edit_message"):  # looking, not publishing (274)
-        for _, r in tc.showable({tc.fingerprint(f) for f in missing}, critic_dir):
+        for _, r in tc.showable({print_of[f] for f in missing}, critic_dir):
             w, o = tc.totals(r)
             if re.search(rf"(?<![$\d.]){o}( (out )?of \d\d)? against {w}\b(?![%.]\d|%)", str(inp.get("text") or "")):
                 shas |= set(tc.covered(r).values())
-        missing = [f for f in files if tc.fingerprint(f) not in shas]
+        missing = [f for f in files if print_of[f] not in shas]
     missing += ["the inline page content" for c in inline if tc.text_sha(c) not in shas]
     targets = [t for _, r in good for t in r.get("target") or [] if isinstance(t, str) and len(t) >= 6]
     for blob in named:
