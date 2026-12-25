@@ -1,7 +1,18 @@
+"""Cut, caption and render one short from a config.
+
+Usage: python3 build_cut.py config.json [brief.json] [--draft]
+Writes WORK/NAME_master.mp4, NAME_preview.mp4 and NAME_report.json. --draft writes only WORK/draft/NAME_draft.mp4 (720p, same
+cuts, captions and hook, fast encode, rough loudness) and leaves the master's files alone. Use it while you change cuts or titles, then render once without it: checks
+and delivery need the master.
+"""
 import json, os, subprocess, sys
+DRAFT="--draft" in sys.argv
+if DRAFT: sys.argv.remove("--draft")
+if len(sys.argv)<2: sys.exit(__doc__)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_brief import validate
 cfg=json.load(open(sys.argv[1])); W=cfg["work"]
+if DRAFT: W=os.path.join(W,"draft"); os.makedirs(W,exist_ok=True)  # own captions and words, so the master's files stay true
 _errs,_warns=validate(cfg, json.load(open(sys.argv[2])) if len(sys.argv)>2 else None, base=os.path.dirname(os.path.abspath(sys.argv[1])))
 for _w in _warns: print("WARN",_w)
 if _errs:
@@ -78,6 +89,13 @@ for i,(a,b) in enumerate(segs):
     fc.append(f"[0:v]trim={a}:{b},setpts=PTS-STARTPTS[v{i}];[0:a]atrim={a}:{b},asetpts=PTS-STARTPTS,afade=t=in:d={fd},afade=t=out:st={d-fd:.3f}:d={fd}[a{i}]")
 fc.append("".join(f"[v{i}][a{i}]" for i in range(len(segs)))+f"concat=n={len(segs)}:v=1:a=1[vc0][ac0];[vc0]tpad=stop_mode=clone:stop_duration={tail}[vc];[ac0]apad=pad_dur={tail}[ac]")
 fc.append(f"[vc]subtitles={W}/caps.ass:fontsdir={FONTS},format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709[vo];[ac]LOUDNORM,aresample=48000[ao]")
+if DRAFT:
+    fc[-1]=fc[-1].replace("LOUDNORM","loudnorm=I=-14:TP=-1.5:LRA=11").replace("format=yuv420p","scale=720:-2,format=yuv420p")
+    draft=f"{W}/{cfg['name']}_draft.mp4"
+    subprocess.run(["ffmpeg","-loglevel","error","-y","-i",cfg["src"],"-filter_complex",";".join(fc),"-map","[vo]","-map","[ao]",
+      "-c:v","libx264","-crf","28","-preset","veryfast","-r","30","-c:a","aac","-b:a","128k","-movflags","+faststart",draft],check=True)
+    print(json.dumps({"draft":draft,"duration_s":round(total,2),"note":"look only; render without --draft before checks or delivery"}))
+    sys.exit(0)
 import re
 fc1=";".join(fc[:-1])+f";[ac]loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json[ao];[vc]nullsink"
 r=subprocess.run(["ffmpeg","-hide_banner","-y","-i",cfg["src"],"-filter_complex",fc1,"-map","[ao]","-f","null","-"],capture_output=True,text=True)
