@@ -129,7 +129,7 @@ class PageCopy(unittest.TestCase):
 
         def shoot(url, sels, vw, vh, png):
             Image.new("RGB", (10, 10)).save(png)
-            return {"headline": block, "vsl": block if url == "ref" else None}
+            return {"m": {"headline": block, "vsl": block if url == "ref" else None}, "notes": [], "early": ""}
         with tempfile.TemporaryDirectory() as d, mock.patch.object(page_compare, "shoot", shoot):
             code, out = run_main(page_compare, "ours", "ref", "--block", "headline=h1", "--block", "vsl=iframe", "--out", d)
         self.assertEqual(code, 1)
