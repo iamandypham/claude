@@ -33,6 +33,17 @@ class WeekdayCheck(unittest.TestCase):
         found = problems("Proof emails: Mon 13 Oct, Mon 20 Oct, Mon 27 Oct at 2 PM ET", dt.date(2026, 10, 10))
         self.assertEqual(len(found), 3)
 
+    def test_skips_strikethrough_quotes_code(self):
+        text = '~~Mon 13 Oct~~ Tue 13 Oct. Andy wrote "Mon 13 Oct". `Mon 13 Oct`\n> Mon 13 Oct'
+        self.assertEqual(problems(text, dt.date(2026, 10, 11)), [])
+
+    def test_every_weekday_spelling(self):
+        for names, day in (("Mon Monday", 12), ("Tue Tues Tuesday", 13), ("Wed Weds Wednesday", 14), ("Thu Thur Thurs Thursday", 15),
+                           ("Fri Friday", 16), ("Sat Saturday", 17), ("Sun Sunday", 18)):
+            for n in names.split():
+                self.assertEqual(problems(f"{n} {day} Oct", dt.date(2026, 10, 11)), [], n)
+                self.assertEqual(len(problems(f"{n} {day + 1} Oct", dt.date(2026, 10, 11))), 1, n)
+
     def test_checks_nested_fields(self):
         code, _ = run({"question": "Send on Tue 13 Oct?", "options": [{"label": "Yes", "consequence": "Goes Thu 16 Oct"}]}, "2026-10-11")
         self.assertEqual(code, 2)

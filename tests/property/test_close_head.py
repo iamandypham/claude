@@ -7,7 +7,7 @@ import os
 import sys
 import unittest
 
-from hypothesis import given, strategies as st
+from hypothesis import given, settings, strategies as st
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
@@ -204,12 +204,14 @@ class TruthHandoff(unittest.TestCase):
     """Review 14 Dec (TG-HANDOFF): on untrusted data the Close head's hand-offs to other heads (fit, decider) are held;
     only cards to the Data head go out. CH-PARTIAL: a closer with no coverage entry gets no coaching."""
 
+    @settings(max_examples=150)
     def test_blocked_only_data_cards(self):
         calls = Levers().closable(ch.FIT_MIN_HELD, red_flags=["budget"])
         self.assertIn("ads-head", {c["to"] for c in run(calls)["hq_cards"]})
         v = run(calls, health=25)
         self.assertEqual({c["to"] for c in v["hq_cards"]}, {"data-head"})
 
+    @settings(max_examples=150)
     def test_decider_counts_matched_calls_only(self):
         D = swarm.MIN_SAMPLE["close_decider_lost"]
         decider = lambda n: [c for c in run(Levers().closable(n, decider_on_call=False)

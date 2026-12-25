@@ -6,7 +6,7 @@ import os
 import sys
 import unittest
 
-from hypothesis import given, strategies as st
+from hypothesis import given, settings, strategies as st
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
@@ -88,6 +88,7 @@ class Stuck(unittest.TestCase):
 
 
 class ShowHead(unittest.TestCase):
+    @settings(max_examples=150)
     @given(st.lists(call, max_size=40), cpbc, st.booleans())
     def test_verdict(self, calls, c, pending):
         v = show_head.decide({"date": DAY.isoformat(), "calls": calls, "ads_cpbc_7d": c, "pending_card": pending,
@@ -107,6 +108,7 @@ class ShowHead(unittest.TestCase):
                 st_ = v["per_set_14d"][k["key"].split("-", 1)[1].rsplit("-2026", 1)[0]]
                 self.assertTrue(st_["decided"] >= show_head.SET_MIN_DECIDED and st_["show_rate"] < 0.5)
 
+    @settings(max_examples=150)
     @given(st.lists(call, max_size=40), st.one_of(st.none(), st.floats(0, 50000)))
     def test_volume_fields(self, calls, cash):
         """SH-VOLUME: showed_7d counts showed calls in the 7 days, cash_7d passes through, missing cash is flagged."""
@@ -178,6 +180,7 @@ class PostMortem(unittest.TestCase):
     """SH-PM (Andy 15 Dec 2026): daily showed vs no-show post-mortem, why, by ad set; a team click on a cancel the lead
     asked for is a lead cancel."""
 
+    @settings(max_examples=150)
     @given(st.lists(pm_call, min_size=1, max_size=15))
     def test_complete_rows_pass_and_counts_add_up(self, calls):
         pm = {"day": "2026-12-14", "calls": calls}
@@ -226,6 +229,7 @@ class Letter(unittest.TestCase):
     """SW-ONBOARD / SW-LETTER (Andy 14 Dec 2026: new heads audit like a new C-suite; monthly CEO letter whose mood
     follows the numbers)."""
 
+    @settings(max_examples=300)
     @given(st.floats(0, 10), st.integers(0, 12), st.integers(1, 12))
     def test_mood_follows_numbers(self, roas, hit, total):
         hit = min(hit, total)
@@ -261,6 +265,7 @@ class Letter(unittest.TestCase):
 class Cash(unittest.TestCase):
     """SW-CASH: north-star cash is reconciled across tracker, Callix, Whop/Stripe."""
 
+    @settings(max_examples=300)
     @given(st.floats(0, 1e6), st.one_of(st.none(), st.floats(0, 1e6)), st.one_of(st.none(), st.floats(0, 1e6)))
     def test_never_below_tracker_and_flags_big_gaps(self, tr, cx, ot):
         r = swarm.cash_mtd(tr, cx, ot)

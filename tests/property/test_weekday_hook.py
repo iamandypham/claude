@@ -5,7 +5,7 @@ import os
 import sys
 import unittest
 
-from hypothesis import given, strategies as st
+from hypothesis import given, settings, strategies as st
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "hooks"))
@@ -31,6 +31,7 @@ def written(draw, d, weekday):
 
 
 class WeekdayHook(unittest.TestCase):
+    @settings(max_examples=400)
     @given(st.data(), dates, st.sampled_from(["Next send is ", "Deadline: ", "We go live ", ""]))
     def test_right_weekday_passes_wrong_one_blocked(self, data, d, lead):
         ref = d + dt.timedelta(days=data.draw(st.integers(-150, 150)))  # a yearless date resolves near "today"
@@ -39,6 +40,7 @@ class WeekdayHook(unittest.TestCase):
         wrong = data.draw(written(d, (d.weekday() + data.draw(st.integers(1, 6))) % 7))
         self.assertTrue(wc.problems(lead + wrong, ref if wrong[-4:].isdigit() is False else d), wrong)
 
+    @settings(max_examples=200)
     @given(st.data(), dates)
     def test_quoted_code_and_struck_text_skipped(self, data, d):
         wrong = data.draw(written(d, (d.weekday() + 1) % 7))

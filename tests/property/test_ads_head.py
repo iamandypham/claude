@@ -7,7 +7,7 @@ import os
 import sys
 import unittest
 
-from hypothesis import assume, given, strategies as st
+from hypothesis import assume, given, settings, strategies as st
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
@@ -63,6 +63,14 @@ class Volume(unittest.TestCase):
         for k, val in (("cash_7d", cash), ("showed_7d", showed)):
             self.assertEqual(any(f"no {k} in the ads inputs" in f for f in v["flags"]), val is None)
 
+    def test_low_cpbc_is_not_the_grade(self):
+        """CPBC under goal with little cash still has the head behind (stuck on cash)."""
+        import datetime as _dt
+        v = run(_dt.date(2026, 12, 16), tracker={"spend_7d": 1000, "bookings_7d": 10, "cash_7d": 0},
+                callix={"spend_7d": 1000, "unique_bookers_7d": 10}, volume_history=[0.0, 0.0])
+        self.assertLessEqual(v["account"]["cpbc_7d"], 250)
+        self.assertTrue(any("cash_7d missed" in r for r in v["research_required"]))
+
 
 class Kills(unittest.TestCase):
     @given(days, money, st.sampled_from(["14d", "life"]))
@@ -105,6 +113,7 @@ class Kills(unittest.TestCase):
 
 
 class Gates(unittest.TestCase):
+    @settings(max_examples=200)
     @given(days, st.lists(row, max_size=6), st.lists(row, max_size=6), st.booleans())
     def test_card_only_off_change_day_with_breach(self, d, sets, ads, pending):
         v = run(d, sets, ads, pending)

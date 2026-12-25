@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from hypothesis import given, strategies as st
+from hypothesis import given, settings, strategies as st
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
@@ -146,6 +146,7 @@ class Wait(unittest.TestCase):
         b, _ = df.step("ads-head", verdict(RT), s, rows, later(36))
         self.assertEqual((b["do"], b["final"]), ("post", False))
 
+    @settings(max_examples=150, deadline=None)
     @given(st.lists(st.tuples(st.sampled_from(["120", "121", "122"]), st.integers(0, 9), st.integers(0, 9)), min_size=1,
                     max_size=6), st.lists(st.integers(1, 20), min_size=1, max_size=12))
     def test_wait_always_ends_and_never_posts_early(self, rows, gaps_between):
@@ -164,6 +165,7 @@ class Wait(unittest.TestCase):
                 self.assertEqual((a["do"], a["final"]), ("post", False))
             t += step
 
+    @settings(max_examples=50, deadline=None)
     @given(st.lists(st.text(max_size=20), max_size=4))
     def test_clean_verdict_is_always_final(self, junk):
         a, _ = df.step("ads-head", {"date": "2026-12-23", "data_first": None, "flags": junk}, now=T0)

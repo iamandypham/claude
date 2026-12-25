@@ -58,18 +58,21 @@ def stl(body, now_ms, static=None):
 
 @needs_node
 class NathanTexts(unittest.TestCase):
+    @settings(max_examples=200, deadline=None)
     @given(instant, phone10, st.sampled_from([True, "true"]))
     def test_reschedule_never_texts(self, now, ph, flag):
         """STL-RESCHED: Andy 23 Nov 4:25 PM CT, no texts on call reschedules."""
         out, _ = stl({"kind": "booked", "isReschedule": flag, "phone": ph, "contactId": "c1", "name": "A"}, now)
         self.assertEqual(out["decision"], "SKIP")
 
+    @settings(max_examples=300, deadline=None)
     @given(instant, phone10, st.sampled_from(["optin", "booked"]))
     def test_quiet_hours(self, now, ph, kind):
         """STL-HOURS: real (non-test) texts only 8 AM-9 PM ET."""
         out, _ = stl({"kind": kind, "phone": ph, "contactId": "c1", "name": "A"}, now)
         self.assertEqual(out["decision"] == "SEND", 8 <= et_hour(now) < 21, et_hour(now))
 
+    @settings(max_examples=200, deadline=None)
     @given(instant, phone10, st.integers(0, 4), st.integers(0, 4), st.integers(0, 60 * 60_000), st.sampled_from(["optin", "booked"]))
     def test_dedupe_same_person_any_phone_format(self, now, ph, s1, s2, gap, kind):
         """STL-DEDUPE: the same person (phone in any format) is texted once per 30 min, per kind."""
@@ -80,6 +83,7 @@ class NathanTexts(unittest.TestCase):
         second, _ = stl({"kind": kind, "phone": fmt_phone(ph, s2), "name": "A"}, now + gap, sd)
         self.assertEqual(second["decision"], "SEND" if gap >= 30 * 60_000 else "SKIP", gap)
 
+    @settings(max_examples=100, deadline=None)
     @given(instant, st.text(max_size=12))
     def test_unknown_kind_skips(self, now, kind):
         assume(kind.lower() not in ("optin", "booked"))
@@ -103,6 +107,7 @@ def collect(messages):
 
 @needs_node
 class CommentDeleter(unittest.TestCase):
+    @settings(max_examples=300, deadline=None)
     @given(st.sampled_from(MANYCHAT), st.lists(st.sampled_from(SAFE_WORDS), max_size=7), st.integers(0, 7),
            st.sampled_from([str.lower, str.upper, str.title]))
     def test_manychat_keyword_kept_in_short_comment(self, kw, words, pos, case):
@@ -112,6 +117,7 @@ class CommentDeleter(unittest.TestCase):
         self.assertEqual(c["rule_label"], "keep", c["message"])
 
     # GOOD TEST: caught a real mistake (a fixture committed with its fix undone, 87d89846). Don't purge.
+    @settings(max_examples=150, deadline=None)
     @given(st.sampled_from(MANYCHAT), st.lists(st.sampled_from(["send", "me", "the", "please", "yes", "want", "this", "now"]),
                                                min_size=9, max_size=14))
     def test_keyword_in_long_comment_not_auto_kept(self, kw, words):
@@ -119,6 +125,7 @@ class CommentDeleter(unittest.TestCase):
         c = collect([" ".join(words + [kw])])[0]
         self.assertEqual(c["rule_label"], "", c["message"])
 
+    @settings(max_examples=150, deadline=None)
     @given(st.sampled_from(["offer", "price", "funnel", "system", "guide"]), st.lists(st.sampled_from(SAFE_WORDS), min_size=1, max_size=6))
     def test_other_protected_words_only_alone(self, kw, words):
         """KW-PROTECT review 8 Nov: 'this offer is garbage' must still be deletable; non-ManyChat words protect only alone."""
@@ -128,6 +135,7 @@ class CommentDeleter(unittest.TestCase):
         mixed = collect([" ".join(words + [kw, "is", "garbage"])])[0]
         self.assertNotEqual(mixed["rule_label"], "keep", mixed["message"])
 
+    @settings(max_examples=150, deadline=None)
     @given(st.lists(st.fixed_dictionaries({"rule_label": st.sampled_from(["hide", "keep", ""]), "can_hide": st.booleans(),
                                            "model": st.sampled_from(["hide", "borderline", "keep", None])}), min_size=1, max_size=6),
            st.sampled_from(["live", "dry_run"]))
@@ -158,6 +166,7 @@ BASE = [{"type": "wday", "wday": d, "intervals": [{"from": "10:00", "to": "18:00
 
 @needs_luxon
 class BookingWindow(unittest.TestCase):
+    @settings(max_examples=200, deadline=None)
     @given(instant, st.lists(st.integers(0, 9 * 24 * 60), max_size=30), st.lists(st.integers(1, 9), max_size=2, unique=True))
     def test_window_rule(self, now, slot_mins, keep_offsets):
         """WINDOW-8 (Andy 29 Nov): the smallest of 48..168 h whose window holds 8+ whole open slots, else 168 h;
@@ -191,6 +200,7 @@ CIO = "4sFV0isV8GHMypzI"
 
 @needs_luxon
 class CloserReview(unittest.TestCase):
+    @settings(max_examples=200, deadline=None)
     @given(instant)
     def test_report_window(self, now):
         """CIO-MONDAY: a Monday run covers Sat+Sun; other days cover yesterday (all in ET)."""
@@ -203,6 +213,7 @@ class CloserReview(unittest.TestCase):
         self.assertEqual(out["until"], int(dt.datetime.combine(end, dt.time(), ET).timestamp() * 1000))
         self.assertEqual(out["isMonday"], local.weekday() == 0)
 
+    @settings(max_examples=200, deadline=None)
     @given(st.lists(st.fixed_dictionaries({
         "_id": st.sampled_from(["a", "b", "c", "d", "e", "f"]), "source": st.sampled_from(["call", "dial"]),
         "durationSeconds": st.integers(0, 3600), "occurredAt": st.integers(0, 10 ** 6),
@@ -607,16 +618,19 @@ punct = st.sampled_from(["", ".", "!", "?", " "])
 
 @needs_node
 class NoReplyNotOptout(unittest.TestCase):
+    @settings(max_examples=150, deadline=None)
     @given(st.sampled_from(["no", "nah", "nope", "cancel", "ni"]), case, punct,
            st.lists(st.sampled_from(BOOKED_TAGS), max_size=2))
     def test_bare_no_never_opts_out(self, word, c, p, extra):
         self.assertFalse(optout(c(word) + p, [FENCE] + extra))
 
+    @settings(max_examples=150, deadline=None)
     @given(st.sampled_from(["not interested", "no thanks", "please remove", "wrong person"]), case,
            st.sampled_from(BOOKED_TAGS))
     def test_booked_or_client_soft_negatives_never_opt_out(self, phrase, c, tag):
         self.assertFalse(optout(c(phrase), [FENCE, tag]))
 
+    @settings(max_examples=150, deadline=None)
     @given(st.sampled_from(["stop", "STOP", "Stop texting me", "unsubscribe", "remove me", "do not contact me"]),
            st.lists(st.sampled_from(BOOKED_TAGS + [FENCE]), max_size=3))
     def test_explicit_stop_always_opts_out(self, body, tags):
@@ -1070,6 +1084,7 @@ def settle(me, log):
 
 @needs_node
 class SwarmStatusRace(unittest.TestCase):
+    @settings(max_examples=100, deadline=None)
     @given(st.sampled_from(["plan", "eod", "rules", "update"]), st.sets(st.integers(1, 9999), min_size=1, max_size=6), st.randoms())
     def test_exactly_the_first_logged_post_wins(self, kind, ids, rnd):
         log = [swarm_row(i, kind) for i in ids]

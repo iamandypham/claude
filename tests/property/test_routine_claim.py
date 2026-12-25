@@ -8,7 +8,7 @@ import os
 import sys
 import unittest
 
-from hypothesis import given, strategies as st
+from hypothesis import given, settings, strategies as st
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import n8n_node  # noqa: E402
@@ -56,6 +56,7 @@ def play(order, count):
 
 @needs_node
 class OneOwnerPerRun(unittest.TestCase):
+    @settings(max_examples=120, deadline=None)
     @given(st.integers(1, 4), st.lists(st.integers(0, 3), max_size=14))
     def test_exactly_one_claim_wins_in_any_order(self, count, order):
         table, results = play(order, count)

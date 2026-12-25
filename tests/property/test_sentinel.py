@@ -39,6 +39,7 @@ event = st.fixed_dictionaries({
 
 
 class ProjectTriggers(unittest.TestCase):
+    @settings(max_examples=100)
     @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=20))
     def test_project_picks_its_own_head_tasks(self, events):  # SW-PROJECT-TRIGGERS (bg-clone took the heads 14 Dec)
         for proj in sentinel.PROJECT_HEAD_TRIGGERS:
@@ -65,6 +66,7 @@ class ProjectTriggers(unittest.TestCase):
 
 
 class Dispatch(unittest.TestCase):
+    @settings(max_examples=200)
     @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=25), st.lists(st.sampled_from(["on", "off"]), min_size=1, max_size=3))
     def test_never_coordinator_and_only_head_tasks(self, events, modes):
         ctl = [{"key": "swarm", "mode": m, "changed_at": f"2026-12-14T0{i}:00:00Z"} for i, m in enumerate(modes)]
@@ -75,6 +77,7 @@ class Dispatch(unittest.TestCase):
         if modes[-1] != "on":  # SW-KILL: newest row wins
             self.assertEqual(out["wakes"], [])
 
+    @settings(max_examples=200)
     @given(st.lists(event, unique_by=lambda e: e["event_key"], max_size=30), st.integers(0, 6), st.integers(0, 10))
     def test_caps_hold(self, events, cap_head, cap_total):
         ctl = [{**CTL_ON[0], "cap_ads_head": cap_head, "cap_show_head": cap_head, "cap_close_head": cap_head,

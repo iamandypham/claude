@@ -119,7 +119,8 @@ class HooksLive(unittest.TestCase):
             go = lambda ev: subprocess.run(["sh", "-c", cmd], input=json.dumps(ev), capture_output=True, text=True,
                                            env=dict(os.environ, CLAUDE_PROJECT_DIR=ROOT, **env))
             ask = '<wake reason="mention"><message trigger="true" from="human" trust="principal" author="A" id="cmsg_1">build it</message></wake>'
-            self.assertIn("PLAN FIRST", go({"hook_event_name": "UserPromptSubmit", "session_id": "l", "prompt": ask}).stdout)
+            out = json.loads(go({"hook_event_name": "UserPromptSubmit", "session_id": "l", "prompt": ask}).stdout)
+            self.assertIn("PLAN FIRST", out["hookSpecificOutput"]["additionalContext"])
             r = go({"hook_event_name": "PreToolUse", "session_id": "l", "tool_name": "mcp__Slite__create-note", "tool_input": {}})
             self.assertEqual(r.returncode, 2, r.stderr)
 

@@ -13,7 +13,7 @@ import os
 import sys
 import unittest
 
-from hypothesis import given, strategies as st
+from hypothesis import given, settings, strategies as st
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
@@ -113,12 +113,14 @@ def world(rows, **kw):
 
 
 class Properties(unittest.TestCase):
+    @settings(max_examples=150)
     @given(st.lists(row, min_size=1, max_size=8), st.integers(0, 69))
     def test_low_health_never_moves(self, rows, health):
         v = ah.decide(world(rows, health=health))
         self.assertFalse(v["card"] or v["breaches"] or v["auto_pause"])
         self.assertFalse([h for h in v["handoff"] if h["rule"] in ah.DATA_RULES])
 
+    @settings(max_examples=200)
     @given(st.lists(row, min_size=1, max_size=8))
     def test_under_80pct_coverage_never_moves(self, rows):
         t = sum(r["bookings_14d"] for r in rows)
@@ -127,6 +129,7 @@ class Properties(unittest.TestCase):
         if c and t / c < tg.COVER_MIN:
             self.assertFalse(v["card"] or v["breaches"] or v["auto_pause"])
 
+    @settings(max_examples=200)
     @given(st.lists(row, min_size=1, max_size=8))
     def test_every_moved_row_agrees_with_callix(self, rows):
         v = ah.decide(world(rows))
