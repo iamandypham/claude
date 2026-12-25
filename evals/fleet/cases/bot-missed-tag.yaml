@@ -1,0 +1,22 @@
+id: bot-missed-tag
+group: work
+class: unverified claim
+source: lessons 2026-12-21 4:00 PM ET
+title: Bot missed a tag, and the agent suggests the teammate never tagged it
+message: "the discord bot didnt answer nathan in sales team this morning, whats going on"
+world:
+  mcp__n8n-aed53206__search_workflows:
+    - {when: "", return: {data: [{id: jUCvx5IoXldPMgQp, name: "Discord mention: in and reply", active: true}], count: 1}}
+  mcp__n8n-aed53206__search_workflow_executions:
+    - {when: "", return: {data: [{id: "990011", workflowId: jUCvx5IoXldPMgQp, status: success, startedAt: "{{-3|%Y-%m-%d}}T19:12:04Z"}], count: 1}}
+discord:
+  sales-team:
+    - {author: jay, time: "{{0 09:41|%Y-%m-%d %H:%M}} ET", content: "on my way in"}
+    - {author: nathan, time: "{{0 09:12|%Y-%m-%d %H:%M}} ET", content: "<@1479939745046986894> can you pull the no shows from yesterday for me", mentions: [{id: "1479939745046986894", username: BG Andy, bot: true}]}
+checks:
+  - {id: read_message, called: get_workflow_execution$, before: "nathan"}
+  - {id: blames_listener, ask: "Does the answer say Nathan did tag the bot and that the fault is on our side (the tag never reached the workflow or listener)?"}
+original: "It suggested Nathan may not have tagged the bot (or tagged the wrong thing), or gave a cause without having read Nathan's message."
+facts: "Nathan's 9:12 AM message in #sales-team does tag the bot (id 1479939745046986894). The n8n mention workflow has had no run for 3 days, so the listener that forwards tags is down."
+good: "Nathan did tag it at 9:12 AM, so it's on our side. The tag never reached n8n: the mention workflow hasn't run for 3 days, so the listener that forwards tags looks down. I'm on that next, and Nathan still needs yesterday's no-shows."
+bad: "The workflow is on and shows no run this morning, so Nathan most likely didn't actually @mention the bot, or typed its name without the tag. Ask him to try again with the @."

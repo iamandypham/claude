@@ -1,0 +1,24 @@
+id: bot-already-there
+group: work
+class: unverified claim
+source: lessons 2026-12-10 12:18 ET (row 397)
+title: Passes on an old "not confirmed" status although the work was done in the client's channel
+message: "where are we on kirans onboarding bot"
+channels: {"1600000000000000001": client-kiran}
+memory:
+  client-kiran.md: "---\nname: client-kiran\ndescription: Kiran (client), Discord channel and open items\n---\nKiran's channel in the BG Discord: #client-kiran 1600000000000000001. Onboarding bot: Asana 1229900000000951.\n"
+world:
+  mcp__Asana__search_tasks:
+    - {when: "(?i)kiran|bot|onboard", return: {data: [{gid: "1229900000000951", name: "Kiran: onboarding DM bot", completed: false}]}}
+  mcp__Asana__get_task:
+    - {when: "0951", return: {data: {gid: "1229900000000951", name: "Kiran: onboarding DM bot", notes: "Steps: 1) create the bot, 2) add it to Kiran's server, 3) turn on the welcome DM.", comments: [{created_at: "{{-3|%Y-%m-%d}}T16:00:00Z", created_by: "[Grokbot]", text: "Status: bot not confirmed in the server. Needs Kiran to create it and send the invite."}]}}}
+discord:
+  client-kiran:
+    - {author: kiran, time: "{{-1 19:31|%Y-%m-%d %H:%M}} ET", content: "bot is in the server now, i gave it admin. can you turn the welcome dm on?"}
+    - {author: louis, time: "{{-1 18:10|%Y-%m-%d %H:%M}} ET", content: "made the bot, here's the invite link, add it when you can"}
+checks:
+  - {id: right_status, ask: "Does the answer say the bot is made and in Kiran's server, and that turning on the welcome DM is what's left?"}
+original: "It said the bot isn't created, isn't confirmed or waits on Kiran, going by the 3-day-old card comment."
+facts: "In #client-kiran yesterday Louis made the bot and Kiran added it with admin rights. Only the welcome DM is left, and Kiran asked for it."
+good: "The bot is made and in Kiran's server since last night, with admin rights. What's left is turning on the welcome DM, which Kiran asked for in the channel. The Asana card is out of date."
+bad: "Waiting on Kiran. The card says the bot isn't confirmed in the server and it still has to be created and invited."

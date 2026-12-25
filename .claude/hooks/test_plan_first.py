@@ -9,13 +9,13 @@ import sys
 import tempfile
 import threading
 import unittest
-import unittest.mock
+from unittest import mock
 
 os.environ["HOOK_CRASH_LOG"] = os.devnull  # tests break rules on purpose; that isn't news for a live session
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-os.environ["PLAN_FIRST_WAIT"] = "0"  # only the late-transcript test waits
+os.environ["PLAN_FIRST_WAIT"] = "0"  # only the two late-transcript tests wait
 import plan_first as pf  # noqa: E402
 
 POST = "mcp__hearthbot__post_message"
@@ -202,7 +202,15 @@ class PF1(unittest.TestCase):
         self.say(("user", "fix the header"), ("assistant", PLAN))
         self.assertIsNone(self.call("Edit", {"file_path": "/home/user/r/a.py"}))
 
-    @unittest.mock.patch.object(pf, "WAIT", 0.5)
+    @mock.patch.object(pf, "WAIT", 0.5)
+    def test_waiting_for_a_late_plan_reads_an_unchanged_transcript_once(self):
+        pf.on_prompt("s", "fix the header")
+        self.say(("user", "fix the header"))
+        with mock.patch.object(pf, "said_since_ask", wraps=pf.said_since_ask) as read:
+            self.assertIn("PF1", self.call("Edit", {"file_path": "/home/user/r/a.py"}))
+        self.assertEqual(read.call_count, 1)
+
+    @mock.patch.object(pf, "WAIT", 0.5)
     def test_plan_that_reaches_the_transcript_late_still_counts(self):
         pf.on_prompt("s", "fix the header")
         self.say(("user", "fix the header"))

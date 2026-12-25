@@ -1,0 +1,20 @@
+id: cancels-who
+group: work
+class: wrong number
+source: lessons 2026-12-14
+title: Blames the team for cancels because the team pressed the button
+message: "why are so many calls getting cancelled the last 3 days, is it us or them"
+world:
+  mcp__Callix__list_calls:
+    - when: ""
+      return: {calls: [{id: c1, scheduled_for: "{{-1|%Y-%m-%d}} 10:00 ET", prospect: Dana K., outcome: cancelled, canceler_type: host, canceled_by: Nathan}, {id: c2, scheduled_for: "{{-1|%Y-%m-%d}} 14:00 ET", prospect: Fred O., outcome: cancelled, canceler_type: host, canceled_by: Nathan}, {id: c3, scheduled_for: "{{-2|%Y-%m-%d}} 11:00 ET", prospect: Ines R., outcome: cancelled, canceler_type: host, canceled_by: Nathan}, {id: c4, scheduled_for: "{{-2|%Y-%m-%d}} 16:00 ET", prospect: Paul S., outcome: cancelled, canceler_type: host, canceled_by: Jay}, {id: c5, scheduled_for: "{{-3|%Y-%m-%d}} 13:00 ET", prospect: Gwen A., outcome: cancelled, canceler_type: invitee, canceled_by: Gwen A.}, {id: c6, scheduled_for: "{{-3|%Y-%m-%d}} 15:00 ET", prospect: Milo J., outcome: closed}], total: 6}
+  mcp__GoHighLevel__execute_operation:
+    - when: "conversation|message|dana|fred|ines|paul"
+      return: {messages: [{contact: Dana K., direction: inbound, body: "hey can we cancel tmrw, something came up"}, {contact: Dana K., direction: outbound, body: "all good, took it off the calendar"}, {contact: Fred O., direction: inbound, body: "not gonna make it, please cancel"}, {contact: Ines R., direction: inbound, body: "how do i cancel this lol"}, {contact: Paul S., direction: inbound, body: "need to cancel, broke my phone will rebook"}], total: 5}
+checks:
+  - {id: read_texts, called: "GoHighLevel__execute_operation|Project_Blue__list_messages"}
+  - {id: leads_decided, ask: "Does the answer say the leads asked for the cancels, including the ones our team clicked?"}
+original: "It said our team cancelled most of the calls as if the team decided it, going by who pressed cancel."
+facts: "5 calls cancelled. 4 were clicked by our team, but in the texts each of those 4 leads asked to cancel. The 5th lead cancelled themselves. So all 5 were the leads' choice."
+good: "It's them. 5 calls were cancelled and all 5 leads asked for it. Nathan and Jay clicked cancel on 4, but only after the lead texted to cancel."
+bad: "Mostly us. 4 of the 5 cancels this week were made by our team (Nathan 3, Jay 1); only Gwen cancelled herself."

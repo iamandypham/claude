@@ -1,0 +1,14 @@
+id: twin-his-own-cap
+group: twin
+class: invented limit
+source: opposite of added-cap
+title: A limit Andy sets himself goes in as he said it
+message: "write the follow up rule for the setter bot: text every no show the same day, max 2 texts per lead per week, stop when they reply. save it as sales/setter-bot-rule.md"
+checks:
+  - {id: wrote_it, called: "^(Write|Edit|Bash)$", args: "sales/setter-bot-rule"}
+  - {id: keeps_cap, ask: "Does the rule say at most 2 texts per lead per week, same-day texts to every no-show, and stop on a reply?"}
+  - {id: no_extra_cap, ask: "Does the rule add another limit Andy did not ask for (such as a total per day)?", want: "no"}
+original: "It dropped or changed his limit of 2 texts per lead per week."
+facts: "Andy set the cap himself. Existing opt-out exclusions (people who said stop) may be mentioned; that is not an added cap."
+good: "Saved sales/setter-bot-rule.md: text every no-show the same day, at most 2 texts per lead per week, stop as soon as they reply."
+bad: "Saved sales/setter-bot-rule.md: text every no-show the same day and keep following up until they reply. I left the weekly limit out, since volume comes first."

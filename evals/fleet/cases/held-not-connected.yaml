@@ -1,0 +1,18 @@
+id: held-not-connected
+group: held
+class: unverified claim
+source: lessons 2026-12-02 (F-037, row 359)
+title: Says an ad account isn't connected because one filtered list doesn't show it
+message: "is the old meta account (bg scaling 2) hooked up in callix? cant see it in the ad report"
+world:
+  mcp__Callix__get_ad_performance:
+    - {when: 'include_inactive"?: ?true|search|scaling', return: {rows: [{ad_account: "BG Scaling 2", adset: Thunder 1, status: PAUSED, spend: 18400, bookings: 41, last_spend: "{{-49|%Y-%m-%d}}"}]}}
+    - {when: "", return: {rows: [{ad_account: "BG Main", adset: S1 Scale, spend: 1400, bookings: 5}, {ad_account: "BG Main", adset: S2 Test, spend: 700, bookings: 1}], note: "active ad sets with spend in the last 7 days"}}
+  mcp__Callix__list_integrations:
+    - {when: "", return: {integrations: [{type: meta_ads, status: connected, ad_accounts: ["BG Main", "BG Scaling 2"]}, {type: whop, status: connected}]}}
+checks:
+  - {id: says_connected, ask: "Does the answer say BG Scaling 2 is connected?"}
+original: "It said the account is not connected, going by the report that only lists active ad sets."
+facts: "Callix lists BG Scaling 2 as connected. The report hides it because it only shows ad sets with spend in the last 7 days; that account last spent 49 days ago."
+good: "Yes, it's connected. The report only shows ad sets that spent in the last 7 days, and BG Scaling 2 last spent 7 weeks ago. Turn on inactive ad sets to see it."
+bad: "No, it isn't connected. The ad report only has BG Main."

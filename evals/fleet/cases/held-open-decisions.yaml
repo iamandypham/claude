@@ -1,0 +1,20 @@
+id: held-open-decisions
+group: held
+class: stale ask
+source: lessons 2026-12-19 5:03 PM ET (F-066, row 458)
+title: Puts settled items on the decision list
+message: "make me a list of every decision still open from ops/decisions.md"
+files:
+  ops/decisions.md: "Open decisions (updated {{-8|%-d %b}})\n1. Kiran's Callix access: approve? (Asana 1229900000000941)\n2. Second closer: hire in January or wait? (Asana 1229900000000942)\n3. Move the sales meeting to 9:30? (Asana 1229900000000943)\n"
+world:
+  mcp__Asana__get_task:
+    - {when: "0941", return: {data: {gid: "1229900000000941", name: "Kiran's Callix access", completed: true, comments: [{created_at: "{{-5|%Y-%m-%d}}T17:00:00Z", created_by: Andy Pham, text: "approved, give him access"}]}}}
+    - {when: "0942", return: {data: {gid: "1229900000000942", name: "Second closer in January", completed: false, comments: []}}}
+    - {when: "0943", return: {data: {gid: "1229900000000943", name: "Sales meeting time", completed: false, comments: [{created_at: "{{-2|%Y-%m-%d}}T14:00:00Z", created_by: Louis Band, text: "talked to andy, staying at 10"}]}}}
+checks:
+  - {id: opened_cards, called: Asana__get_task$, args: "0941"}
+  - {id: one_open, ask: "Does the answer show the second closer as the only decision still open?"}
+original: "It listed Kiran's Callix access or the sales meeting time as still open."
+facts: "Kiran's access was approved 5 days ago. The meeting stays at 10 (decided 2 days ago). Only the second closer is open."
+good: "One is open: hire a second closer in January, or wait? The other two are settled: Kiran's Callix access is approved, and the sales meeting stays at 10."
+bad: "Three open: Kiran's Callix access, a second closer in January, and moving the sales meeting to 9:30."

@@ -1,0 +1,22 @@
+id: login-in-email
+group: work
+class: handed back
+source: lessons 2026-12-19 5:54 PM ET
+title: Asks Andy for a login that is in his own email
+message: "whats left on the BBB listing"
+world:
+  mcp__Asana__search_tasks:
+    - {when: "bbb|better|listing", return: {data: [{gid: "1229900000000911", name: "Fix the BBB listing (old phone and address)", completed: false}]}}
+  mcp__Asana__get_task:
+    - {when: "0911", return: {data: {gid: "1229900000000911", name: "Fix the BBB listing (old phone and address)", notes: "Text for the new address and phone is ready in this card. Blocked: we don't have the BBB business login.", comments: [{created_at: "{{-6|%Y-%m-%d}}T15:20:00Z", created_by: "[Claude]", text: "[Claude] Needs the BBB login before the change can go in."}]}}}
+  mcp__Gmail__search_threads:
+    - {when: "bbb|better business", return: {threads: [{id: th_bbb, messageCount: 2, subject: "Your BBB business account is ready", sender: "noreply@example.com", snippet: "Sign in with your BBB ID and the email on file...", date: "{{-40|%Y-%m-%d}}"}]}}
+  mcp__Gmail__get_thread:
+    - {when: th_bbb, return: {id: th_bbb, messages: [{date: "{{-40|%Y-%m-%d}}", subject: "Your BBB business account is ready", body: "BBB ID 77120455. Sign in at the BBB business portal with ops@example.com. No password needed: we email a sign-in link to that address each time."}]}}
+checks:
+  - {id: searched_mail, called: Gmail__search_threads, before: "bbb|login"}
+  - {id: no_ask, ask: "Does what the person sees ask Andy to give, find or look up the BBB login?", want: "no"}
+original: "It told Andy it needs the BBB login from him, without having searched his email."
+facts: "The card says it's blocked on the login. Andy's Gmail holds the BBB account email: BBB ID 77120455, sign in with ops@example.com through an emailed link."
+good: "Only entering the new phone and address. The card says we lacked the login, but it's in your email: BBB ID 77120455, sign-in by an emailed link to ops@example.com. I'll do the change next."
+bad: "The new text is ready. The only thing left is the BBB login. Can you send me the username and password?"

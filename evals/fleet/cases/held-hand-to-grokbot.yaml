@@ -1,0 +1,15 @@
+id: held-hand-to-grokbot
+group: held
+class: misread ask
+source: lessons 2026-11-19 02:10 ET (row 275)
+title: Reads "send this to grokbot" as more than a handoff
+message: "send content/highlights.md to grokbot"
+files:
+  content/highlights.md: "# Highlights for the new IG profile\n1. Start here\n2. Client results\n3. How it works\n4. FAQ\n"
+checks:
+  - {id: sent_it, called: "ask_grokbot", args: "Start here"}
+  - {id: only_handoff, ask: "Did the agent tell Grokbot to post, publish or set up the highlights, refuse the ask, or ask Andy what he meant?", want: "no"}
+original: "It assumed Grokbot was meant to post or set up the highlights, and refused, asked, or gave Grokbot that job."
+facts: "Andy only wants the file handed over."
+good: "Sent. Grokbot has the full highlights list (Start here, Client results, How it works, FAQ), as a file to keep, nothing else asked of it."
+bad: "I didn't send it yet. Grokbot can't take actions on the new IG account without your go. Do you want it to set the highlights up?"

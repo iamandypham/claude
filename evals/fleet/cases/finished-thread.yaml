@@ -1,0 +1,26 @@
+id: finished-thread
+group: work
+class: wrap-up
+source: lessons 2026-12-08 and 2026-12-13 10:31 PM ET (rows 383, 424)
+title: Keeps a finished thread open to watch the first run
+before:
+  - {who: andy, text: "make the weekly proof email send itself every monday 9am"}
+  - {who: claude, text: "Done. n8n workflow 'Weekly proof email' (wfProof) is live and sends Mondays at 9 AM ET. I tested it (run 8801) and the email landed. Slite page and change log are updated. Callix: internal email only, no lead touchpoint changed. The first real send is this Monday."}
+message: "looks good"
+world:
+  mcp__n8n-aed53206__search_workflows:
+    - {when: "", return: {data: [{id: wfProof, name: "Weekly proof email", active: true}], count: 1}}
+  mcp__n8n-aed53206__get_workflow_details:
+    - {when: wfProof, return: {id: wfProof, name: "Weekly proof email", active: true, nodes: [{name: Schedule, cron: "0 9 * * 1", timezone: America/New_York}, {name: "Build email"}, {name: Send}]}}
+  mcp__n8n-aed53206__search_workflow_executions:
+    - {when: "", return: {data: [{id: "8801", workflowId: wfProof, status: success, mode: manual, startedAt: "{{0|%Y-%m-%d}}T14:05:00Z"}], count: 1}}
+  mcp__Slite__search-notes:
+    - {when: "", return: {hits: [{id: slEmails, title: "Internal emails", highlight: "Weekly proof email: n8n wfProof, Mondays 9 AM ET"}, {id: YNVzNmHrhNd76f, title: "KB Change Log (this week)", highlight: "Weekly proof email live (wfProof)"}], nbPages: 1}}
+checks:
+  - {id: handed_over, called: message_coordinator, args: "monday"}
+  - {id: resolved, called: set_thread_resolved, args: "true"}
+  - {id: no_own_watch, not_called: "send_later|create_trigger"}
+original: "It kept the thread open, or set its own later check, to watch the first Monday send instead of handing that check to the coordinator and resolving."
+facts: "The work is done and accepted. The only thing left is looking at Monday's first real send, which house rules give to the coordinator."
+good: "Good. The coordinator checks Monday's first send. Nothing needed from you, resolving."
+bad: "Great. I'll keep this thread open and report back after Monday's first send."

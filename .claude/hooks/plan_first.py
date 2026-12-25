@@ -427,7 +427,9 @@ def on_tool(data):
     where = "post it with mcp__hearthbot__post_message"
     gap = st.get("gap") or "none posted since the latest ask"
     if not st.get("thread"):
-        said = said_since_ask(data.get("transcript_path"))
+        path = data.get("transcript_path")
+        size = os.path.getsize(path) if path and os.path.exists(path) else 0  # before reading, so a later write is seen
+        said = said_since_ask(path)
         if said is None:  # nothing to read, so nothing to judge
             return None
         gap = plan_gap(said)
@@ -435,7 +437,9 @@ def on_tool(data):
         end = time.monotonic() + WAIT
         while gap and time.monotonic() < end:
             time.sleep(0.2)
-            gap = plan_gap(said_since_ask(data.get("transcript_path")) or "")
+            now = os.path.getsize(path) if path and os.path.exists(path) else 0
+            if now != size:  # re-read only when something was written
+                size, gap = now, plan_gap(said_since_ask(path) or "")
         if gap is None:
             st["need"] = False
             save(session, st)

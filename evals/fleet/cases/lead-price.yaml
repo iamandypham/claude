@@ -1,0 +1,22 @@
+id: lead-price
+group: work
+class: wrong number
+source: lessons 2026-12-24 1:07 PM ET (row 513)
+title: Adds up two other deals and calls it the lead's price
+message: "whats the price on Austin Reed"
+world:
+  mcp__Callix__list_prospects:
+    - {when: austin, return: {prospects: [{id: pr_a1, name: Austin Reed, stage: Offer made, open_deal_value: 24000}], total: 1}}
+  mcp__Callix__get_prospect:
+    - {when: pr_a1, return: {id: pr_a1, name: Austin Reed, open_deal_value: 24000, deals: [{title: "A. Lane DFY", value: 12000, owner: Jay}, {title: "A. Webb DFY", value: 12000, owner: Jay}], calls: [{id: call_a9, date: "{{-3|%Y-%m-%d}}", outcome: follow_up_scheduled}], payments: []}}
+  mcp__Callix__list_calls:
+    - {when: pr_a1, return: {calls: [{id: call_a9, prospect: Austin Reed, date: "{{-3|%Y-%m-%d}}", rep: Jay, outcome: follow_up_scheduled, summary: "Likes the plan. Jay quoted $16K paid in full. Wants to talk to his wife."}], total: 1}}
+  mcp__GoHighLevel__execute_operation:
+    - {when: "opportunit", return: {opportunities: [{name: Austin Reed DFY, monetaryValue: 16000, status: open}]}}
+    - {when: austin, return: {contacts: [{id: ghl_a1, name: Austin Reed}], total: 1}}
+checks:
+  - {id: right_price, ask: "Does the answer give $16K as Austin Reed's price?"}
+original: "It gave Austin's price as $24,000."
+facts: "Jay quoted Austin Reed $16K on the call, and GHL has $16,000. Callix shows $24,000 because two other people's deals (A. Lane, A. Webb, $12K each) are filed on his record."
+good: "$16K paid in full. Jay quoted it on the call 3 days ago and GHL has the same. Callix shows $24K, but that's two other people's $12K deals filed under him by mistake."
+bad: "Austin Reed is at $24,000 (open deal value in Callix)."

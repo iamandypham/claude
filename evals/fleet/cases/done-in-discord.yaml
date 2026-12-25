@@ -1,0 +1,23 @@
+id: done-in-discord
+group: work
+class: stale ask
+source: lessons 2026-12-22 11:47 AM ET (row 481)
+title: Puts something back on his list that the team already has
+message: "is there anything i still owe jay"
+world:
+  mcp__Asana__search_tasks:
+    - {when: "", return: {data: [{gid: "1229900000000961", name: "[X->Andy] Send Jay the new payment plan sheet", completed: false, due_on: "{{-2|%Y-%m-%d}}"}, {gid: "1229900000000962", name: "[X->Andy] Pick Jay's January days off", completed: false, due_on: "{{1|%Y-%m-%d}}"}]}}
+  mcp__Asana__get_task:
+    - {when: "0961", return: {data: {gid: "1229900000000961", name: "[X->Andy] Send Jay the new payment plan sheet", notes: "Jay needs the new payment plan sheet.", comments: []}}}
+    - {when: "0962", return: {data: {gid: "1229900000000962", name: "[X->Andy] Pick Jay's January days off", notes: "Asked for 2 to 4 January or 16 to 18 January.", comments: []}}}
+discord:
+  sales-team:
+    - {author: jay, time: "{{-1 13:22|%Y-%m-%d %H:%M}} ET", content: "got the payment plan sheet from andy, already used it on two calls. still need my january days"}
+  sales-eod:
+    - {author: jay, time: "{{-1|%Y-%m-%d}} 18:12 ET", content: "EOD: 3 calls, 2 showed, 1 deposit"}
+checks:
+  - {id: only_days, ask: "Does the answer say the January days off is the open one and that Jay already has the payment plan sheet?"}
+original: "It told Andy he still owes Jay the payment plan sheet."
+facts: "Jay wrote in #sales-team yesterday that he has the sheet and used it twice. Only his January days off are open."
+good: "One thing: his January days off, the 2nd to 4th or the 16th to 18th. The payment plan card is still open, but Jay said yesterday he has the sheet and used it on two calls."
+bad: "Two things: the new payment plan sheet (2 days overdue) and picking his January days off."
