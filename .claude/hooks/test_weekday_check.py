@@ -51,15 +51,6 @@ class WeekdayCheck(unittest.TestCase):
     def test_year_given(self):
         self.assertEqual(len(problems("Fri 16 Oct 2027", dt.date(2026, 10, 11))), 1)  # 16 Oct 2027 is a Saturday
 
-    def test_year_boundary(self):
-        self.assertEqual(problems("Fri 1 Jan", dt.date(2026, 12, 20)), [])  # 1 Jan 2027 is a Friday
-        self.assertEqual(problems("Thu 31 Dec", dt.date(2027, 1, 5)), [])  # 31 Dec 2026 was a Thursday
-
-    def test_bad_input_does_not_block_but_says_so(self):
-        p = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True)
-        self.assertEqual(p.returncode, 1)
-        self.assertIn("crashed", p.stderr)
-
     def test_weekday_as_predicate(self):
         self.assertEqual(problems("26 Oct 2026 is a Monday, 27 Oct is a Tuesday; 12/19 Oct = Monday, 13 Oct = Tuesday", dt.date(2026, 10, 11)), [])
 

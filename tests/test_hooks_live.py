@@ -18,7 +18,7 @@ def run(event, script, data, project=ROOT, **env):
     cmd = cmd.replace(" /home/user/claude/.claude/hooks/" + script, "")
     with tempfile.TemporaryDirectory() as home:
         return subprocess.run(["sh", "-c", cmd], input=json.dumps(dict(data, hook_event_name=event)), capture_output=True, text=True,
-                              env=dict(os.environ, CLAUDE_PROJECT_DIR=project, HOME=home, PLAN_FIRST_DIR=home, PLAN_FIRST_WAIT="0.2", **dict({"HOOK_CRASH_LOG": os.devnull}, **env)))
+                              env=dict(os.environ, CLAUDE_PROJECT_DIR=project, HOME=home, **{"PLAN_FIRST_DIR": home, "PLAN_FIRST_WAIT": "0.2", "HOOK_CRASH_LOG": os.devnull, **env}))
 
 
 class HooksLive(unittest.TestCase):
@@ -114,15 +114,17 @@ class HooksLive(unittest.TestCase):
 
     def test_change_without_a_plan_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
-            env = {"PLAN_FIRST_DIR": d}
-            cmd = next(h["command"] for g in HOOKS["PreToolUse"] for h in g["hooks"] if "plan_first.py" in h["command"])
-            go = lambda ev: subprocess.run(["sh", "-c", cmd], input=json.dumps(ev), capture_output=True, text=True,
-                                           env=dict(os.environ, CLAUDE_PROJECT_DIR=ROOT, **env))
             ask = '<wake reason="mention"><message trigger="true" from="human" trust="principal" author="A" id="cmsg_1">build it</message></wake>'
-            out = json.loads(go({"hook_event_name": "UserPromptSubmit", "session_id": "l", "prompt": ask}).stdout)
+            out = json.loads(run("UserPromptSubmit", "plan_first.py", {"session_id": "l", "prompt": ask}, PLAN_FIRST_DIR=d).stdout)
             self.assertIn("PLAN FIRST", out["hookSpecificOutput"]["additionalContext"])
-            r = go({"hook_event_name": "PreToolUse", "session_id": "l", "tool_name": "mcp__Slite__create-note", "tool_input": {}})
+            r = run("PreToolUse", "plan_first.py", {"session_id": "l", "tool_name": "mcp__Slite__create-note", "tool_input": {}}, PLAN_FIRST_DIR=d)
             self.assertEqual(r.returncode, 2, r.stderr)
+
+    def test_bad_input_does_not_block_but_says_so(self):
+        for script in ("project_rules.py", "read_first.py", "weekday_check.py"):
+            r = subprocess.run(["python3", os.path.join(ROOT, ".claude", "hooks", script)], input="{", capture_output=True, text=True,
+                               env=dict(os.environ, HOOK_CRASH_LOG=os.devnull))
+            self.assertEqual((r.returncode, "crashed" in r.stderr), (1, True), script + r.stderr)
 
     def test_resolving_without_a_report_is_refused(self):
         r = run("PreToolUse", "project_rules.py", {"session_id": "l", "tool_name": "mcp__hearthbot__set_thread_resolved",

@@ -31,10 +31,10 @@ Usage:
   data_head.py check <run_dir> [verdict.json]           Data head verdict from the data record (+ context in inputs)
   data_head.py stamp <file>                              sha256 of a file's bytes (numbers_json)
 """
-import datetime as dt
 import hashlib
 import json
 import os
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -43,9 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import swarm  # noqa: E402
 
 ENDPOINT = "/mnt/project-files/swarm/data-head/endpoint.json"  # {"url": ...}: the builder's record endpoint, not in this public repo
-BUILDER_WF = "SZo0v2n9LVC5BxlH"
 HEADS = ("ads", "show", "data", "close")
-HEAD_OF = {"ads-head": "ads", "show-head": "show", "data-head": "data", "close-head": "close"}
 CONTEXT = {
     "ads": {"exceptions", "pending_card", "alarm_pending", "inbound", "changes", "other_cash_mtd", "open_cards"},
     "show": {"open_cards", "pending_card", "inbound", "changes"},
@@ -57,24 +55,26 @@ CONTEXT = {
 }
 FRESH_KEYS = ("spend", "bookings", "cash", "meta_status")
 PENALTY = {"high": 15, "medium": 5, "low": 2}
-RUN_DIR = "/mnt/project-files/swarm/data-head/runs"
-# DH-WAIVE: Callix health warnings an owner ruled are not data problems. (lowercase pattern, decision). They go to
+# DH-WAIVE: Callix health warnings an owner ruled are not data problems. (lowercase regex, decision). They go to
 # verdict.waived, never cost health points and never make a card. Hide them in Callix Setup Health too when a Mac
 # browser is free; until then the head still reads them by MCP.
 WAIVED = [
     ("1on1 w/ louis band", "Andy 15 Dec 2026: 1on1 with Louis Band is a client-success (backend) call, not a sales "
                            "booking; nothing to map."),
-    ("notetaker can't get into jay", "Andy 15 Dec 2026: Jay's calls are recorded by Fathom and mapped from there; "
+    (r"^(?=.*notetaker)(?!.*\blouis\b).*\bjay\b", "Andy 15 Dec 2026: Jay's calls are recorded by Fathom and mapped from there; "
                                      "turn the Callix notetaker off for Jay."),
 ]
-# DH-ROUTE: (rule, text pattern) -> (route, owner, how). First match wins; owners are people in Swarm HQ.
+# DH-ROUTE: (rule, text regex) -> (route, owner, how). First match wins; owners are people in Swarm HQ.
 ROUTES = [
-    ("DH-HEALTH", "notetaker", "task", "jay", "Let the Callix notetaker into your calls (it was turned away in the "
-                                             "waiting room) so calls are recorded and scored."),
-    ("DH-HEALTH", "calendly", "task", "andy", "Map the unmapped Calendly event type in Callix (Settings > Calendly) "
-                                              "so those bookings count."),
+    ("DH-HEALTH", r"(?=.*notetaker).*\blouis\b", "task", "louis", "Let the Callix notetaker into your calls (it was "
+                                                                  "turned away in the waiting room) so calls are "
+                                                                  "recorded and scored."),
+    ("DH-HEALTH", "notetaker", "task", "andy", "The Callix notetaker can't get into the calls named here: say who lets "
+                                               "it in, or that they are recorded elsewhere."),
     ("DH-HEALTH", "stopped", "fix", "data-head", "Restart the stopped webhook/automation (backup first, rollback "
                                                  "named, test one event)."),
+    ("DH-HEALTH", "calendly", "task", "andy", "Map the unmapped Calendly event type in Callix (Settings > Calendly) "
+                                              "so those bookings count."),
     ("DH-HEALTH", "", "task", "andy", "Callix health warning needs an owner decision."),
     ("DH-PENDING", "", "task", "jay", "Mark the outcome of past calls with no outcome in the tracker."),
     ("DH-UNLINK", "", "fix", "data-head", "Link the payment to its prospect (name match via GHL/Callix journey); if "
@@ -142,6 +142,8 @@ def check_inputs(inputs, rec):
         return probs
     if inputs.get("_stamp") != rec["stamp"]:
         probs.append("DH-INPUTS: inputs._stamp is not the record's stamp")
+    if inputs.get("_head") != rec["head"] or inputs.get("_built_at") != rec.get("built_at"):
+        probs.append("DH-INPUTS: inputs._head or _built_at is not the record's")
     numbers = json.loads(rec["numbers_json"])
     allowed = CONTEXT.get(rec["head"], set())
     for k, v in numbers.items():
@@ -167,7 +169,10 @@ def fetch(head, timeout=20, opener=None):
     q = urllib.parse.urlencode({"head": head})
     req = urllib.request.Request(url + ("&" if "?" in url else "?") + q, headers={"User-Agent": "bg-swarm"})
     with (opener or urllib.request.urlopen)(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
+        rec = json.loads(r.read().decode("utf-8"))
+    if not rec.get("stamp"):  # the builder answers {"error": ...} when its store is empty: same as down
+        raise ValueError(rec.get("error") or "the builder's answer has no stamp")
+    return rec
 
 
 def live_problems(verdict, head, fetcher=None):
@@ -189,7 +194,7 @@ def waiver(text):
     """DH-WAIVE: the owner decision that waives this Callix health warning, or None."""
     low = str(text).lower().replace("\u2019", "'")
     for pat, why in WAIVED:
-        if pat in low:
+        if re.search(pat, low):
             return why
     return None
 
@@ -198,7 +203,7 @@ def route(issue):
     """DH-ROUTE: (route, owner, how) for one issue."""
     text = issue.get("text", "").lower()
     for rule, pat, rt, owner, how in ROUTES:
-        if issue.get("rule") == rule and pat in text:
+        if issue.get("rule") == rule and re.search(pat, text):
             return rt, owner, how
     return "fix", "data-head", "Investigate and fix at the source."
 
@@ -228,7 +233,9 @@ def decide(inp):
             item["done"] = i["text"] in fixed
             fixes.append(item)
         else:
-            key = "data-" + i["rule"].lower() + "-" + hashlib.sha1(i["text"].encode()).hexdigest()[:6]
+            # counts left out, so 2 pending calls and 3 are one task; numbers in a quoted name ("30 Min Call") stay
+            same = re.sub(r'("[^"]*")|\b\d[\d,.]*(?!\w)', lambda m: m[1] or "#", i["text"])
+            key = "data-" + i["rule"].lower() + "-" + hashlib.sha1(same.encode()).hexdigest()[:6]
             name = f"[Data→{owner.title()}] {key}: {how} ({i['text'][:120]})"
             tasks.append(dict(item, key=key, name=name))
             wanted.append({"key": key, "name": name, "owner": owner})

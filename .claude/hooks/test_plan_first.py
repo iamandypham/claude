@@ -177,10 +177,9 @@ class PF1(unittest.TestCase):
 
     def test_run_can_show_its_plan_in_a_tool_call_when_its_text_is_lost(self):
         prompt = "This thread is " + pf.ROUTINE_MARK + " below. Update the sheet."
-        plan = PLAN
-        show = "python3 /x/.claude/hooks/plan_first.py show <<'PLAN'\n" + plan + "\nPLAN"
-        for n, (tool, inp) in enumerate([("mcp__hearthbot__update_progress_checklist", {"text": plan + "\n\n\u2731 Fill it"}),
-                                         ("Bash", {"command": show}), (POST, {"text": plan})]):
+        show = "python3 /x/.claude/hooks/plan_first.py show <<'PLAN'\n" + PLAN + "\nPLAN"
+        for n, (tool, inp) in enumerate([("mcp__hearthbot__update_progress_checklist", {"text": PLAN + "\n\n\u2731 Fill it"}),
+                                         ("Bash", {"command": show}), (POST, {"text": PLAN})]):
             s = "r%d" % n
             self.assertIn("update_progress_checklist", pf.on_prompt(s, prompt))
             self.say(("user", prompt), ("assistant", "I'm filling in the row."))  # what is left of a lost plan

@@ -45,8 +45,8 @@ install() {
   mkdir -p "$HOME/.claude/skills"
   ln -sfn "$REA_HOME/rea-video/skills/rea-video" "$HOME/.claude/skills/rea-video"
   ln -sfn "$REA_HOME/rea-toon/skills/rea-toon" "$HOME/.claude/skills/rea-toon"
-  rea-video prefs lang en >/dev/null
-  rea-video prefs capsule_root "$REA_HOME/capsule-cinema" >/dev/null
+  "$REA_HOME/venv/bin/rea-video" prefs lang en >/dev/null
+  "$REA_HOME/venv/bin/rea-video" prefs capsule_root "$REA_HOME/capsule-cinema" >/dev/null
   if command -v npm >/dev/null; then
     (cd "$REA_HOME/capsule-cinema" && npm install --silent --no-audit --no-fund >/dev/null 2>&1) || echo "WARN: capsule-cinema npm install failed (only needed for remakes)"
     npm install -g -s rea-agents@latest >/dev/null 2>&1 || echo "WARN: npm install -g rea-agents failed"
@@ -60,9 +60,9 @@ case "$cmd" in
   install) install ;;
   test)
     [ -n "${2:-}" ] || usage 1
-    rea-video decompose "$2" -o "$REA_HOME/out/test" --lang en
-    rea-video summary "$REA_HOME/out/test/breakdown.json"
-    videomd check "$REA_HOME/out/test"
+    "$REA_HOME/venv/bin/rea-video" decompose "$2" -o "$REA_HOME/out/test" --lang en
+    "$REA_HOME/venv/bin/rea-video" summary "$REA_HOME/out/test/breakdown.json"
+    "$REA_HOME/venv/bin/videomd" check "$REA_HOME/out/test"
     ;;
   -h|--help) usage 0 ;;
   *) usage 1 ;;

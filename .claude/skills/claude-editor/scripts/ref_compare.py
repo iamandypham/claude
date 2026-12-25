@@ -52,10 +52,13 @@ def compare(ours, ref, ok=None):
 
 
 def _pcm(path, sr=16000, ch=2):
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", str(ch), "-ar", str(sr), "-f", "s16le", "-"],
-                         capture_output=True, check=True).stdout
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", str(ch), "-ar", str(sr), "-f", "s16le", "-"],
+                       capture_output=True)
     import numpy as np
-    return np.frombuffer(raw, np.int16).astype(np.float32).reshape(-1, ch) / 32768, sr
+    if b"does not contain any stream" in r.stderr:  # no sound track = silence
+        return np.zeros((sr, ch), np.float32), sr
+    r.check_returncode()
+    return np.frombuffer(r.stdout, np.int16).astype(np.float32).reshape(-1, ch) / 32768, sr
 
 
 def measure(path):
@@ -70,7 +73,7 @@ def measure(path):
     x, sr = _pcm(path)
     m = x.mean(1)
     L, R = x[:, 0], x[:, 1]
-    corr = float(np.corrcoef(L, R)[0, 1]) if L.std() > 0 and R.std() > 0 else 1.0
+    corr = float(np.corrcoef(L, R)[0, 1]) if L.std() > 0 and R.std() > 0 else 1.0 if L.std() == R.std() else -1.0  # -1: one ear only
     w = int(sr * 0.4)
     st = [20 * math.log10(math.sqrt(float((m[i:i + w] ** 2).mean())) + 1e-9) for i in range(0, len(m) - w, w)]
     st = sorted(s for s in st if s > -70) or [-70.0]
@@ -88,6 +91,14 @@ def measure(path):
             "loudness_range_lu": round(lra, 1), "onsets_per_s": round(onsets / max(dur, 0.1), 2), "music_bed": bed}
 
 
+def sha256(path, start=b""):
+    h = hashlib.sha256(start)
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
 CACHE = os.path.join(os.path.expanduser("~"), ".cache", "bg-ref-compare")
 
 
@@ -96,11 +107,8 @@ def measure_once(path, cache=None):
     if not (os.path.isfile(path) and path.lower().endswith((".mp4", ".mov", ".m4v", ".webm", ".mkv"))):
         return measure(path)  # a link or a playlist can change while its own bytes stay the same
     ff = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout
-    h = hashlib.sha256((ff + inspect.getsource(measure) + inspect.getsource(_pcm)).encode())
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    kept = os.path.join(cache or CACHE, h.hexdigest() + ".json")
+    key = sha256(path, (ff + inspect.getsource(measure) + inspect.getsource(_pcm)).encode())
+    kept = os.path.join(cache or CACHE, key + ".json")
     try:
         with open(kept) as f:
             return json.load(f)
@@ -149,8 +157,9 @@ def main():
     bad = compare(mo, mr, ok)
     if a.sheet:
         sheet(a.ours, a.reference, a.sheet)
-    rep = {"ours": a.ours, "reference": a.reference, "ours_m": mo, "reference_m": mr, "named_ok": ok,
+    rep = {"ours": os.path.abspath(a.ours), "reference": a.reference, "ours_m": mo, "reference_m": mr, "named_ok": ok,
            "mismatches": [list(b) for b in bad], "passed": not bad, "sheet": a.sheet}
+    rep["sha256"] = sha256(a.ours)
     json.dump(rep, open(a.ours + ".ref_compare.json", "w"), indent=1)
     print(f"{'field':20} {'ours':>10} {'reference':>10}")
     for k in TOL:

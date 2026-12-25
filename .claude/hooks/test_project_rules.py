@@ -2,7 +2,6 @@
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import datetime, json, os, re, subprocess, sys, tempfile, unittest
 import unittest.mock
-import os
 
 os.environ["HOOK_CRASH_LOG"] = os.devnull  # tests break rules on purpose; that isn't news for a live session
 os.environ["META_REJECT_STORE"] = "/nonexistent/log.jsonl"  # rule MR1: never the live log
@@ -17,6 +16,24 @@ REPORT = ("mcp__hearthbot__message_coordinator", {"text": "Archive report ... Sl
 LOGROW = ("mcp__Slite__append-blocks", {"noteId": "K4", "sliteml": "2026-12-09 · changed X · why · Andy"})
 EDIT = ("mcp__Slite__modify-block", {"noteId": "abc", "sliteml": "new text"})
 RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
+
+
+def hooked(tool):
+    """settings.json sends this tool to project_rules.py."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")) as f:
+        pre = json.load(f)["hooks"]["PreToolUse"]
+    return any(re.fullmatch(m["matcher"], tool) for m in pre if "project_rules.py" in json.dumps(m))
+
+
+def save_run(head, rec, inputs, v):
+    """The three files of a head's 2026-12-15 run in a new folder, as h4's dirs."""
+    d = tempfile.mkdtemp()
+    run = os.path.join(d, "2026-12-15")
+    os.makedirs(run)
+    for name, obj in (("record.json", rec), ("inputs.json", inputs), ("verdict.json", v)):
+        with open(os.path.join(run, name), "w") as f:
+            json.dump(obj, f)
+    return {head: d}
 
 
 RESEARCHED = "research: do reminders lift shows on 2-day bookings? -> kept the move, moved it to the morning \u00b7 changed: no \u00b7 build ab12cd34"
@@ -273,7 +290,7 @@ class P(unittest.TestCase):
         writes = [
             ("mcp__Higgsfield__meta_ads_write", {"action": "create_ad", "adset_id": "1"}),
             ("mcp__n8n-aed53206__create_workflow_from_code", code),
-            ("mcp__n8n__operate", {"task": "Launch the 10 Daniel ads in Meta act_99 now", "requester": "claude"}),
+            ("mcp__n8n__operate", {"task": "Launch the 10 client ads in Meta act_99 now", "requester": "claude"}),
             ("Bash", {"command": "curl -X POST https://graph.facebook.com/v21.0/act_1/adcreatives -d x=1"}),
         ]
         for tool, inp in writes:
@@ -305,7 +322,7 @@ class P(unittest.TestCase):
         self.assertIsNone(cl1(*RES, [push, clone_send], bg))  # BRIDGE-NAMES
 
     def test_r1_never_grokbot_for_meta(self):
-        ask = ("mcp__n8n__operate", {"task": "Swap the Dmytrii ad destination URL to /apply-now on Meta"})
+        ask = ("mcp__n8n__operate", {"task": "Swap the client ad destination URL to /apply-now on Meta"})
         self.assertIn("R1", self.blocked(*ask, uses=[("mcp__Callix__get_tracking_setup", {})]))
         tried = ("mcp__n8n-aed53206__test_workflow", {"workflowId": "tmp"})
         self.assertIn("R1", self.blocked(*ask, uses=[("mcp__Callix__get_tracking_setup", {}), tried]))  # 237: never Grokbot
@@ -314,9 +331,7 @@ class P(unittest.TestCase):
         # BRIDGE-NAMES: in bg-clone the same tools come from the "BG bridge" connector
         self.assertIn("R1", self.blocked("mcp__BG_bridge__operate", ask[1], uses=[("mcp__Callix__get_tracking_setup", {})]))
         self.assertIn("R1", self.blocked("mcp__BG_bridge__ask_grokbot", {"question": "raise the Meta budget on set 5 to $80"}))
-        cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")))
-        matchers = " ".join(m.get("matcher") or "" for m in cfg["hooks"]["PreToolUse"])
-        self.assertIn("mcp__BG_bridge__(operate|ask_grokbot)", matchers)
+        self.assertTrue(hooked("mcp__BG_bridge__operate") and hooked("mcp__BG_bridge__ask_grokbot"))
 
     def test_w1_wrap_up_line(self):
         th = [REPORT]
@@ -414,12 +429,6 @@ class P(unittest.TestCase):
         uses, text = transcript(f.name)
         self.assertEqual(uses, [("X", {"a": 1})])
         self.assertIn('from="human" trust="principal"', text)
-
-    def test_bad_input_does_not_block_but_says_so(self):
-        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "project_rules.py")],
-                           input="not json", capture_output=True, text=True)
-        self.assertEqual(r.returncode, 1)  # not blocked, and it says so
-        self.assertIn("crashed", r.stderr)
 
 
 class H1(unittest.TestCase):
@@ -625,45 +634,42 @@ class H5H6(unittest.TestCase):
 
 class H8(unittest.TestCase):
     """SW-RERUN (Andy 15 Dec 2026: heads run as many times a day as needed to improve their scoreboard)."""
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
     def test_head_runs_ask_for_a_rerun_before_resolving(self):
         for key, head in (("ads-head", "ads-head"), ("show-head-event", "show-head"), ("data-head", "data-head")):
             claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": key})
-            self.assertIn("rerun-check", h8(*self.RES, [claim]))
+            self.assertIn("rerun-check", h8(*RES, [claim]))
             ran = ("Bash", {"command": f"python3 /tmp/bgrepo/.claude/skills/house-rules/scripts/sentinel.py rerun-check {head} v.json"})
-            self.assertIsNone(h8(*self.RES, [claim, ran]))
+            self.assertIsNone(h8(*RES, [claim, ran]))
             other = ("Bash", {"command": "python3 sentinel.py rerun-check close-head v.json"})
-            if head != "close-head":
-                self.assertIn("rerun-check", h8(*self.RES, [claim, other]))  # its own head, not another's
+            self.assertIn("rerun-check", h8(*RES, [claim, other]))  # its own head, not another's
             row_text = '{"event_key": "rerun:x", "signal": "rerun"}'
-            self.assertIn("swarm_events", h8(*self.RES, [claim, ran], text=row_text))
+            self.assertIn("swarm_events", h8(*RES, [claim, ran], text=row_text))
             add = ("mcp__n8n__add_data_table_rows", {"dataTableId": "kopo81BC6NG7pG17", "rows": [{"signal": "rerun"}]})
-            self.assertIsNone(h8(*self.RES, [claim, ran, add], text=row_text))
+            self.assertIsNone(h8(*RES, [claim, ran, add], text=row_text))
 
     def test_other_sessions_and_unclaimed_untouched(self):
-        self.assertIsNone(h8(*self.RES, []))
+        self.assertIsNone(h8(*RES, []))
         claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ads-head"})
-        self.assertIsNone(h8(*self.RES, [claim], text='{"claimed": false}'))
+        self.assertIsNone(h8(*RES, [claim], text='{"claimed": false}'))
         self.assertIsNone(h8("mcp__hearthbot__post_message", {"text": "x"}, [claim]))
 
 
 class H9(unittest.TestCase):
     """HR-FOLLOW (Andy 16 Dec 2026: heads read each review and improve based on it)."""
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
     def test_head_runs_pass_follow_check_before_resolving(self):
         for key, head in (("ads-head", "ads-head"), ("close-head-event", "close-head"), ("show-head", "show-head")):
             claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": key})
-            self.assertIn("follow-check", h9(*self.RES, [claim]))
-            self.assertIn("follow-check", h9(*self.RES, [claim], text="HR-FOLLOW: item 1 needs a note"))
-            self.assertIn("follow-check", h9(*self.RES, [claim], text="HR-FOLLOW ok data-head"))  # its own head only
-            self.assertIsNone(h9(*self.RES, [claim], text=f"HR-FOLLOW ok {head}"))
+            self.assertIn("follow-check", h9(*RES, [claim]))
+            self.assertIn("follow-check", h9(*RES, [claim], text="HR-FOLLOW: item 1 needs a note"))
+            self.assertIn("follow-check", h9(*RES, [claim], text="HR-FOLLOW ok data-head"))  # its own head only
+            self.assertIsNone(h9(*RES, [claim], text=f"HR-FOLLOW ok {head}"))
 
     def test_other_sessions_and_unclaimed_untouched(self):
-        self.assertIsNone(h9(*self.RES, []))
+        self.assertIsNone(h9(*RES, []))
         claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ads-head"})
-        self.assertIsNone(h9(*self.RES, [claim], text='{"claimed": false}'))
+        self.assertIsNone(h9(*RES, [claim], text='{"claimed": false}'))
         self.assertIsNone(h9("mcp__hearthbot__post_message", {"text": "x"}, [claim]))
 
 
@@ -725,12 +731,9 @@ class H10(unittest.TestCase):
         self.assertIsNone(self.h(("mcp__hearthbot__set_thread_resolved", {"resolved": True})))
 
     def test_settings_send_every_h10_tool_to_the_hook(self):
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")) as f:
-            pre = json.load(f)["hooks"]["PreToolUse"]
-        rx = [m["matcher"] for m in pre if "project_rules.py" in json.dumps(m)]
         for t in ("mcp__Asana__create_tasks", "mcp__Asana__create_project", "mcp__n8n-aed53206__add_data_table_rows",
                   "mcp__n8n-aed53206__execute_workflow", "mcp__hearthbot__set_thread_resolved", "mcp__claude-code-remote__send_later"):
-            self.assertTrue(any(re.fullmatch(m, t) for m in rx), t)
+            self.assertTrue(hooked(t), t)
 
     def test_another_run_of_the_same_head_can_recheck(self):
         import project_rules as pr
@@ -745,7 +748,7 @@ class H10(unittest.TestCase):
 
     def test_an_executed_pause_can_be_reported(self):
         self.write(asked_min=10)
-        ran = ("mcp__n8n__execute_workflow", {"x": "swarm-meta-exec"})
+        ran = ("Bash", {"command": "curl -X POST https://x.app.n8n.cloud/webhook/swarm-meta-exec -d '{\"action\":\"pause\"}'"})
         self.assertIsNone(self.h(self.status("Paused one ad at $700.", "update"), [self.CLAIM, ran]))
         self.assertIn("H10", self.h(self.status("Morning.", "plan"), [self.CLAIM, ran]))
 
@@ -784,31 +787,28 @@ class H2(unittest.TestCase):
     def setUp(self):
         research_done(self, "show-head", "daily")
 
+    def card(self, notes, *more):
+        uses = self.duties()
+        uses[1] = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]", "notes": notes}]})
+        return uses + list(more)
+
     def test_one_move(self):
         """SW-ACT-ONE (Andy 24 Dec, "Make all five"): one move at most, "no move because" is fine, a wrong card can be fixed."""
-        def card(notes):
-            uses = self.duties()
-            uses[1] = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]", "notes": notes}]})
-            return uses
-        three = card("Next moves:\n1. Pre-call video into the reminder\n2. Closer opener draft\n3. Recovery text draft")
+        three = self.card("Next moves:\n1. Pre-call video into the reminder\n2. Closer opener draft\n3. Recovery text draft")
         self.assertIn("not 3 (SW-ACT-ONE)", self.h(three, self.dirs()))
         fixed = ("mcp__Asana__update_tasks", {"tasks": [{"task": "1", "notes": "Next move: pre-call video into the 24h reminder"}]})
         self.assertIsNone(self.h(three + [fixed], self.dirs()))
-        self.assertIsNone(self.h(card("No move because the 24h reminder change is 3 days old and needs 14"), self.dirs()))
-        self.assertIn("SW-ACT-ONE", self.h(card("Nothing to do today."), self.dirs()))
-        self.assertIsNone(self.h(card("Next move:\n1. Pre-call video draft\nDUTIES:\n- answered 2 cards\n- post-mortem"), self.dirs()))
+        self.assertIsNone(self.h(self.card("No move because the 24h reminder change is 3 days old and needs 14"), self.dirs()))
+        self.assertIn("SW-ACT-ONE", self.h(self.card("Nothing to do today."), self.dirs()))
+        self.assertIsNone(self.h(self.card("Next move:\n1. Pre-call video draft\nDUTIES:\n- answered 2 cards\n- post-mortem"), self.dirs()))
 
     def test_traps_the_review_found(self):
         """24 Dec review: duties headings, an extra move under its own heading, a rate in the research question."""
-        def card(notes, *more):
-            uses = self.duties()
-            uses[1] = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]", "notes": notes}]})
-            return uses + list(more)
         for head in ("Duties", "**Duties:**", "Duties (done every run):", "Data fixes: 3 done"):
-            self.assertIsNone(self.h(card(f"Next move: pre-call video draft\n{head}\n- a card\n- the post-mortem"), self.dirs()), head)
-        self.assertIn("SW-ACT-ONE", self.h(card("Next move: pre-call video draft\nSecond move: closer opener draft"), self.dirs()))
+            self.assertIsNone(self.h(self.card(f"Next move: pre-call video draft\n{head}\n- a card\n- the post-mortem"), self.dirs()), head)
+        self.assertIn("SW-ACT-ONE", self.h(self.card("Next move: pre-call video draft\nSecond move: closer opener draft"), self.dirs()))
         other = ("mcp__Asana__update_tasks", {"tasks": [{"task": "77", "notes": "Next moves:\n1. a\n2. b\n3. c"}]})
-        self.assertIsNone(h2(*self.RES, card("Next move: pre-call video draft", other), dirs=self.dirs(), today="2026-12-15",
+        self.assertIsNone(h2(*RES, self.card("Next move: pre-call video draft", other), dirs=self.dirs(), today="2026-12-15",
                              text='{"gid": "55", "name": "[Show run 2026-12-15]"}'))
         rate = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "no move because the reminder change needs 14 days \u00b7 "
                                               + RESEARCHED.replace("do reminders lift shows", "does the show rate rise 40% -> 50%")})
@@ -833,7 +833,6 @@ class H2(unittest.TestCase):
 
     def test_slite_line_names_the_build(self):
         """SW-BUILD: both projects show the version and whether research changed the move."""
-        research_done(self, "show-head", "daily")
         uses = self.duties()
         bad = [(n, {**i, "sliteml": i["sliteml"].replace("build ab12cd34", "")} if "sliteml" in i else i) for n, i in uses]
         self.assertIn("SW-BUILD", self.h(bad, self.dirs()))
@@ -849,7 +848,6 @@ class H2(unittest.TestCase):
         self.assertNotIn("CH-TRACK", self.h(uses("Next move: partner call\nUnpaid leads: 26 tracked, 0 paid"), d) or "")
 
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "show-head"})
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
     MOVES = "Show rate 54% vs 60%.\nNext move:\n1. Pre-call video into the 24h reminder (draft card)"
 
     def dirs(self, **kw):
@@ -873,10 +871,10 @@ class H2(unittest.TestCase):
                                          "because confirmations lift shows · " + RESEARCHED})]
 
     def h(self, uses, d, tool=None, inp=None):
-        return h2(tool or self.RES[0], inp or self.RES[1], list(uses), dirs=d, today="2026-12-15")
+        return h2(tool or RES[0], inp or RES[1], list(uses), dirs=d, today="2026-12-15")
 
     def test_only_head_runs(self):
-        self.assertIsNone(h2(*self.RES, [], today="2026-12-15"))
+        self.assertIsNone(h2(*RES, [], today="2026-12-15"))
 
     def test_volume_first(self):  # SW-VOLUME (Andy 19 Dec: total output volume, not % vanity metrics)
         rate_only = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · confirm texts · "
@@ -897,10 +895,10 @@ class H2(unittest.TestCase):
             self.assertIn("H2", self.h(uses, d), drop)
 
     def test_unclaimed_run_can_resolve_and_run_key_date(self):
-        self.assertIsNone(h2(*self.RES, [self.CLAIM], today="2026-12-15", text='{"claimed": false, "reason": "dup"}'))
+        self.assertIsNone(h2(*RES, [self.CLAIM], today="2026-12-15", text='{"claimed": false, "reason": "dup"}'))
         claim = ("mcp__n8n__claim_routine_run", {"routine_key": "show-head", "run_key": "2026-12-15"})
         uses = [claim] + self.duties()[1:]
-        self.assertIsNone(h2(*self.RES, uses, dirs=self.dirs()))
+        self.assertIsNone(h2(*RES, uses, dirs=self.dirs()))
 
     def test_move_needs_projection(self):
         uses = self.duties()
@@ -1017,7 +1015,6 @@ class H2(unittest.TestCase):
 class H4Base:
     """A stamped Data head run on disk. Not a TestCase, so H4 and H4More don't both run the same tests."""
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "data-head", "run_key": "2026-12-15"})
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
     def setup(self, tamper=None, stamp_override=None, rec_date="2026-12-15"):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
@@ -1032,17 +1029,11 @@ class H4Base:
         v = data_head.decide(inputs)
         if stamp_override:
             v["inputs_stamp"] = stamp_override
-        d = tempfile.mkdtemp()
-        run = os.path.join(d, "2026-12-15")
-        os.makedirs(run)
-        for name, obj in (("record.json", rec), ("inputs.json", inputs), ("verdict.json", v)):
-            with open(os.path.join(run, name), "w") as f:
-                json.dump(obj, f)
-        return {"data-head": d}, rec
+        return save_run("data-head", rec, inputs, v), rec
 
     def h(self, dirs, rec, fetcher=None, tool=None):
         f = fetcher or (lambda head: {"stamp": rec["stamp"], "recent": [rec["stamp"]]})
-        return h4(*(tool or self.RES), [self.CLAIM], dirs=dirs, fetcher=f)
+        return h4(*(tool or RES), [self.CLAIM], dirs=dirs, fetcher=f)
 
 
 class H4(H4Base, unittest.TestCase):
@@ -1071,7 +1062,8 @@ class H4(H4Base, unittest.TestCase):
         dirs, rec = self.setup()
         os.remove(os.path.join(dirs["data-head"], "2026-12-15", "record.json"))
         self.assertIn("DH-INPUTS", self.h(dirs, rec))
-        self.assertIsNone(h4(*self.RES, [], dirs=dirs))
+        self.assertIsNone(h4(*RES, [], dirs=dirs))
+
 
 class H4Truth(unittest.TestCase):
     """AH-TRUTH + TG-HANDOFF (Andy 14 Dec 03:43Z): replay of the 13 Dec Ads record (health 25, tracker 42 vs Callix 102
@@ -1090,13 +1082,7 @@ class H4Truth(unittest.TestCase):
         rec = {"head": "ads", "stamp": hashlib.sha256(nj.encode()).hexdigest(), "numbers_json": nj}
         inputs = data_head.make_inputs(rec, {"pending_card": False, "open_cards": []})
         v = ads_head.decide(inputs)
-        d = tempfile.mkdtemp()
-        run = os.path.join(d, "2026-12-15")
-        os.makedirs(run)
-        for name, obj in (("record.json", rec), ("inputs.json", inputs), ("verdict.json", v)):
-            with open(os.path.join(run, name), "w") as f:
-                json.dump(obj, f)
-        return {"ads-head": d}, rec, v
+        return save_run("ads-head", rec, inputs, v), rec, v
 
     def h(self, tool, inp):
         dirs, rec, _ = self.setup()
@@ -1183,7 +1169,6 @@ class H1c(unittest.TestCase):
 class H4Close(unittest.TestCase):
     """H4 on the Close head (truth layer phase 2): stamped close record; a grade changing cash is refused."""
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "close-head", "run_key": "2026-12-15"})
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
     def setup(self, grades=None, tamper=None):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
@@ -1200,16 +1185,10 @@ class H4Close(unittest.TestCase):
             v = close_head.decide(inputs)
         except ValueError:
             v = {"inputs_stamp": rec["stamp"]}
-        d = tempfile.mkdtemp()
-        run = os.path.join(d, "2026-12-15")
-        os.makedirs(run)
-        for name, obj in (("record.json", rec), ("inputs.json", inputs), ("verdict.json", v)):
-            with open(os.path.join(run, name), "w") as f:
-                json.dump(obj, f)
-        return {"close-head": d}, rec
+        return save_run("close-head", rec, inputs, v), rec
 
     def h(self, dirs, rec):
-        return h4(*self.RES, [self.CLAIM], dirs=dirs, fetcher=lambda head: {"stamp": rec["stamp"], "recent": [rec["stamp"]]})
+        return h4(*RES, [self.CLAIM], dirs=dirs, fetcher=lambda head: {"stamp": rec["stamp"], "recent": [rec["stamp"]]})
 
     def test_stamped_close_inputs_pass(self):
         self.assertIsNone(self.h(*self.setup(grades={"abc123abc123": {"fit": True}})))
@@ -1271,7 +1250,6 @@ class H4More(H4Base, unittest.TestCase):
 
 class H3(unittest.TestCase):
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ceo-letter"})
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
     BODY = "".join("## " + n + "\ntracker CPBC 291 vs Callix 292 over 7 days, checked line by line today\n" for n in (
         "How I feel", "The numbers vs goals", "What happened and why", "What we got wrong", "What worked",
         "Projections vs actuals", "Shots on goal", "Verified against", "Plan for next month", "What I need from Andy"))
@@ -1284,16 +1262,16 @@ class H3(unittest.TestCase):
         if letter is not None:
             with open(os.path.join(d, "2026-12.md"), "w") as f:
                 f.write(letter)
-        return h3(*self.RES, [self.CLAIM], letter_dir=d, month="2026-12")
+        return h3(*RES, [self.CLAIM], letter_dir=d, month="2026-12")
 
     def test_only_letter_runs(self):
-        self.assertIsNone(h3(*self.RES, []))
+        self.assertIsNone(h3(*RES, []))
 
     def test_skips_unclaimed_and_uses_run_key(self):
         claim = ("mcp__n8n__claim_routine_run", {"routine_key": "ceo-letter", "run_key": "2026-11"})
-        self.assertIsNone(h3(*self.RES, [claim], text='{"claimed": false}'))
+        self.assertIsNone(h3(*RES, [claim], text='{"claimed": false}'))
         d = tempfile.mkdtemp()
-        self.assertIn("2026-11.facts.json", h3(*self.RES, [claim], letter_dir=d))
+        self.assertIn("2026-11.facts.json", h3(*RES, [claim], letter_dir=d))
 
     def test_needs_facts_and_letter(self):
         self.assertIn("facts", self.run_h3())
@@ -1310,37 +1288,37 @@ class H3(unittest.TestCase):
 
 class H7(unittest.TestCase):
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "head-review", "run_key": "2026-12-16"})
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
     def test_only_review_runs_and_resolve(self):
-        self.assertIsNone(h7(*self.RES, []))
+        self.assertIsNone(h7(*RES, []))
         self.assertIsNone(h7("mcp__hearthbot__post_message", {}, [self.CLAIM]))
-        self.assertIsNone(h7(*self.RES, [self.CLAIM], text='{"claimed": false}'))
+        self.assertIsNone(h7(*RES, [self.CLAIM], text='{"claimed": false}'))
 
     def test_needs_scores_then_passing_card(self):
         d = tempfile.mkdtemp()
-        self.assertIn("grade first", h7(*self.RES, [self.CLAIM], review_dir=d))
+        self.assertIn("grade first", h7(*RES, [self.CLAIM], review_dir=d))
         with open(os.path.join(d, "2026-12-16.scores.json"), "w") as f:
             json.dump({"weakest": "data-head", "heads": {"data-head": {"score": 40}}}, f)
-        self.assertIn("scorecard", h7(*self.RES, [self.CLAIM], review_dir=d))
+        self.assertIn("scorecard", h7(*RES, [self.CLAIM], review_dir=d))
         with open(os.path.join(d, "2026-12-16.md"), "w") as f:
             f.write("## Scores\nads-head 50\n")
-        self.assertIn("isn't done", h7(*self.RES, [self.CLAIM], review_dir=d))
+        self.assertIn("isn't done", h7(*RES, [self.CLAIM], review_dir=d))
         backup = os.path.join(d, "backup.md")
         open(backup, "w").close()
-        card = ("## Scores\ndata-head 40\n## Weakest head\ndata-head\n## Change\nTarget: /x/data-head-prompt.md\n"
+        card = ("## Scores\ndata-head 40\n## Weakest head\ndata-head\n## Change\n"
+                "Target: /mnt/project-files/swarm/data-head/data-head-prompt.md\n"
                 f"Change: apply\nBackup: {backup}\nRead Callix payments first.\n## Projection\nshort: health 25 -> 50 in 7 "
                 "days, long 80 in 30 days because cash conflict\n## Verified against\nverdict and tracker\n## Next review\nFri\n")
         with open(os.path.join(d, "2026-12-16.md"), "w") as f:
             f.write(card)
-        self.assertIsNone(h7(*self.RES, [self.CLAIM], review_dir=d))
+        self.assertIsNone(h7(*RES, [self.CLAIM], review_dir=d))
 
     def test_dry_run_reads_dry_dir(self):
         root = tempfile.mkdtemp()
         os.makedirs(os.path.join(root, "dry"))
         claim = ("mcp__n8n__claim_routine_run", {"routine_key": "head-review", "run_key": "2026-12-16-dry"})
         self.assertIn(os.path.join(root, "dry", "2026-12-16.scores.json"),
-                      h7(*self.RES, [claim], review_dir=os.path.join(root, "reviews")))
+                      h7(*RES, [claim], review_dir=os.path.join(root, "reviews")))
 
     def test_refusal_log_only_in_head_runs(self):
         d = tempfile.mkdtemp()

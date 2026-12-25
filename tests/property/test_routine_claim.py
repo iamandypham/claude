@@ -4,18 +4,14 @@
 were told to go, so the Ads end-of-day note was posted twice. Every claim now re-reads the table after writing and only the
 lowest row id wins. The model below runs the live Code nodes under any order of the read, write and re-read steps.
 """
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import n8n_node  # noqa: E402
 
 WF = "tFRSj4ZSRRhghTyt"
 KEY = {"routine_key": "swarm-eod", "run_key": "2026-12-22"}
-needs_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
 
 
 class Claim:
@@ -54,7 +50,7 @@ def play(order, count):
     return table, [c.result for c in claims]
 
 
-@needs_node
+@n8n_node.needs_node
 class OneOwnerPerRun(unittest.TestCase):
     @settings(max_examples=120, deadline=None)
     @given(st.integers(1, 4), st.lists(st.integers(0, 3), max_size=14))
@@ -83,7 +79,3 @@ class OneOwnerPerRun(unittest.TestCase):
         c.table.clear()
         with self.assertRaisesRegex(RuntimeError, "not found on re-read"):
             c.advance(1_798_000_000_002)
-
-
-if __name__ == "__main__":
-    unittest.main()

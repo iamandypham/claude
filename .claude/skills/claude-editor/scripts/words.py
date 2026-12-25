@@ -3,7 +3,7 @@
 Usage: python3 words.py in.wav out.json [in2.wav out2.json ...] [model]     (model: medium.en unless named)
 Pass every file of a job in one call: the model is loaded once, not once per file.
 """
-import sys, wave, json
+import sys, subprocess, json
 
 
 def pairs(args):
@@ -22,7 +22,8 @@ def main(args):
     from faster_whisper import WhisperModel
     m = WhisperModel(name, device="cpu", compute_type="int8")
     for src, dst in todo:
-        with wave.open(src) as w: a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", src, "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], stdout=subprocess.PIPE, check=True).stdout
+        a = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768  # the model reads samples as 16 kHz mono
         segs, _ = m.transcribe(a, beam_size=5, word_timestamps=True)
         out = [{"w": x.word, "s": round(x.start, 2), "e": round(x.end, 2)} for s in segs for x in s.words]
         with open(dst, "w") as f: json.dump(out, f, indent=0)

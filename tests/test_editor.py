@@ -1,4 +1,4 @@
-"""claude-editor: brief/config validation and render self-check (replaces SKILL.md sections 2-4 prose)."""
+"""claude-editor: brief/config validation and render self-check."""
 import json
 import os
 import shutil
@@ -122,7 +122,7 @@ class Brief(unittest.TestCase):
     def test_example_config_passes(self):
         ex = json.load(open(os.path.join(SCRIPTS, "..", "examples", "louis-views-t1_v2.json")))
         brief = json.load(open(os.path.join(SCRIPTS, "..", "examples", "louis-views-t1_brief.json")))
-        self.assertEqual(validate(ex, brief)[0], [])
+        self.assertEqual(validate(ex, brief, base=os.path.join(SCRIPTS, "..", "examples"))[0], [])
 
     def test_build_cut_refuses_bad_config(self):
         d = tempfile.mkdtemp()

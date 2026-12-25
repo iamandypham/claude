@@ -3,7 +3,6 @@
 import datetime as dt
 import json
 import os
-import re
 import sys
 import tempfile
 import unittest
@@ -150,7 +149,7 @@ class Examples(unittest.TestCase):
         return g.ex1(g.CARD, card(q, "Yes", "No", see_more=text))
 
     def test_email_and_ad_copy_cards(self):
-        for q in ("Turn on Daniel's two abandoned-checkout emails now?", "Turn on Daniel's two plain checkout emails now?",
+        for q in ("Turn on Alex's two abandoned-checkout emails now?", "Turn on Alex's two plain checkout emails now?",
                   "Approve the January email to 35 leads?", "Turn the welcome emails on?"):
             self.assertIn("EX1", self.go(q), q)
             self.assertIsNone(self.go(q, self.GOOD), q)
@@ -176,7 +175,7 @@ class Examples(unittest.TestCase):
         for t in ("Examples: a1, b1, c1. Jeremy: approved. Inbox: not Primary, 4 of 5 in Promotions.", "Examples: none, not done, skipped. Jeremy: approved. Inbox: Primary 5 of 5.",
                   "Examples: a1, b1, c1. Jeremy has not said anything. Inbox: Primary 5 of 5."):
             self.assertIn("EX1", self.go(q, t), t)
-        for q in ("Ready to activate Daniel's checkout emails?", "Schedule the holiday email for Friday?", "Turn on the welcome sequence?",
+        for q in ("Ready to activate Alex's checkout emails?", "Schedule the holiday email for Friday?", "Turn on the welcome sequence?",
                   "Send the newsletter now?", "Send this email to all 444 leads?"):
             self.assertIn("EX1", self.go(q) or "", q)
 
@@ -184,15 +183,15 @@ class Examples(unittest.TestCase):
         for q in ("Send me an email when the report is done?", "Use his work email for the login?", "Send the contract by email?",
                   "Turn on email notifications for new leads?", "Approve $50 a month for the email tool?", "Launch the new page on the email domain?",
                   "Run the inbox test on the checkout emails?", "Send the follow-up email to Mike?", "Enable email tracking on the page?", "Launch the email capture popup?",
-                  "Approve the plan and email Louis?", "Publish the page with a new headline?", "Run the ad with the shorter script for 3 more days?", "Send Daniel a copy of every checkout-email reply?", "Who should answer replies to Daniel's checkout emails?",
+                  "Approve the plan and email Louis?", "Publish the page with a new headline?", "Run the ad with the shorter script for 3 more days?", "Send Alex a copy of every checkout-email reply?", "Who should answer replies to Alex's checkout emails?",
                   "Keep both ads running now that the numbers match?", "Load the lighter Ad 1 into Meta now?",
-                  "Send the Wednesday follow-up and hold the cold list?", "Send Dmytrii this reply about his new videos?",
+                  "Send the Wednesday follow-up and hold the cold list?", "Send Boris this reply about his new videos?",
                   "Turn off the old checkout emails?", "Pause the staircase static?"):
             self.assertIsNone(self.go(q), q)
 
 
 class Doer(unittest.TestCase):
-    ASK = "Create a new Callix key so Dmytrii's sales fill in hourly?"
+    ASK = "Create a new Callix key so Boris's sales fill in hourly?"
 
     def test_the_real_card_is_blocked(self):
         c = card(self.ASK, {"label": "Yes, make the key", "consequence": "New sales show within the hour."}, "No, fill it by hand",
@@ -216,7 +215,7 @@ class Doer(unittest.TestCase):
         self.assertIn("KY2", g.ky2(g.CARD, card("Fix it?", "Use the browser", see_more="Claude logs in to Callix and copies the token.")))
         self.assertIn("KY2", g.ky2(g.CARD, card("Fix it?", "Yes, reconnect it", see_more="I log in on the Mac mini and paste the token.")))
         for ok in (card("Reconnect it?", "Yes, OpenClaw signs in", see_more="I'll save it to Slite when done. I'll log the change."),
-                   card("Reconnect it?", "Dmytrii signs in", "No")):
+                   card("Reconnect it?", "Boris signs in", "No")):
             self.assertIsNone(g.ky2(g.CARD, ok))
         self.assertIsNone(g.ky2(g.CARD, card("New key?", "You make the key", see_more="I can't create it, so you paste it.")))
 
@@ -243,7 +242,7 @@ class Keys(unittest.TestCase):
                   "_Registry!U:V", "_Registry!R48C5", "_Registry!D:Z", "_Registry!1:48", "_Registry_HT!A:D", "Form Responses 1!D2", "_registry!e2"):
             self.assertIn("KY1", self.get(r) or "", r)
         for r in ("_Registry!A1:Z1", "_Registry!1:1", "_Registry!A:B", "_Registry!D2:D99", "_Registry!F2:T99", "_Registry!V:V", "_Registry_HT!D:F",
-                  "★ Dashboard!A1:Z99", "Daniel"):
+                  "★ Dashboard!A1:Z99", "Alex"):
             self.assertIsNone(self.get(r), r)
         self.assertIsNone(self.get("_Registry", sid="z" * 44))
 
@@ -291,14 +290,12 @@ class ConnectorNames(unittest.TestCase):
         return got[1]
 
     def test_settings_send_both_names(self):
-        with open(os.path.join(HERE, "..", "settings.json")) as f:
-            rx = [m["matcher"] for m in json.load(f)["hooks"]["PreToolUse"] if "project_rules.py" in json.dumps(m)]
         for p in self.NAMES:
             for t in ("create_workflow_from_code", "update_workflow", "publish_workflow", "restore_workflow_version", "execute_workflow",
                       "test_workflow", "get_workflow_execution", "add_data_table_rows"):
-                self.assertTrue(any(re.fullmatch(m, p + t) for m in rx), p + t)
+                self.assertTrue(test_project_rules.hooked(p + t), p + t)
             for t in ("search_workflows", "get_data_table_rows", "get_workflow_details", "claim_routine_run"):
-                self.assertFalse(any(re.fullmatch(m, p + t) for m in rx), p + t)
+                self.assertFalse(test_project_rules.hooked(p + t), p + t)
 
     def test_blocks(self):
         callix = ("mcp__Callix_io__get_tracking_setup", {})
@@ -319,12 +316,10 @@ class ConnectorNames(unittest.TestCase):
     def test_bridge_tools_named_n8n_get_no_workflow_rule(self):
         # BG Marketing's bridge and Grokbot server is "n8n" too: only the listed n8n tool names may match
         rx = [pr.BUILD_TOOLS, pr.N8N_ANY, pr.N8N_RUN, pr.LIVE_WRITE, pr.DC1_TOOLS, pr.H10_ONLY, g.N8N_WRITE, g.N8N_START, g.N8N_READ]
-        with open(os.path.join(HERE, "..", "settings.json")) as f:
-            wired = [m["matcher"] for m in json.load(f)["hooks"]["PreToolUse"] if "project_rules.py" in json.dumps(m)]
         for t in ("send_to_claude_project", "answer_claude_bridge_request", "list_claude_bridge_requests", "get_claude_bridge_reply",
                   "claim_routine_run", "list_grokbot_jobs", "get_grokbot_reply", "kb_question", "research"):
             tool = "mcp__n8n__" + t
-            self.assertFalse(any(r.match(tool) for r in rx) or any(re.fullmatch(m, tool) for m in wired), t)
+            self.assertFalse(any(r.match(tool) for r in rx) or test_project_rules.hooked(tool), t)
             self.assertIsNone(pr.check(tool, {"task": "validate_pixel, publish_workflow, act_%s/ads" % ACT, "action": "claim"}, [], ""), t)
 
     def test_a_scheduled_run_does_its_normal_n8n_work(self):
@@ -338,13 +333,10 @@ class ConnectorNames(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
     def test_settings_send_the_tools_here(self):
-        with open(os.path.join(HERE, "..", "settings.json")) as f:
-            pre = json.load(f)["hooks"]["PreToolUse"]
-        rx = [m["matcher"] for m in pre if "project_rules.py" in json.dumps(m)]
         for t in ("mcp__Google_Sheets__get_values", "mcp__Google_Sheets__get_spreadsheet", "mcp__Google_Drive__read_file_content",
                   "mcp__Google_Drive__download_file_content", "mcp__n8n-aed53206__get_workflow_execution", MAKE, RUN, g.CARD, "Bash",
                   "mcp__Higgsfield__meta_ads_write", "mcp__Asana__create_tasks"):
-            self.assertTrue(any(re.fullmatch(m, t) for m in rx), t)
+            self.assertTrue(test_project_rules.hooked(t), t)
 
     def test_one_broken_guard_leaves_the_rest(self):
         p3 = ("mcp__claude-code-remote__create_trigger", {"prompt": "x"})

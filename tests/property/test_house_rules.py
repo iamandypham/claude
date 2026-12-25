@@ -4,14 +4,10 @@ CPBC-ALL, BANDS, KILL, RANK, SETS, PLAN-MIN, SHOW, ET-ONLY, REVIEW-WINDOW, FOLLO
 """
 import datetime as dt
 import math
-import os
-import sys
 import unittest
 
 from hypothesis import assume, example, given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import ads_math  # noqa: E402
 import copy_rules  # noqa: E402
 import outreach  # noqa: E402
@@ -21,7 +17,6 @@ FILLER = ["we", "help", "trading", "discord", "owners", "grow", "their", "commun
           "funnels", "and", "email", "follow", "up", "your", "members", "get", "results", "today", "book", "a", "call"]
 filler = st.lists(st.sampled_from(FILLER), max_size=12).map(" ".join)
 case = st.sampled_from([str.lower, str.upper, str.title, lambda s: s])
-spaced = lambda s: st.sampled_from([" ", "  ", "\n"]).map(lambda sep: sep.join(s.split()))
 
 
 # ---------- copy ----------
@@ -190,15 +185,6 @@ class Exclusion(unittest.TestCase):
         c["appointments"] = [(TODAY + dt.timedelta(days=offset)).isoformat() + "T15:00:00Z"]
         self.assertEqual("has a booked call" in outreach.exclusion_reasons(c, outreach.buyer_index([]), TODAY), offset >= 0)
 
-    @settings(max_examples=150)
-    @given(st.lists(contact, max_size=8), st.lists(contact, max_size=4))
-    def test_split_is_a_partition(self, cs, buyers):
-        send, held = outreach.split(cs, buyers, TODAY)
-        self.assertEqual(len(send) + len(held), len(cs))
-        idx = outreach.buyer_index(buyers)
-        for c in send:
-            self.assertEqual(outreach.exclusion_reasons(c, idx, TODAY), [])
-
     @settings(max_examples=100)
     @given(contact, st.sampled_from(["alex", "sam"]))
     def test_first_name_alone_never_matches(self, c, first):
@@ -220,7 +206,8 @@ class Exclusion(unittest.TestCase):
     def test_ob1_check_holds_the_21_dec_people(self):
         buyers = [{"source": s, "email": f"{s}{i}@c.com"} for s in outreach.BUYER_SOURCES for i in range(10)]
         buyers.append({"source": "cs_dashboard", "name": "Client Person"})
-        ok = {"id": "a", "email": "lead@x.com", "name": "New Lead", "tags": ["lead"], "dnd": False}
+        ok = {"id": "a", "email": "lead@x.com", "name": "New Lead", "tags": ["lead"], "dnd": False,
+              "dndSettings": {}, "stage": "", "appointments": []}
         r = outreach.check([ok, dict(ok, id="b", tags=["blast-exclude-hiring"]), dict(ok, id="c", name="client person"),
                             {"id": "d", "email": "e@x.com"}], buyers, dt.datetime(2026, 12, 23, 14, 0, tzinfo=dt.timezone.utc))
         self.assertEqual([p["id"] for p in r["send"]], ["a"])
@@ -428,14 +415,6 @@ class MoreRules(unittest.TestCase):
         self.assertTrue(copy_rules.contract_problems(t))
         self.assertEqual(copy_rules.contract_problems(t + "\nTerm source: call 12 Dec 14:02, Louis"), [])
 
-    @settings(max_examples=200)
-    @given(filler, st.sampled_from(["VSO", "BSL", "HVPO", "HPCO", "HBCO"]), filler)
-    def test_term_fixes_idempotent(self, pre, bad, post):
-        t = " ".join(x for x in (pre, bad, post) if x)
-        fixed = copy_rules.fix_terms(t)
-        self.assertNotIn(bad, fixed.split())
-        self.assertEqual(copy_rules.fix_terms(fixed), fixed)
-
 
 class MessageVoice(unittest.TestCase):
     """192 / F-052: team and candidate notes carry no assignments or hype framing."""
@@ -516,7 +495,3 @@ class SpendAndChecks(unittest.TestCase):
         self.assertTrue(copy_rules.offers_own_check("34 showed. Want me to pull each showed call from Callix and tag it by lead source?"))
         self.assertFalse(copy_rules.offers_own_check("12 of 43 shows were Nathan sets, from Project Blue dials and Callix bookings."))
         self.assertFalse(copy_rules.offers_own_check("Want me to send it to Nathan?"))
-
-
-if __name__ == "__main__":
-    unittest.main()

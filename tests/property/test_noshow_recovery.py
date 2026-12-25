@@ -4,25 +4,18 @@ n8n NOrvG59OWR2mbZQ6. The follow-up was planned from our own log of the first te
 overnight still got it (found 23 Dec 2026). The gate now reads the booking's status in the same run, right before the send.
 """
 import datetime as dt
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import n8n_node  # noqa: E402
+from n8n_node import iso  # noqa: E402
 
 WF = "NOrvG59OWR2mbZQ6"
 H = 3_600_000
 START = int(dt.datetime(2026, 12, 23, 20, 0, tzinfo=dt.timezone.utc).timestamp() * 1000)  # 3 PM ET
 DUE = START + 19 * H  # next day 10 AM ET
 NOW = DUE + 5 * 60_000
-ready = unittest.skipUnless(n8n_node.node_available() and n8n_node.luxon_available(), "node.js or luxon not installed")
-
-
-def iso(ms):
-    return dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def appt(status="noshow", **extra):
@@ -50,7 +43,7 @@ def run(contact_appts, now=NOW, calendar=(), log=None, video="", messages=(), sl
     return n8n_node.run("return [(() => {" + n8n_node.code(WF, "Gate & Compose") + "})()];", nodes=nodes, now_ms=now)[0]
 
 
-@ready
+@n8n_node.needs_luxon
 class CorrectedNoShow(unittest.TestCase):
     def test_still_a_no_show_gets_the_same_text(self):
         r = run({"events": [appt()]})
@@ -93,7 +86,3 @@ class CorrectedNoShow(unittest.TestCase):
         for reply in ({"events": [a]}, {"events": []}):
             r = run(reply, now=now, calendar=[a], log=[], slots=(2, 20))
             self.assertEqual((r["step"], r["decision"]), ("L1", "SEND"))
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -4,19 +4,15 @@ n8n xou9RgprQYiIc1Ge posts due follow-up texts to the sales team; closers send t
 due, cancelled or already posted, never leaks a phone or email, and never goes over one Discord message.
 """
 import datetime as dt
-import os
-import sys
 import unittest
 from zoneinfo import ZoneInfo
 
 from hypothesis import given, settings, strategies as st
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import n8n_node  # noqa: E402
 
 WF = "xou9RgprQYiIc1Ge"
 MON = dt.date(2026, 12, 28)
-ready = unittest.skipUnless(n8n_node.node_available() and n8n_node.luxon_available(), "node.js or luxon not installed")
 
 
 def row(i, **kw):
@@ -34,7 +30,7 @@ def post(out):
     return next((o for o in out if o["kind"] == "post"), None)
 
 
-@ready
+@n8n_node.needs_luxon
 class Reminder(unittest.TestCase):
     @settings(max_examples=60, deadline=None)
     @given(st.lists(st.tuples(st.integers(1, 6), st.integers(-3, 5), st.sampled_from(["queued", "cancelled", "posted", "blocked", "stopped"]),
@@ -99,7 +95,3 @@ class Reminder(unittest.TestCase):
         self.assertEqual([(o["row_id"], o["status"]) for o in out], [(3, "posted"), (5, "posted")])
         with self.assertRaises(RuntimeError):
             n8n_node.run(js, nodes=nodes, input_items=[{"message": "failed"}])
-
-
-if __name__ == "__main__":
-    unittest.main()

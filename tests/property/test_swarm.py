@@ -2,14 +2,10 @@
 Rule ids: SW-ACT-ONE, SW-RESEARCH, SW-ACT-SCALE, SW-ACT-DRAFT, SW-JOINT, SW-CARD, SW-KPI, SW-ROAS, SW-STUCK, SH-RATE, SH-SET, SH-UNKNOWN, SH-ANDY, SH-PM.
 """
 import datetime as dt
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import show_head  # noqa: E402
 import swarm  # noqa: E402
 
@@ -188,9 +184,10 @@ class PostMortem(unittest.TestCase):
         s = show_head.pm_summary(pm)
         self.assertEqual(sum(s["counts"].values()), len(calls))
         n_s, n_n, n_x = (sum(c["outcome"] == o for c in calls) for o in ("showed", "no-show", "cancelled"))
-        self.assertEqual(s["show_rate"], None if n_s + n_n + n_x == 0 else round(n_s / (n_s + n_n + n_x), 4))
+        due = n_s + n_n + n_x + sum(c["outcome"] == "moved" for c in calls)  # SR-2: a moved call counts as cancelled
+        self.assertEqual(s["show_rate"], None if due == 0 else round(n_s / due, 4))
         for split in ("by_set", "by_lead_time", "by_reply", "by_cause"):  # every decided call lands in exactly one group
-            self.assertEqual(sum(g["showed"] + g["no-show"] + g["cancelled"] for g in s[split].values()), n_s + n_n + n_x)
+            self.assertEqual(sum(g["showed"] + g["no-show"] + g["cancelled"] for g in s[split].values()), due)
         lead = sum(c["outcome"] == "cancelled" and show_head.PM_CANCEL_SOURCES[c["cancel_source"]] == "lead" for c in calls)
         self.assertEqual(s["cancels_by_owner"], {"lead": lead, "ours": n_x - lead})
         silent = [c for c in calls if c["outcome"] == "no-show" and not c["replied_after_booking"]]
@@ -452,7 +449,3 @@ class SwRead(unittest.TestCase):
     def test_every_head_seat_has_pages(self):
         for key, seat in swarm.MUST_READ_KEYS.items():
             assert swarm.MUST_READ[seat]
-
-
-if __name__ == "__main__":
-    unittest.main()

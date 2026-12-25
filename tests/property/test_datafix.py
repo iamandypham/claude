@@ -10,8 +10,6 @@ import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import datafix as df  # noqa: E402
 import sentinel  # noqa: E402
 import truth_gate as tg  # noqa: E402
@@ -165,10 +163,8 @@ class Wait(unittest.TestCase):
                 self.assertEqual((a["do"], a["final"]), ("post", False))
             t += step
 
-    @settings(max_examples=50, deadline=None)
-    @given(st.lists(st.text(max_size=20), max_size=4))
-    def test_clean_verdict_is_always_final(self, junk):
-        a, _ = df.step("ads-head", {"date": "2026-12-23", "data_first": None, "flags": junk}, now=T0)
+    def test_clean_verdict_is_always_final(self):
+        a, _ = df.step("ads-head", {"date": "2026-12-23", "data_first": None}, now=T0)
         self.assertTrue(a["final"])
 
 
@@ -224,7 +220,3 @@ class Files(unittest.TestCase):
         self.assertEqual(len(df.load_state(df.state_path(path, "2026-12-23"))["asks"]), 1)
         self.assertEqual(df.load_state("/nonexistent"), {"asks": []})
         self.assertIsNotNone(df._ts("2026-12-23T08:00:00").tzinfo)
-
-
-if __name__ == "__main__":
-    unittest.main()

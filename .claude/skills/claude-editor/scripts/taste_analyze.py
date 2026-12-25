@@ -20,7 +20,9 @@ dur = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=d
 
 # 2. audio
 import librosa
-y, sr = librosa.load(V, sr=22050, mono=True)
+WAV = os.path.join(D, 'window.wav')  # librosa 1.x cannot open mp4
+subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', V, '-ac', '1', '-ar', '22050', WAV], check=True)
+y, sr = librosa.load(WAV, sr=22050, mono=True)
 hop = 512
 rms = librosa.feature.rms(y=y, hop_length=hop)[0]; db = 20*np.log10(rms+1e-6)
 t_rms = librosa.frames_to_time(np.arange(len(rms)), sr=sr, hop_length=hop)
@@ -28,7 +30,6 @@ onset_env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop)
 onsets = librosa.onset.onset_detect(onset_envelope=onset_env, sr=sr, hop_length=hop, units='time', delta=0.25)
 tempo, beats = librosa.beat.beat_track(onset_envelope=onset_env, sr=sr, hop_length=hop, units='time')
 tempo = float(np.atleast_1d(tempo)[0])
-# percussive vs harmonic share near cut (music/sfx vs voice-ish)
 def mdb(a, b):
     m = (t_rms >= a) & (t_rms < b); return float(np.mean(db[m])) if m.any() else None
 rows = []
@@ -42,7 +43,6 @@ for c in cuts:
 lt = [(round(s), mdb(s, s+1)) for s in np.arange(0, dur, 1.0)]
 
 # 3. frames both sides of each cut (cap 48 cuts nearest the cite)
-cl = S if S else 0
 order = sorted(cuts, key=lambda c: abs(c + S - CITE))[:48]
 order.sort()
 from PIL import Image, ImageDraw
@@ -89,5 +89,5 @@ if js:
 open(os.path.join(D, 'transcript_window.txt'), 'w').write('\n'.join(tw))
 open(os.path.join(D, 'transcript_full.txt'), 'w').write('\n'.join(tf))
 json.dump(dict(window_start=S, duration=dur, cite=CITE, n_cuts=len(cuts), tempo=tempo, cuts=rows,
-               loudness_1s=lt, onsets=[round(o, 2) for o in onsets][:400]), open(os.path.join(D, 'analysis.json'), 'w'), indent=1)
+               loudness_1s=lt, onsets=[round(o, 2) for o in onsets]), open(os.path.join(D, 'analysis.json'), 'w'), indent=1)
 print(D, 'dur', round(dur), 'cuts', len(cuts), 'tempo', round(tempo), 'pairs', len(pairs), 'tw lines', len(tw))

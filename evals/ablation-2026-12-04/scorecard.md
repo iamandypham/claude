@@ -2,6 +2,7 @@
 
 Pre-registered in prereg.md (sha256 445dd592..., taken before the first counted run). Runners Sonnet 5.5 headless in fresh
 one-commit repos, no MCP; judge Opus 5.5, blind (task + rubric + diff only). All figures measured.
+Per-run results, the judge's reasons and the scripts as run are kept in `/mnt/project-files/meta/fix-all-2026-12-25/kept-test-results/ablation-2026-12-04/`.
 
 ## Medians (total /10) and the prune rule
 | task | A full | B domain | C minimal | rule A vs B | rule B vs C |
@@ -26,7 +27,9 @@ dream and long-task had no task: they keep their pruned text and are marked unte
   out of lessons.md and added an eval: the tool's enums and errors carried the format. C lost judge points twice
   for not asking Andy before treating a memory line as decided.
 - Leak: editor A rep 1 read /mnt/project-files/creative-raw/.../HANDOFF-editing.md because the original SKILL.md names
-  it. Excluded and re-run (re-run: 9, no leak). No other run touched anything outside its own folder.
+  it. Excluded and re-run (re-run: 9, no leak). No other run read another run, the results or the project files,
+  but 8 of the 9 counted editor runs also used shared files under /tmp (/tmp/work, /tmp/w, /tmp/wk) and all runs shared one home
+  folder: fonts the excluded run installed there were found by editor C rep 1. No score is shown to have changed (corrected 25 Dec).
 
 ## Recurring failure modes, now code (not prose)
 - The judge flagged a wrong length or cut count in 5 of 9 counted editor runs (briefs written before the render said

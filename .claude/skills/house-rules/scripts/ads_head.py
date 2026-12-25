@@ -96,7 +96,6 @@ BREAK_EVEN = 454.0
 Q4_LINE = 400.0
 TARGET = 250.0
 SCALE_UP_BOOKINGS = swarm.MIN_SAMPLE["ads_scale_bookings"]  # SW-SAMPLE (was 5 until 19 Dec, Jeremy)
-SCALE_UP_STEP = 0.20
 TESTS_PER_WEEK = 5
 QUALITY_HELD = 4
 SCALE_OFF_READS = 3
@@ -127,7 +126,7 @@ def band(value):
 def gap(a, b):
     if a == b:
         return 0.0
-    if not a:
+    if not a or math.isinf(a) or math.isinf(b):
         return math.inf
     return abs(b - a) / abs(a)
 
@@ -161,9 +160,6 @@ FATIGUE_FREQ = 3.0
 FATIGUE_DRIFT = 1.5
 
 
-FRESH_KEYS = ("spend", "bookings", "meta_status")
-
-
 def lead_alarm(leads):
     """AH-ALARM-LEADS: (rule, why) or None. leads = Meta leads per day, oldest first."""
     leads = [int(n) for n in leads or []]
@@ -180,12 +176,11 @@ def lead_alarm(leads):
 def data_verified(inp):
     """AH-DATA: stamped by the n8n builder and fresh (spend <26h, bookings <6h, Meta read this run)."""
     fresh = inp.get("freshness") or {}
-    return bool(inp.get("_stamp")) and all(fresh.get(k) == "verified" for k in FRESH_KEYS)
+    return bool(inp.get("_stamp")) and all(fresh.get(k) == "verified" for k in truth_gate.FRESH_KEYS)
 
 
-def auto_700_ok(row, date, attribution_ok, inp=None):
+def auto_700_ok(row, date, attribution_ok, inp):
     """AH-AUTO-700 gate: (ok, reason). Every check must pass; otherwise the breach goes on the normal card."""
-    inp = inp or {}
     z = zero_booking_breach(row)
     if not z:
         return False, "no $700/0 breach"
@@ -266,10 +261,13 @@ def judge_test(row):
         return ("AH-R7-TEST", "extend", f"{bk} bookings at ${spend:,.0f}: one extension to $2,100")
     if cpbc(spend, bk) > CAP:
         return ("AH-R7-TEST", "pause", f"CPBC ${cpbc(spend, bk):,.0f} over $576 at ${spend:,.0f}")
+    if bk < TEST_JUDGE_BOOKINGS and spend > TEST_EXTENSION:
+        return ("AH-R7-TEST", "pause", f"{bk} bookings at ${spend:,.0f}: past the $2,100 extension")
     return None
 
 
 def decide(inp):
+    inp = dict(inp, **{k: {n: x for n, x in (inp.get(k) or {}).items() if x is not None} for k in ("tracker", "callix")})
     day = dt.date.fromisoformat(inp["date"])
     change_day = day.weekday() in CHANGE_DAYS
     r10 = R10_FROM <= day <= R10_TO
@@ -298,10 +296,13 @@ def decide(inp):
             continue
         if row["kind"] == "ad" and row.get("role") == "scale":
             f7, c7, c30 = row.get("frequency_7d"), row.get("cpbc_7d"), row.get("cpbc_30d")
+            if c7 is None:  # the builder's null = 0 bookings in 7d: the cost so far is the spend
+                c7 = row.get("spend_7d")
             tired = (f7 is not None and f7 >= FATIGUE_FREQ) or (
                 c7 is not None and c30 and row.get("bookings_30d", 0) >= 3 and c7 >= FATIGUE_DRIFT * c30)
             if tired:
-                add("AH-FATIGUE", row, "fatigue_swap", f"frequency {f7} / 7d CPBC {c7} vs 30d {c30}: swap in a fresh "
+                add("AH-FATIGUE", row, "fatigue_swap", f"frequency {f7} / 7d CPBC {row.get('cpbc_7d')} on "
+                    f"${row.get('spend_7d') or 0:,.0f} vs 30d {c30}: swap in a fresh "
                     "concept (allowed inside R10)")
                 handoff[-1]["projection"] = swarm.projection("fatigue_swap", row)
         if row.get("role") == "test":
@@ -327,13 +328,14 @@ def decide(inp):
                     blocked_raise_read.append(str(row["id"]))
                 continue  # proven but held (no $5K+ show, 3-day CPBC over $250, raised <24h ago, Christmas): no step
         if row.get("role") == "scale" and row["kind"] == "set":
-            c = cpbc(row.get("spend_14d", 0.0), row.get("bookings_14d", 0))
+            bk = row.get("bookings_14d", 0)
+            c = cpbc(row.get("spend_14d") or 0.0, max(bk, 1))  # 0 bookings: the cost so far is the spend
             if c > CAP:
                 reads = row.get("reads_over", 0) + 1
                 if reads >= SCALE_OFF_READS:
-                    add("AH-R5-SCALE", row, "pause", f"14d CPBC ${c:,.0f} over $576, read {reads} in a row")
+                    add("AH-R5-SCALE", row, "pause", f"14d CPBC ${c:,.0f} over $576 on {bk} booked, read {reads} in a row")
                 else:
-                    add("AH-R5-SCALE", row, "step_down_20", f"14d CPBC ${c:,.0f} over $576, read {reads}")
+                    add("AH-R5-SCALE", row, "step_down_20", f"14d CPBC ${c:,.0f} over $576 on {bk} booked, read {reads}")
                 continue
         for window in ("14d", "life"):
             spend, bk = row.get("spend_" + window), row.get("bookings_" + window)
@@ -360,13 +362,15 @@ def decide(inp):
 
     t, c = inp.get("tracker", {}), inp.get("callix", {})
     account = cpbc(t.get("spend_7d", 0.0), t.get("bookings_7d", 0))
-    if account > CAP:
+    if account > CAP and t.get("spend_7d"):
         flags.append("AH-ACCOUNT: 7d CPBC over $576")
     if c:
         c_cpbc = cpbc(c.get("spend_7d", 0.0), c.get("unique_bookers_7d", 0))
         if gap(t.get("spend_7d", 0.0), c.get("spend_7d", 0.0)) > GAP:
             flags.append("AH-VERIFY-SPEND10: Callix spend differs from tracker by over 10%")
-        if gap(account, c_cpbc) > GAP:
+        if "unique_bookers_7d" not in c:
+            flags.append("AH-VERIFY-MISSING: no booking count from Callix; numbers unverified")
+        elif gap(account, c_cpbc) > GAP:
             flags.append("AH-VERIFY-CPBC10: Callix CPBC differs from tracker by over 10%")
         if c.get("unlinked_payments", 0) > 0 or c.get("cash_7d", 0.0) > t.get("cash_7d", 0.0):
             flags.append("AH-VERIFY-CASH: Callix has cash the tracker lacks or an unlinked payment")
@@ -377,7 +381,10 @@ def decide(inp):
         flags.append("AH-VERIFY-MISSING: no Callix read; numbers unverified")
     if t.get("bookings_7d") and t.get("unknown_bookings_7d", 0) / t["bookings_7d"] > UNKNOWN_SHARE:
         flags.append("AH-VERIFY-UNKNOWN20: over 20% of bookings have no source")
-    alarm = lead_alarm(inp.get("leads_daily", []))
+    leads = inp.get("leads_daily") or []
+    if len(leads) < 6:
+        flags.append(f"AH-VOLUME: {len(leads)} of 6 days in leads_daily, so the lead drop alarm can't run (Data head)")
+    alarm = lead_alarm(leads)
     if alarm:
         flags.append(f"{alarm[0]}: {alarm[1]}")
     if conflicts:
@@ -417,6 +424,8 @@ def decide(inp):
     alarm_card = None
     if alarm:  # AH-ALARM-LEADS: after the truth gate on purpose; a lead drop is never held
         handoff.append({"rule": alarm[0], "id": "", "name": "lead volume", "action": "diagnose", "why": alarm[1]})
+        if "alarm_pending" not in inp:
+            flags.append("AH-ALARM-LEADS: context.json has no alarm_pending; no new card if an earlier alarm card is unanswered")
         if not inp.get("alarm_pending"):
             alarm_card = {"rule": alarm[0], "question": ALARM_QUESTION, "options": ALARM_OPTIONS, "recommended": 0,
                           "lines": [alarm[1] + f" [{alarm[0]}]",
@@ -426,7 +435,7 @@ def decide(inp):
     card = None
     if card_allowed:
         lines = [f"{b['name'] or b['id']} ({b['id']}): {b['why']} [{b['rule']}]" for b in breaches] + [
-            f"Not pausing {c['name'] or c['id']} ({c['id']}): tracker {c['tracker_bookings_14d']} vs Callix "
+            f"Held {c['blocked_action'].replace('_', ' ')} on {c['name'] or c['id']} ({c['id']}): tracker {c['tracker_bookings_14d']} vs Callix "
             f"{c['callix_bookings_14d']} bookings 14d; the Data head checks which is right [AH-DATA-BOOKID]"
             for c in conflicts]
         card = {"question": f"[Ads head] Pause {len(breaches)} per Ad Rules v1?",
@@ -435,7 +444,7 @@ def decide(inp):
         handoff += [dict(b, action="pause (change day)") for b in breaches]
     roas = None
     if "spend_mtd" in t:  # SW-CASH: reconcile tracker cash with Callix (and Whop/Stripe) before pace uses it
-        cash = swarm.cash_mtd(t.get("cash_mtd", 0.0), inp.get("callix", {}).get("cash_mtd"), inp.get("other_cash_mtd"))
+        cash = swarm.cash_mtd(t.get("cash_mtd", 0.0), (inp.get("callix") or {}).get("cash_mtd"), inp.get("other_cash_mtd"))
         # DH-MONTHCASH: both cash_mtd values are DFY deals closed this month + first purchases from ads (Andy 14 Dec 04:18Z); backend cash is shown, never counted.
         roas = {**swarm.roas_status(cash["cash"], t["spend_mtd"]), "cash": cash,
                 "backend_cash_mtd": (inp.get("callix") or {}).get("backend_cash_mtd")}
@@ -443,9 +452,8 @@ def decide(inp):
             flags.append(f"AH-CASH-RECONCILE: {cash['source']} shows ${cash['gap']:,.0f} more cash than the tracker MTD")
         elif cash["reconcile"]:
             flags.append("AH-CASH-RECONCILE: another source shows 10%+ less cash than the tracker MTD")
-    tr = inp.get("tracker") or {}
-    volume = {"cash_7d": tr.get("cash_7d"), "showed_7d": inp.get("showed_7d"), "bookings_7d": tr.get("bookings_7d"),
-              "window": tr.get("window"), "source": "tracker (cash: DFY closes + ad first purchases)"}
+    volume = {"cash_7d": t.get("cash_7d"), "showed_7d": inp.get("showed_7d"), "bookings_7d": t.get("bookings_7d"),
+              "window": t.get("window"), "source": "tracker (cash: DFY closes + ad first purchases)"}
     for k in ("cash_7d", "showed_7d", "bookings_7d"):
         if volume[k] is None:
             flags.append(f"AH-VOLUME: no {k} in the ads inputs; the builder adds it (Data head), no guess")
@@ -456,10 +464,9 @@ def decide(inp):
         hist = swarm.volume_history(RUNS_DIR, inp["date"], _run_cash) if inp.get("_head") in ("ads", "ads-head") else []
     research = swarm.stuck("ads-head", hist, inp.get("changes", []), inp["date"],
                            current=volume["cash_7d"])  # SW-STUCK-NOW on cash (AH-VOLUME)
-    actions = ["read", "handoff", "scoreboard"] + (["card", "pause_on_tap"] if card_allowed else []) + (["alarm_card"] if alarm_card else [])
     return {
         "date": inp["date"], "weekday": day.strftime("%a"), "change_day": change_day, "r10_window": r10,
-        "allowed_actions": actions, "card_allowed": card_allowed, "card": card, "alarm_card": alarm_card, "pending_card": pending,
+        "card_allowed": card_allowed, "card": card, "alarm_card": alarm_card, "pending_card": pending,
         "head": "ads-head", "run_card": f"[Ads run {inp['date']}]", "inputs_stamp": inp.get("_stamp"),
         "must_answer": [str(c["gid"]) for c in inp.get("inbound", [])],
         "research_required": research, "roas": roas, "memory_pages": [swarm.MEMORY["ads-head"], swarm.MEMORY["shared"]],
@@ -469,7 +476,6 @@ def decide(inp):
         "breaches": breaches, "book_conflicts": conflicts, "auto_pause": auto, "handoff": handoff, "ranking": ranking, "approaching": approaching, "flags": flags,
         "volume": volume,
         "account": {"cpbc_7d": None if math.isinf(account) else round(account, 2), "band": band(account),
-                    "headline_source": "tracker",
                     "callix_cpbc_7d": None if c_cpbc is None or math.isinf(c_cpbc) else round(c_cpbc, 2)},
     }
 

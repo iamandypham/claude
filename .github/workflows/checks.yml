@@ -33,8 +33,14 @@ jobs:
             tar -xJf /tmp/ffmpeg.tar.xz -C "$HOME/ffmpeg" --strip-components=2 --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'
             echo "$HOME/ffmpeg" >> "$GITHUB_PATH"
           }
+          get_browser() {  # for the tests that open a page; without it they skip
+            npm install --prefix "$HOME/pw" --no-audit --no-fund playwright@1.63.0
+            "$HOME/pw/node_modules/.bin/playwright" install --only-shell chromium
+            echo "NODE_PATH=$HOME/pw/node_modules" >> "$GITHUB_ENV"
+          }
           get_ffmpeg & a=$!
           pip install -q -r tests/requirements.txt & b=$!
           npm install --prefix tests --no-audit --no-fund & c=$!
-          wait $a; wait $b; wait $c
+          get_browser & d=$!
+          wait $a; wait $b; wait $c; wait $d
       - run: sh tools/check.sh

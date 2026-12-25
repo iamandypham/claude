@@ -4,20 +4,15 @@
 answer, and about ten of them posted the same note. Plain "saved, no reply needed" answers now wake nobody and are not listed;
 for the rest a session claims the answer first (one winner per claim: test_routine_claim).
 """
-import datetime
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import n8n_node  # noqa: E402
 
 WF = "BTl9hMfie6XhNBjm"
 NOW = 1_798_128_000_000
 THREAD = "cmsg_ZZTEST"
-needs_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
 # The 24 Dec burst, word for word. Only the second had an asking thread, and its request ended "No answer needed."
 BURST = [
     "Saved to memory as clone-dmytrii-warm-deals-dec24 plus an index line. The 4:30 PM ET check stays yours. No reply needed.",
@@ -45,13 +40,13 @@ def prep(r):
     return n8n_node.run(n8n_node.code(WF, "Prep Answer Out"), nodes={"Check Row": [dict(checked, row=r)]}, now_ms=NOW)[0]
 
 
-def listed(rows, open_rows=()):
-    base = {"for_project": "bg-marketing", "projects": ["bg-marketing", "bg-clone"]}
+def listed(rows, open_rows=(), project="bg-marketing"):
+    base = {"for_project": project, "projects": ["bg-marketing", "bg-clone"]}
     return n8n_node.run(n8n_node.code(WF, "Format List"), input_items=rows or [{}], now_ms=NOW,
                         nodes={"Normalize": [base], "Get Open Requests": list(open_rows) or [{}]})[0]
 
 
-@needs_node
+@n8n_node.needs_node
 class BridgeNotes(unittest.TestCase):
     def test_the_24_dec_burst_wakes_nobody_and_lists_nothing(self):
         rows = [row(a, n=i, thread=THREAD if i == 1 else "", task="Backups stay on. No answer needed." if i == 1 else "Save.")
@@ -107,17 +102,11 @@ class BridgeNotes(unittest.TestCase):
 HOUR = 3_600_000
 
 
-def stamp(ms):
-    return datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-
-
 def opened(ages_h, project="bg-marketing"):
     """The list a session reads, with open requests of these ages in hours: Format List, then Once Per Request."""
-    rows = [dict(row("", status="new", n=i), asked_at=stamp(NOW - int(a * HOUR)), answered_at=None) for i, a in enumerate(ages_h)]
-    base = {"for_project": project, "projects": ["bg-marketing", "bg-clone"]}
-    got = n8n_node.run(n8n_node.code(WF, "Format List"), input_items=[{}], now_ms=NOW,
-                       nodes={"Normalize": [base], "Get Open Requests": rows or [{}]})
-    return got[0], n8n_node.run(n8n_node.code(WF, "Once Per Request"), input_items=got, now_ms=NOW)[0]
+    rows = [dict(row("", status="new", n=i), asked_at=n8n_node.iso(NOW - int(a * HOUR), ".000"), answered_at=None) for i, a in enumerate(ages_h)]
+    got = listed([], rows, project)
+    return got, n8n_node.run(n8n_node.code(WF, "Once Per Request"), input_items=[got], now_ms=NOW)[0]
 
 
 def sent(to):
@@ -125,7 +114,7 @@ def sent(to):
     return n8n_node.run(n8n_node.code(WF, "Prep Send Out"), nodes={"Check Send": [r]}, now_ms=NOW)[0]["wake_text"]
 
 
-@needs_node
+@n8n_node.needs_node
 class OneRelay(unittest.TestCase):
     """BRIDGE-ONE-RELAY (dreaming 271): CB-20261223153624-8e7mn was passed to the coordinator about 11 times in 21 hours."""
 
@@ -150,7 +139,3 @@ class OneRelay(unittest.TestCase):
     def test_the_wake_text_uses_the_same_first_key(self):
         self.assertIn('run_key "CB-20261224000000-t0"', sent("bg-marketing"))
         self.assertNotIn("claim_routine_run", sent("bg-clone"))
-
-
-if __name__ == "__main__":
-    unittest.main()

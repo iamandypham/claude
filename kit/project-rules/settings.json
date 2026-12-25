@@ -32,7 +32,28 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/session_log.py\"; [ -f \"$f\" ] && exec python3 \"$f\"; echo \"rule not running, file missing: $f\" >&2; exit 1",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/session_log.py\"; [ -f \"$f\" ] && exec python3 \"$f\"; echo \"rule not running, file missing: $f\" >&2; exit 1",
+            "timeout": 10
+          }
+        ]
+      },
       {
         "hooks": [
           {

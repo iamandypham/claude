@@ -1,17 +1,16 @@
 """Research that counts what the maker really opened (Andy 24 Dec 2026: "finding numerically more sources especially using
 social media to research"). No network: every place is faked."""
 import contextlib
-import importlib.util
 import io
 import os
+import sys
 import tempfile
 import unittest
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-spec = importlib.util.spec_from_file_location("research", os.path.join(ROOT, ".claude/skills/research/scripts/research.py"))
-R = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(R)
+sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "research", "scripts"))
+import research as R  # noqa: E402
 PAGE = "<html><script>x()</script><h1>Why members leave</h1><p>" + "They stop reading the alerts &amp; go quiet. " * 20 + "</p></html>"
 
 
@@ -32,9 +31,7 @@ class Research(unittest.TestCase):
         os.environ["RESEARCH_RUNS"] = log = os.path.join(os.environ["RESEARCH_DIR"], "runs.jsonl")
         self.addCleanup(os.environ.pop, "RESEARCH_RUNS", None)
         ask, first = "do reminder texts lift shows on far bookings?", "add a reminder the morning of the call"
-        def cmd(*a):
-            code, out = self.run_(*a)
-            return code, out
+        cmd = self.run_
         self.assertEqual(cmd("done", "show-head", "kept the move after reading three", "--changed", "no")[0], 1)  # no start
         self.assertEqual(cmd("start", "show-head", "rerun", "reminders", "--first", first)[0], 1)  # not a question
         self.assertEqual(cmd("start", "show-head", "rerun", ask, "--first", first)[0], 0)

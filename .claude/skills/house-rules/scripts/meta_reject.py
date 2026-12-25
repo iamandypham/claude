@@ -34,6 +34,11 @@ def when(s):
     return t
 
 
+def seen(r):
+    """When we knew of it: a rejection logged after a check was not covered by it, whenever Meta made it."""
+    return when(r.get("logged_at") or r["at"])
+
+
 def store_path(store=None):
     return store or os.environ.get("META_REJECT_STORE") or STORE
 
@@ -46,11 +51,11 @@ def rows(store=None):
             for x in f:
                 try:
                     r = json.loads(x)
-                    when(r["at"]), acct(r["account"]), r["type"], r["type"] == "check" or r["ad_id"], r.get("policy")
+                    when(r["at"]), seen(r), acct(r["account"]), r["type"], r["type"] == "check" or r["ad_id"], r.get("policy")
                     out.append(r)
                 except (ValueError, KeyError, TypeError, AttributeError):
                     continue
-    except OSError:
+    except FileNotFoundError:
         pass
     return out
 
@@ -59,18 +64,18 @@ def open_rejections(store=None):
     """{account digits: newest rejection} for accounts whose newest rejection has no check after it."""
     last, checked = {}, {}
     for r in rows(store):
-        a, t = r["account"], when(r["at"])
+        a = r["account"]
         side = last if r["type"] == "rejection" else checked
-        if a not in side or t > when(side[a]["at"]):
+        if a not in side or seen(r) > seen(side[a]):
             side[a] = r
-    return {a: r for a, r in last.items() if a not in checked or when(checked[a]["at"]) <= when(r["at"])}
+    return {a: r for a, r in last.items() if a not in checked or seen(checked[a]) <= seen(r)}
 
 
 def problems(c):
     if not isinstance(c, dict):
         return ["the check must be a JSON object"]
     out = []
-    if not re.match(r"https://(transparency\.meta\.com|www\.facebook\.com|[\w.]*facebook\.com)/\S*(polic|standard|legal|ads)", str(c.get("policy_url") or "")):
+    if not re.match(r"https://(transparency\.meta\.com|([\w-]+\.)*facebook\.com)/[^\s?#]*(polic|standard|legal)", str(c.get("policy_url") or "")):
         out.append("policy_url must be the Meta policy page you read")
     if len(str(c.get("policy_says") or "")) < 20:
         out.append("policy_says: what the policy bans, in your words")
@@ -93,8 +98,9 @@ def problems(c):
 def add(row, store=None):
     p = store_path(store)
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    with open(p, "a+b") as f:
+        torn = f.tell() and f.seek(-1, os.SEEK_END) and f.read(1) != b"\n"  # a half-written last line must not swallow this row
+        f.write((b"\n" if torn else b"") + json.dumps(row, ensure_ascii=False).encode() + b"\n")
 
 
 def main(argv, store=None):
@@ -109,7 +115,8 @@ def main(argv, store=None):
             if "--again" not in rest and any(r["type"] == "rejection" and r["ad_id"] == ad for r in rows(store)):
                 print(f"already recorded: {ad}")
                 return 0
-            add({"type": "rejection", "account": a, "ad_id": ad, "policy": pol, "at": at.isoformat()}, store)
+            add({"type": "rejection", "account": a, "ad_id": ad, "policy": pol, "at": at.isoformat(),
+                 "logged_at": now.isoformat()}, store)
             print(f"recorded: act_{a} ad {ad}. The next ad on this account needs a policy check first.")
             return 0
         if cmd == "check" and len(argv) == 4:
@@ -130,7 +137,7 @@ def main(argv, store=None):
             print(f"{len(o)} account(s) need a check before the next ad")
             return 0
     except (ValueError, IndexError, OSError) as e:
-        print(f"not recorded: {e}")
+        print(f"{'log not read' if cmd == 'status' else 'not recorded'}: {e}")
         return 1
     print(__doc__.strip())
     return 2

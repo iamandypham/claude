@@ -7,15 +7,12 @@ import io
 import hashlib
 import json
 import os
-import sys
 import tempfile
 import unittest
 from unittest import mock
 
 from hypothesis import given, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import head_review as hr  # noqa: E402
 
 TODAY = "2026-12-18"
@@ -157,7 +154,7 @@ class Pick(unittest.TestCase):
         heads = hr.grade(TODAY, verdicts(spec), [], [])
         p = hr.pick(heads)
         scored = {h: v for h, v in heads.items() if v.get("score") is not None}
-        pool = {h: v for h, v in scored.items() if v["runs"] >= 2} or scored
+        pool = {h: v for h, v in scored.items() if v["runs"] >= (1 if h == "creative" else 2)} or scored
         self.assertEqual(heads[p["weakest"]]["score"], min(v["score"] for v in pool.values()))
 
     def test_not_due_head_has_no_score(self):
@@ -183,8 +180,8 @@ class Change(unittest.TestCase):
 
     def test_only_lines_in_decide(self):
         change = "Out:\n- fix the spend gap last\nIn:\n- fix unknown-source bookings first\n"
-        self.assertEqual(hr.classify("/x/data-head-prompt.md", change), "apply")
-        self.assertEqual(hr.classify("/x/data-head-prompt.md", change + "- then pause the set\n"), "propose")
+        self.assertEqual(hr.classify("/mnt/project-files/swarm/data-head/data-head-prompt.md", change), "apply")
+        self.assertEqual(hr.classify("/mnt/project-files/swarm/data-head/data-head-prompt.md", change + "- then pause the set\n"), "propose")
         self.assertEqual(hr.classify("/x/a.md", "In:\n- raise budget\nOut:\n- read GHL\n"), "propose")
 
     def test_code_is_pr_and_prompt_is_apply(self):
@@ -379,7 +376,3 @@ class Follow(unittest.TestCase):
                     json.dump({"date": day, "heads": {}}, f)
             self.assertEqual(hr.newest_briefs("2026-12-17", d)["date"], "2026-12-16")
             self.assertIsNone(hr.newest_briefs("2026-12-13", d))
-
-
-if __name__ == "__main__":
-    unittest.main()
