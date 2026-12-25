@@ -936,11 +936,13 @@ def _swarm():
     return swarm
 
 
+OPENS_PAGE = re.compile(r"^(WebFetch|Agent|Task)$|chrome__|browser|Virlo_AI__(raw_|analyze_|lookup_)|Jeremy_AI|n8n__research$", re.I)
+
+
 def seen_source(k, uses, text):
-    """A page noted with --via shows up in this session's own tools (their inputs or results), not only in research.py commands."""
+    """A page noted with --via was opened: a tool that opens pages got its link or id. A link in a search result was only listed."""
     parts = [p for p in re.split(r"[/?&=]", k.split("/", 1)[-1]) if len(p) > 4] or [k]
-    seen = "\n".join([x for x in (text or "").splitlines() if "research.py" not in x]
-                     + [json.dumps(i) for n, i in uses if n != "Bash"])
+    seen = "\n".join(json.dumps(i) for n, i in uses if OPENS_PAGE.search(n))
     return max(parts, key=len) in seen
 
 
@@ -965,7 +967,7 @@ def research_problem(head, kind, line, now=None, uses=(), text=""):
         return how
     fake = [k for k in last.get("via") or [] if not seen_source(k, uses, text)]
     if fake:
-        return (f"these noted pages were never opened in this run: {fake[:5]}. Open them, or note others, and run research.py done again "
+        return (f"these noted pages were only listed or never opened in this run: {fake[:5]}. Open each by its link (research.py read, WebFetch, browser), or note others, and run research.py done again "
                 "(SW-RESEARCH)")
     want = f"changed: {'yes' if last.get('changed') else 'no'}", f"build {last.get('build')}"
     if RESEARCH_LINE.search(line) and not all(w in line for w in want):
@@ -1041,7 +1043,7 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
                               for n, i in uses if n == "mcp__Asana__update_tasks") if t.strip()]
         problem = _swarm().moves_problem(texts[-1], v)
         if problem:
-            missing.append("on the run card, " + problem)
+            missing.append("on the run card, " + problem + f" (when you update the card, send its name too: '{name}')")
         if head == "close-head" and not re.search(r"Unpaid leads:\s*\d+ tracked", texts[-1]):
             missing.append("on the run card, the 'Unpaid leads: N tracked, ...' line that `close_head.py track` prints (CH-TRACK)")
     # the card's NAME, not its notes: a run card saying "DRAFTS: no new ones" is not a draft (dreaming 260, 22 Dec)
