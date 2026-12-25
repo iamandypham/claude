@@ -6,6 +6,7 @@ Usage: python3 tools/run_tests.py all [workers]    (no arguments prints this)
 One process for all of tests/ kept three of CI's four cores idle. New test files are found by name (tests/**/test_*.py,
 .claude/hooks/test_*.py, kit/project-rules/hooks/test_*.py), so nothing has to be listed here. A file that runs no tests
 fails, because Python's unittest exits 5 for that.
+SHARD=1/2 in the environment runs every second file: CI starts one machine per part. Without it, everything runs.
 """
 import glob
 import os
@@ -32,6 +33,14 @@ def suites(root=ROOT):
     return sorted(out, key=lambda s: SLOW.index(s[0]) if s[0] in SLOW else len(SLOW))
 
 
+def part(found, shard):
+    """The files machine k of n runs ("k/n"). Dealt out in turn from the slowest, so the parts take about as long."""
+    k, n = (int(x) for x in (shard or "1/1").split("/"))
+    if not 1 <= k <= n:
+        raise SystemExit(f"FAIL: SHARD={shard} is not k/n with k from 1 to n")
+    return found[k - 1::n]
+
+
 def run(suite, root=ROOT):
     t = time.time()
     r = subprocess.run([sys.executable] + suite[1], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -45,7 +54,7 @@ def main(argv, root=ROOT):
         return 2
     t, total, failed = time.time(), 0, []
     with ThreadPoolExecutor(int(argv[1]) if len(argv) > 1 else os.cpu_count() or 2) as pool:
-        for name, code, log, secs in pool.map(lambda s: run(s, root), suites(root)):
+        for name, code, log, secs in pool.map(lambda s: run(s, root), part(suites(root), os.environ.get("SHARD"))):
             n = sum(int(x) for x in re.findall(r"^Ran (\d+) tests?", log, re.M))
             total += n
             skipped = re.search(r"skipped=\d+", log)

@@ -5,6 +5,7 @@ import io
 import os
 import tempfile
 import unittest
+import unittest.mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location("run_tests", os.path.join(ROOT, "tools", "run_tests.py"))
@@ -21,7 +22,7 @@ class RunTests(unittest.TestCase):
                 with open(os.path.join(d, name), "w") as f:
                     f.write(body)
             out = io.StringIO()
-            with contextlib.redirect_stdout(out):
+            with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, SHARD=""):
                 code = R.main(["all", "2"], d)
             return code, out.getvalue()
 
@@ -35,6 +36,13 @@ class RunTests(unittest.TestCase):
 
     def test_a_file_with_no_tests_fails(self):
         self.assertEqual(self.go({"tests/test_empty.py": "x = 1\n"})[0], 1)
+
+    def test_the_parts_together_are_every_file_once(self):
+        found = R.suites()
+        for n in (1, 2, 3):
+            self.assertCountEqual([s for k in range(1, n + 1) for s in R.part(found, f"{k}/{n}")], found)
+        with self.assertRaises(SystemExit):
+            R.part(found, "3/2")
 
 
 if __name__ == "__main__":

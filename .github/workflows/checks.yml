@@ -3,6 +3,12 @@ on: [push, pull_request]
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
+    env:
+      SHARD: ${{ matrix.shard }}  # tools/run_tests.py runs this half of the test files
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
