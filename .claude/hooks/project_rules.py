@@ -28,7 +28,7 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       messaged in a session (Project Blue, Gmail send/forward, GHL conversation sends and workflow enrolments), each one
       must be on the "send" list of an outreach.py check from the last 24 h; a "held" person is always blocked; a GHL
       campaign schedule/send or a group enrolment needs a check that passed 50+ people first. Doesn't replace A1 or anyone's go. Not covered: sends made inside n8n.
-  C1  git commit: sh tools/check.sh must pass first (CLAUDE.md).
+  C1  git commit: sh tools/check.sh must pass first (CLAUDE.md), once per exact set of files (check_stamp.py).
   K2  post_message / edit_message saying something is missing, not created, never ran or at zero
       must name the check it rests on ("checked ...", a read-back, an execution id) or say
       "unchecked" (dreaming 190, Andy 10 Dec; Checked-claims rule; eval F-050).
@@ -1721,15 +1721,24 @@ def tc1(tool, inp, critic_dir=None):
     if not (files or inline or named or edits is not None):
         return None
     tc = _critic()
-    good = tc.passing(critic_dir)
+    print_of = {f: tc.fingerprint(f) for f in files}
+    ours = set(print_of.values()) | {tc.text_sha(c) for c in inline}
+    slugs = [(SLUG.search(b) or [None])[0] for b in named] + [inp.get("slug") if edits is not None else None]
+
+    def could_matter(r):  # everything below asks a record only about these files, ids and addresses
+        return bool(ours & set(tc.covered(r).values())) or any(
+            any(t in b for b in named) or any(s and s in t for s in slugs)
+            for t in r.get("target") or [] if isinstance(t, str))
+
+    good = tc.passing(critic_dir, could_matter)
     shas = {s for _, r in good for s in tc.covered(r).values()}
-    missing = [f for f in files if tc.fingerprint(f) not in shas]
+    missing = [f for f in files if print_of[f] not in shas]
     if missing and tool in ("mcp__hearthbot__post_message", "mcp__hearthbot__edit_message"):  # looking, not publishing (274)
-        for _, r in tc.showable({tc.fingerprint(f) for f in missing}, critic_dir):
+        for _, r in tc.showable({print_of[f] for f in missing}, critic_dir):
             w, o = tc.totals(r)
             if re.search(rf"(?<![$\d.]){o}( (out )?of \d\d)? against {w}\b(?![%.]\d|%)", str(inp.get("text") or "")):
                 shas |= set(tc.covered(r).values())
-        missing = [f for f in files if tc.fingerprint(f) not in shas]
+        missing = [f for f in files if print_of[f] not in shas]
     missing += ["the inline page content" for c in inline if tc.text_sha(c) not in shas]
     targets = [t for _, r in good for t in r.get("target") or [] if isinstance(t, str) and len(t) >= 6]
     for blob in named:
@@ -1951,7 +1960,14 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
         script = os.path.join(repo, "tools", "check.sh")
         if not os.path.exists(script):
             return None
-        r = run(["sh", script], cwd=repo, capture_output=True, text=True, timeout=280)
+        stamp = os.path.join(repo, "tools", "check_stamp.py")  # the same files just passed: same answer, no second wait
+        if os.path.exists(stamp) and subprocess.run([sys.executable, os.path.abspath(stamp), "fresh"], cwd=repo, capture_output=True).returncode == 0:
+            return None
+        try:
+            r = run(["sh", script], cwd=repo, capture_output=True, text=True, timeout=280)
+        except subprocess.TimeoutExpired:  # used to crash the hook, which let the commit through unchecked
+            return ("C1: sh tools/check.sh took over 280 s, so nothing was checked. Run it in the background, wait for it to pass, "
+                    "then commit: files that just passed are not checked again.")
         if r.returncode != 0:
             tail = (r.stdout + r.stderr).strip().splitlines()[-15:]
             return "C1: sh tools/check.sh failed; fix it before committing.\n" + "\n".join(tail)
