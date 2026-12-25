@@ -106,7 +106,7 @@ FOLLOW_STATUS = ("done", "held", "cant")
 FREEZE_UNTIL = "2027-01-11"  # HR-FREEZE: the first day changes are open again
 FROZEN = f"{HR_DIR}/frozen.json"  # {path: sha256} taken when the freeze began
 RESULT = re.compile(r"\b(payments?(?:_id)?|paid|showed|booking|booked)\b", re.I)
-PROOF_ID = re.compile(r"\brow \d+|\bpay_\w+|\b(ch|py|pi|in)_\w{8,}|\bpayment[ _]id[:= ]*\w{6,}", re.I)
+PROOF_ID = re.compile(r"\brow [A-Z]{0,2}\d+|\b(?=\w*\d)[a-z0-9]{28,}\b|\bpay_\w+|\b(ch|py|pi|in)_\w{8,}|\bpayment[ _]id[:= ]*\w{6,}", re.I)
 WEIGHTS = {"kpi": 35, "moves": 30, "reliability": 20, "data": 15}
 WINDOW = 7
 MIN_JUDGED = 3
@@ -394,8 +394,10 @@ def lint(text, scores, exists=os.path.exists):
             probs.append(f"'## Scores' must list {h}")
     ch = secs.get("Change", "")
     frozen = str(scores.get("date") or "") < FREEZE_UNTIL if scores.get("date") else False
-    if frozen and not re.search(r"^Breakage:(?=.*\d)\s*\S.{14,}", ch, re.M):  # HR-FREEZE
-        if not re.search(r"^Change:\s*none\b", ch, re.M | re.I) or FREEZE_UNTIL not in ch:
+    none = re.search(r"^Change:\s*none\b", ch, re.M | re.I) and FREEZE_UNTIL in ch
+    broke = re.search(r"^Breakage:(?=.*(\d{4}|\b\w*\d\w{7,}))\s*\S.{14,}", ch, re.M)  # names a date, run or id
+    if frozen and (none or not broke):  # HR-FREEZE
+        if not none:
             probs.append(f"HR-FREEZE: '## Change' must say 'Change: none' and 'Frozen until {FREEZE_UNTIL}'; only a breakage "
                          "may be fixed, with 'Breakage: <what broke, with the run or id>'")
         return probs + lint_rest(secs)

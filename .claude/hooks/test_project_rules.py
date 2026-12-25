@@ -822,6 +822,8 @@ class H2(unittest.TestCase):
         self.assertIsNone(self.h(uses, self.dirs()))
         research_done(self, "show-head", "daily", via=["reddit.com/r/sales/comments/1abcde/noshow_fix"])
         self.assertIn("never opened", self.h(self.duties(), self.dirs()))  # a made-up link
+        for n, i in (("WebSearch", {"query": "noshow_fix"}), ("mcp__Slite__append-blocks", {"noteId": "x", "sliteml": "noshow_fix"})):
+            self.assertIn("never opened", self.h(self.duties() + [(n, i)], self.dirs()))  # listed or typed is not opened
         self.assertIsNone(self.h(self.duties() + [("WebFetch", {"url": "https://www.reddit.com/r/sales/comments/1abcde/noshow_fix/"})], self.dirs()))
 
     def test_slite_line_names_the_build(self):

@@ -250,8 +250,12 @@ class Freeze(unittest.TestCase):
         change = change[:change.index("\n## ", 5)]
         none = GOOD.replace(change, "## Change\nChange: none\nFrozen until 2027-01-11\n")
         self.assertEqual(hr.lint(none, sc), [])
-        fix = GOOD.replace(change, "## Change\nBreakage: Data run 25 Dec crashed on a missing file\n")
+        fix = GOOD.replace(change, "## Change\nBreakage: Data run 2026-12-25 crashed on a missing file\n")
         self.assertEqual([p for p in hr.lint(fix, sc) if "HR-FREEZE" in p], [])
+        both = none.replace("Change: none\n", "Change: none\nBreakage: Data run 2026-12-25 crashed on a missing file\n")
+        self.assertEqual(hr.lint(both, sc), [])
+        idea = GOOD.replace(change, "## Change\nBreakage: the head could do 3 better moves a week\n")
+        self.assertTrue([p for p in hr.lint(idea, sc) if "HR-FREEZE" in p])
 
     def test_changed_prompt_is_found(self):
         d = tempfile.mkdtemp()
@@ -271,6 +275,7 @@ class Freeze(unittest.TestCase):
         for e, ok in (("tracker row 412: booking from S2", True), ("showed 23 Dec, row 398", True), ("CPBC fell to $241", False),
                       ("booked more", False), ("", False), (None, False), ("payment_id abc12345", True), ("no showed call yet, tracker row 12", False)):
             self.assertEqual(hr.proof_ok({"evidence": e}), ok, e)
+        self.assertTrue(hr.proof_ok({"evidence": "payment jd71abc4k2m9q8w7e6r5t4y3u2i1o0pz"}) and hr.proof_ok({"evidence": "booking, row A884"}))
         for day, ok in (("2026-12-23", True), ("2026-12-10", False)):  # a payment before the move doesn't prove it
             self.assertEqual(hr.proof_ok({"date": "2026-12-20", "evidence": f"payment pay_abc123 on {day}"}), ok)
 
