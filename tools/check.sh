@@ -5,6 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 python3 -c "import hypothesis" 2>/dev/null || { echo "FAIL: pip install -r tests/requirements.txt"; exit 1; }
 [ -d tests/node_modules/luxon ] || { echo "FAIL: npm install --prefix tests"; exit 1; }
+key=$(python3 tools/check_stamp.py key 2>/dev/null) || key=""
 python3 tools/lint_repo.py
 # The suites don't depend on each other, so they run side by side: hook C1 gives this script 280 s.
 logs=$(mktemp -d)
@@ -22,4 +23,6 @@ for t in tests weekday_check project_rules guard_rules plan_first read_first pm_
   cat "$logs/$t.log"
   [ "$(cat "$logs/$t.rc" 2>/dev/null)" = ok ] || { echo "FAIL: $t"; bad=1; }
 done
+# These exact files passed: hook C1 won't run it all again on commit.
+[ $bad = 0 ] && { python3 tools/check_stamp.py passed "$key" 2>/dev/null || true; }
 exit $bad
