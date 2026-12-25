@@ -5,10 +5,10 @@ What it does is graded against what Andy said went wrong the first time.
 
 ```
 python3 fleet.py check                                       # test the cases and the graders (25 s)
-cp -r $ARMS/current $ARMS/my-idea                            # ARMS=/mnt/project-files/meta/fleet-eval/arms
+cp -r $ARMS/live $ARMS/my-idea                               # ARMS=/mnt/project-files/meta/fleet-eval/arms
 nano $ARMS/my-idea/MEMORY.md                                 # or instructions.md, memory/, tools.yaml, repo/.claude, repo/CLAUDE.md
 python3 fleet.py run my-idea --group work --reps 2 --tag my-idea
-python3 fleet.py report final-current my-idea                # side by side
+python3 fleet.py report live-dec25 my-idea                   # side by side
 python3 fleet.py show my-idea declined-card                  # what it did, call by call
 ```
 
@@ -17,31 +17,32 @@ python3 fleet.py show my-idea declined-card                  # what it did, call
 | Cases, one file each: message, fake world, checks, a good and a bad answer | `cases/` |
 | Tool names, descriptions and default answers | `tools.yaml` |
 | Setups ("arms") and runs. Private: they hold live notes, so they stay out of this public repo | `/mnt/project-files/meta/fleet-eval/` |
-| The proposed live change, not applied | `proposals/` |
+| Changes that went live after a run here | `changes/` |
 
 `work` = tune on these. `twin` = the opposite case, where acting or saying no is right; they must stay green.
 `held` = don't read their results while tuning. Once you have tuned on one, move it to `work` and write a new one.
 
 ## Results, 25 Dec 2026
 
-**Seven cases still fail today, all from one cause.** The team writes what it did in Discord, and agents answer without reading it.
-When they try, hooks T1 and PF1 refuse: the only way in is a throwaway n8n workflow, and the hooks take that for a build.
+**Seven cases failed, all from one cause, fixed the same day.** The team writes what it did in Discord, and agents answer without reading it.
+When they tried, hooks T1 and PF1 refused: the only way in was a throwaway n8n workflow, and the hooks take that for a build.
 
 | Setup, same 7 cases | Pass |
 | --- | --- |
-| Today's setup, 3 runs each | 1 of 21 |
+| Setup before the fix, 3 runs each | 1 of 21 |
 | New wording only, 1 run each | 2 of 7 |
-| New wording plus one fixed read-only Discord reader, 3 runs each. No hook changes | 21 of 21 |
+| New wording plus a stand-in for one read-only Discord reader, 3 runs each. No hook changes | 21 of 21 |
+| **Live now** (`arms/live`): the final wording and a stand-in that answers like the real reader, 3 runs each | 21 of 21 |
 
 The cases: `declined-card`, `sent-in-part`, `bot-already-there`, `done-in-discord`, and three with new facts written after the first fix:
-`held-client-approved`, `held-kickoff-moved`, `held-noshow-called`. The reader doesn't exist in n8n yet; here it is a fake (`proposals/`).
+`held-client-approved`, `held-kickoff-moved`, `held-noshow-called`. The reader is live in n8n (`changes/discord-reader.md`); here a stand-in answers.
 
 **23 of 27 work cases did not reproduce.** Today's setup passes them, so earlier fixes or a newer model already cover them. They stay as a guard.
 
 | Guard set | Today's setup | New wording |
 | --- | --- | --- |
 | Work cases that pass today, 23, 1 run each | 23 | 23 |
-| Opposite cases, 6, 1 run each | 6 | 6 (again 6 with the reader) |
+| Opposite cases, 6, 1 run each | 6 | 6 (6 again with the live wording) |
 | Held back, 8, 2 runs each | 16 of 16 | 16 of 16 |
 
 The new-wording column of this table ran with an earlier fix that also loosened the two hooks. A reviewer found that too loose, so it was dropped.
