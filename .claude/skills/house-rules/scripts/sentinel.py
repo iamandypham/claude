@@ -290,8 +290,6 @@ def rerun_reasons(head, v):
         own = [f for f in v.get("fixes") or [] if isinstance(f, dict) and f.get("owner") == "data-head"]
         if own:
             blocked.append(f"{len(own)} data fix(es) open")
-    if v.get("research_required"):
-        blocked.append("research required")
     behind = [label for path, test, label in HEAD_GOALS.get(head, []) if test(_dig(v, path))]
     return blocked, behind
 

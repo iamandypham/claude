@@ -104,8 +104,9 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       question; a write may name only the verdict's pause targets, after the card was posted. The lead alarm
       card (verdict.alarm_card, AH-ALARM-LEADS; Andy 15 Dec "why is the ads head not doing anything about the no
       leads") passes whatever holds the pause card, with its exact question; it never enables a Meta write.
-  H2  (also SW-ACT, Andy 14 Dec "massive action": the run card lists MIN_MOVES "Next moves", never "nothing to do";
-      a DRAFT card needs a #marketing-team draft post linking the doc and the card)
+  H2  (also SW-ACT-ONE and SW-RESEARCH, Andy 24 Dec "make all five" + "use our research model in every single run": the run
+      card names one move at most or says why there is none; `research.py done` passed in this run, H6 too; a Close run
+      card carries the CH-TRACK "Unpaid leads:" line; a DRAFT card needs a #marketing-team draft post linking the doc and the card)
   H2  Swarm head runs finish their duties (Andy 14 Dec: heads assign each other tasks, research when stuck,
       "everything will be stored in Slite, so we never have to remake mistakes"). In a session that claimed
       routine_key ads-head, show-head or close-head, set_thread_resolved needs that day's verdict and: its run card
@@ -899,7 +900,9 @@ SEND_TOOLS = re.compile(r"^mcp__(Project_Blue__(send_message|send_group_message|
                         r"|Whop__(create_message|send_notification)|Tony_Kajabi__send_dm)$")
 REA_CMD = re.compile(r"setup_rea\.sh|\brea-video\b|\bvideomd\b|\bcapsule-cinema\b|\brea-agents\b")
 MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\b(data fix|fix data):\s*\S.{8,}"
-                       r"|\bhold\s+\S+.{0,40}\(truth gate\)", re.I | re.S)  # = swarm.MOVE_LINE (SW-ACT-NONE: "no move" is never a result)
+                       r"|\bhold\s+\S+.{0,40}\(truth gate\)|\bno move because\b\s*\S.{11,}", re.I | re.S)  # = swarm.MOVE_LINE
+RESEARCH_LINE = re.compile(r"\bresearch:\s*\S.{14,}", re.I | re.S)
+RESEARCH_HOURS = 12  # a head session's research counts for this long
 NOT_CLAIMED = re.compile(r'"claimed"\s*:\s*false')
 RESEARCH_TOOLS = re.compile(r"^(WebSearch|WebFetch|mcp__(Virlo_AI__(raw_transcript|analyze_video|raw_creator_videos"
                             r"|find_videos|raw_search)|n8n__research|n8n__scout_hooks))$")
@@ -933,6 +936,69 @@ def _swarm():
     return swarm
 
 
+def seen_source(k, uses, text):
+    """A page noted with --via shows up in this session's own tools (their inputs or results), not only in research.py commands."""
+    parts = [p for p in re.split(r"[/?&=]", k.split("/", 1)[-1]) if len(p) > 4] or [k]
+    seen = "\n".join([x for x in (text or "").splitlines() if "research.py" not in x]
+                     + [json.dumps(i) for n, i in uses if n != "Bash"])
+    return max(parts, key=len) in seen
+
+
+def research_problem(head, kind, line, now=None, uses=(), text=""):
+    """SW-RESEARCH: None when this machine's newest `research.py done` for the head covers this run, else what to do."""
+    how = (f"do this run's research (SW-RESEARCH): research.py start {head} {kind} \"<question?>\" --first \"<move you'd make now>\", "
+           f"then search/read/note, then research.py done {head} \"<what it changed>\" --changed yes|no "
+           "(.claude/skills/research/scripts)")
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    where = os.path.join(os.path.dirname(os.environ["RESEARCH_PASSES"]) if os.environ.get("RESEARCH_PASSES")
+                         else os.path.join(os.path.expanduser("~"), ".claude"), "research-runs.jsonl")  # = research.run_passes()
+    last = None
+    try:
+        with open(where, encoding="utf-8") as f:
+            for x in f:
+                r = json.loads(x) if x.strip() else {}
+                if r.get("head") == head and r.get("run") == kind:
+                    last = r
+        if not last or now - datetime.datetime.fromisoformat(last["at"]) > datetime.timedelta(hours=RESEARCH_HOURS):
+            return how
+    except (OSError, ValueError, KeyError, TypeError):
+        return how
+    fake = [k for k in last.get("via") or [] if not seen_source(k, uses, text)]
+    if fake:
+        return (f"these noted pages were never opened in this run: {fake[:5]}. Open them, or note others, and run research.py done again "
+                "(SW-RESEARCH)")
+    want = f"changed: {'yes' if last.get('changed') else 'no'}", f"build {last.get('build')}"
+    if RESEARCH_LINE.search(line) and not all(w in line for w in want):
+        return f"copy the whole research line that research.py done printed, with '{want[0]} \u00b7 {want[1]}' (SW-BUILD)"
+    if not RESEARCH_LINE.search(line):
+        return "put 'research: <question> -> <what it changed>' in the Slite line (SW-RESEARCH)"
+    if last.get("down") and re.search(r"\bprojection:", line, re.I):
+        return "research was down or fell short, so this run makes no new move: append a line with 'no move because research is down'"
+    return None
+
+
+def builder_down(head):
+    """DH-DOWN: the n8n builder can't be reached now, so a run may end without a verdict (same check as H4)."""
+    _swarm()
+    import data_head
+    try:
+        data_head.fetch(STAMP_HEADS[head][0])
+        return False
+    except Exception:
+        return True
+
+
+def card_text(tool_input, run_card):
+    """Notes of a run card created or corrected in this call, tags turned into lines."""
+    out = []
+    for t in tool_input.get("tasks") or [tool_input]:
+        if isinstance(t, dict):
+            notes = re.sub(r"<[^>]+>", "\n", re.sub(r"<li>", "\n- ", str(t.get("html_notes") or t.get("notes") or "")))
+            if run_card in json.dumps(t) or re.search(r"\bnext moves?\b|\bno move because\b", notes, re.I):
+                out.append(notes)
+    return "\n".join(out)
+
+
 def h2(tool, inp, uses, dirs=None, today=None, text=""):
     """H2: a swarm head run can't finish without its duties; Show head cards follow its verdict."""
     head, run_key = claim_of(uses, HEAD_DIRS)
@@ -951,6 +1017,8 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
         from zoneinfo import ZoneInfo
         today = datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
     v, path = load_verdict(head, today, dirs)
+    if v is None and not is_card and dirs is None and builder_down(head):
+        return None  # DH-DOWN: no record all run, so no verdict; the run card says so
     if v is None:
         return f"H2: no verdict for {today} at {path}. Run the head's script (check) first and act on its output."
     if is_card:
@@ -963,14 +1031,19 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
                  and v.get("run_card", "\0") in json.dumps(i)]
     if not run_cards:
         missing.append(f"post the run card {v.get('run_card')!r} in Swarm HQ")
-    else:  # SW-ACT-MIN / SW-ACT-NONE (massive action, Andy 14 Dec)
-        body = "\n".join(re.sub(r"<[^>]+>", "\n", re.sub(r"<li>", "\n- ", str(t.get("notes", "")) + "\n"
-                                                         + str(t.get("html_notes", ""))))
-                          for i in run_cards for t in (i.get("tasks") or [i]) if isinstance(t, dict)
-                          and v.get("run_card", "\0") in json.dumps(t))
-        problem = _swarm().moves_problem(head, body, v)
+    else:  # SW-ACT-ONE: the newest text of the card counts, so a wrong one can be corrected
+        name = v.get("run_card", "\0")
+        texts = [card_text(i, name) for i in run_cards]
+        def own(t):  # an update counts when it is to the run card: the create result shows its id beside its name
+            i = str(t.get("task") or t.get("task_id") or t.get("gid") or "")
+            return name in json.dumps(t, ensure_ascii=False) or not text or any(i and i in x and name in x for x in text.splitlines())
+        texts += [t for t in (card_text({"tasks": [x for x in i.get("tasks") or [i] if isinstance(x, dict) and own(x)] or [{}]}, name)
+                              for n, i in uses if n == "mcp__Asana__update_tasks") if t.strip()]
+        problem = _swarm().moves_problem(texts[-1], v)
         if problem:
             missing.append("on the run card, " + problem)
+        if head == "close-head" and not re.search(r"Unpaid leads:\s*\d+ tracked", texts[-1]):
+            missing.append("on the run card, the 'Unpaid leads: N tracked, ...' line that `close_head.py track` prints (CH-TRACK)")
     # the card's NAME, not its notes: a run card saying "DRAFTS: no new ones" is not a draft (dreaming 260, 22 Dec)
     drafts = [t for n, i in uses if n == "mcp__Asana__create_tasks" for t in (i.get("tasks") or [i])
               if isinstance(t, dict) and re.search(r"\bDRAFT\b", str(t.get("name") or ""))]
@@ -987,7 +1060,7 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
         missing.append(f"comment an answer on HQ cards {unanswered}")
     if v.get("research_required"):
         if not any(n.startswith("mcp__Jeremy_AI__send_message") for n, _ in uses) or \
-                not any(RESEARCH_TOOLS.match(n) or (n == "Bash" and REA_CMD.search(b)) for n, b in blobs):
+                not any(RESEARCH_TOOLS.match(n) or (n == "Bash" and (REA_CMD.search(b) or re.search(r"research\.py\W+(read|reviews)\b", b))) for n, b in blobs):
             missing.append("research (stuck: " + "; ".join(v["research_required"]) + "): ask Jeremy AI and study an outside "
                            "source on our business type (Hormozi, Ravi Abuvala, Jeremy Haynes, Cole Gordon or similar)")
     read = {i.get("noteId") for n, i in uses if n == "mcp__Slite__get-note"}
@@ -1000,11 +1073,16 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
         missing.append(f"append this run's line to Slite {pages[0]}")
     elif pages and not any(MOVE_LINE.search(t) for t in lines):
         missing.append("give every move a projection with reasoning in the Slite line (SW-PROJECT: 'projection: <metric> short "
-                       "<7-day number> long <30-day number> because <why>', or 'data fix: <what>'; never 'no move')")
+                       "<7-day number> long <30-day number> because <why>', 'data fix: <what>' or 'no move because <why>')")
+    elif pages and _swarm().line_problem(lines[-1]):
+        missing.append("in the Slite line, " + _swarm().line_problem(lines[-1]))
     elif pages:
-        vol = next((p for p in map(_swarm().volume_problem, lines) if p), None)
+        vol = _swarm().volume_problem(lines[-1])  # the newest line counts, so a wrong one can be corrected
         if vol:
             missing.append("in the Slite line, " + vol)
+    problem = research_problem(head, "daily", lines[-1] if lines else "", uses=uses, text=text)
+    if problem:
+        missing.append(problem)
     if v.get("postmortem_required"):  # SH-PM (Andy 15 Dec: showed vs no-show, why, by ad set, every day)
         problem = postmortem_problems(v.get("postmortem_path", ""), v.get("postmortem_day"))
         if problem:
@@ -1327,6 +1405,8 @@ def h6(tool, inp, uses, text=""):
         return "H6 (CH-SEND): the Close head never messages leads, clients or closers. Draft it on a card for Andy."
     if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
         return None
+    if any(n.endswith("add_data_table_rows") and re.search(r'"outcome": "stopped_kill_switch"', json.dumps(i)) for n, i in uses):
+        return None  # the swarm is switched off: log it and stop
     own = HEAD_MEMORY[head]
     read = {i.get("noteId") for n, i in uses if n == "mcp__Slite__get-note"}
     missing = [p for p in (SHARED_MEMORY, own) if p not in read]
@@ -1335,8 +1415,17 @@ def h6(tool, inp, uses, text=""):
     lines = [i.get("sliteml") or "" for n, i in uses if n == "mcp__Slite__append-blocks" and i.get("noteId") == own]
     if not any(MOVE_LINE.search(t) for t in lines):
         return (f"H6: append this event run's line to Slite {own} with 'projection: <metric> short <7-day number> long "
-                "<30-day number> because <why>' or 'data fix: <what>' (SW-PROJECT; never 'no move', SW-ACT-NONE).")
-    vol = next((p for p in map(_swarm().volume_problem, lines) if p), None)
+                "<30-day number> because <why>', 'data fix: <what>' or 'no move because <why>' (SW-PROJECT, SW-ACT-ONE).")
+    if "e2e_test" in lines[-1] or "e2e test of the event wake" in lines[-1]:
+        return None  # a build check of the wake path makes no move and needs no research
+    cards = [t for t in (card_text(i, " run 20") for n, i in uses if n in ("mcp__Asana__create_tasks", "mcp__Asana__update_tasks")
+                         and re.search(r"\[\w+ run 20", json.dumps(i))) if re.search(r"\bnext moves?\b", t, re.I)]
+    if cards and _swarm().moves_problem(cards[-1]):
+        return "H6: on the rerun card, " + _swarm().moves_problem(cards[-1])
+    problem = _swarm().line_problem(lines[-1]) or research_problem(head, "rerun", lines[-1], uses=uses, text=text)
+    if problem:
+        return "H6: " + problem
+    vol = _swarm().volume_problem(lines[-1])
     if vol:
         return "H6: in the Slite line, " + vol
     return None

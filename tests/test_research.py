@@ -27,6 +27,51 @@ class Research(unittest.TestCase):
         self.addCleanup(lambda: setattr(R, "fetch", fetch))
         R.fetch = lambda url, tries=2: PAGE
 
+    def test_head_run_research(self):
+        """SW-RESEARCH (Andy 24 Dec 2026: "use our research model in every single run")."""
+        os.environ["RESEARCH_RUNS"] = log = os.path.join(os.environ["RESEARCH_DIR"], "runs.jsonl")
+        self.addCleanup(os.environ.pop, "RESEARCH_RUNS", None)
+        ask, first = "do reminder texts lift shows on far bookings?", "add a reminder the morning of the call"
+        def cmd(*a):
+            code, out = self.run_(*a)
+            return code, out
+        self.assertEqual(cmd("done", "show-head", "kept the move after reading three", "--changed", "no")[0], 1)  # no start
+        self.assertEqual(cmd("start", "show-head", "rerun", "reminders", "--first", first)[0], 1)  # not a question
+        self.assertEqual(cmd("start", "show-head", "rerun", ask, "--first", first)[0], 0)
+        links = ["https://a.com/1", "https://b.com/1", "https://news.ycombinator.com/item?id=1"]
+        def keep(ls):
+            for x in ls:
+                R.add({"kind": "open", "link": x, "chars": 900, "file": "x"})
+                R.note(x, "shows rose from 40 to 52 percent", "moved the reminder earlier", False, None)
+        keep(links[:2])
+        self.assertIn("social: 0 of 1", cmd("done", "show-head", "moved the reminder to the morning", "--changed", "yes")[1])
+        keep(links[2:])
+        code, out = cmd("done", "show-head", "moved the reminder to the morning", "--changed", "yes")
+        self.assertEqual((code, "RESEARCH ok show-head rerun" in out), (0, True))
+        self.assertTrue(os.path.exists(os.path.join(os.path.dirname(os.environ["RESEARCH_PASSES"]), "research-runs.jsonl")))
+        self.assertIn("already asked", cmd("start", "show-head", "rerun", ask.upper(), "--first", first)[1])
+        self.assertEqual(cmd("start", "show-head", "rerun", "why do people cancel the day before calls?", "--first", first)[0], 0)
+        keep(links)
+        self.assertIn("sources: 0 of 3", cmd("done", "show-head", "nothing new came out of it", "--changed", "no")[1])  # old pages
+        self.assertEqual(cmd("done", "show-head", "the web is out for this run", "--down")[0], 1)  # pages did open
+        self.assertEqual(cmd("start", "ads-head", "daily", "which hooks hold cost per call this month?", "--first", first)[0], 0)
+        self.assertIn("sources: 3 of 20", (keep(links), cmd("done", "ads-head", "three pages is a light run", "--changed", "no"))[1][1])
+        self.assertEqual(cmd("start", "data-head", "rerun", "why do two trackers disagree on spend?", "--first", first)[0], 0)
+        for n in range(4):
+            self.assertEqual(cmd("done", "data-head", "every search failed for this run", "--down")[0], 1)
+            R.add({"kind": "refused", "link": f"https://x.com/{n}", "why": "blocked"})
+        self.assertEqual(cmd("done", "data-head", "every search failed for this run", "--down")[0], 0)
+        self.assertEqual(len(R.jsonl(log)), 2)
+        self.assertRegex(out, r"changed: yes \u00b7 build [0-9a-f]{8}")
+        self.assertEqual(cmd("start", "close-head", "rerun", "why do partners say no after the call?", "--first", first)[0], 0)
+        keep(["https://c.com/9"])  # one page opened, then the web failed
+        for n in range(4):
+            self.assertEqual(cmd("done", "close-head", "only one page opened today", "--short")[0], 1)
+            R.add({"kind": "refused", "link": f"https://y.com/{n}", "why": "blocked"})
+        self.assertEqual(cmd("done", "close-head", "only one page opened today", "--down")[0], 1)
+        self.assertIn("RESEARCH short", cmd("done", "close-head", "only one page opened today", "--short")[1])
+        self.assertTrue(R.jsonl(log)[-1]["down"])
+
     def run_(self, *a):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

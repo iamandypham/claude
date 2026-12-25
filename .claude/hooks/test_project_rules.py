@@ -16,6 +16,20 @@ EDIT = ("mcp__Slite__modify-block", {"noteId": "abc", "sliteml": "new text"})
 RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
 
+RESEARCHED = "research: do reminders lift shows on 2-day bookings? -> kept the move, moved it to the morning \u00b7 changed: no \u00b7 build ab12cd34"
+
+
+def research_done(case, head, run, hours_ago=0, down=False, via=()):
+    """A finished SW-RESEARCH record on this machine, as research.py done writes it."""
+    d = tempfile.mkdtemp()
+    old = os.environ.get("RESEARCH_PASSES")
+    os.environ["RESEARCH_PASSES"] = os.path.join(d, "research-checks.jsonl")
+    case.addCleanup(lambda: os.environ.pop("RESEARCH_PASSES", None) if old is None else os.environ.__setitem__("RESEARCH_PASSES", old))
+    at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours_ago)
+    with open(os.path.join(d, "research-runs.jsonl"), "w") as f:
+        f.write(json.dumps({"head": head, "run": run, "down": down, "at": at.isoformat(), "changed": False, "build": "ab12cd34", "via": list(via)}) + "\n")
+
+
 class P(unittest.TestCase):
     def blocked(self, tool, inp, uses=(), text="", **kw):
         return check(tool, inp, list(uses), text, **kw)
@@ -560,17 +574,43 @@ class H5H6(unittest.TestCase):
         self.assertIn("no text", h5(self.FIRE, {**ok, "text": "EVENT x"}, [self.DISPATCH, self.RAN, rec]))
         self.assertIsNone(h5(self.FIRE, {**ok, "trigger_id": "trig_x"}, []))  # other sessions untouched
 
+    def test_kill_switch_event_run_just_stops(self):
+        ev = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "show-head-event", "run_key": "x"})
+        off = ("mcp__n8n-aed53206__add_data_table_rows", {"dataTableId": "6GPk1KYojJStCTsx", "rows": [
+               {"event_key": "e1", "owner": "show-head", "outcome": "stopped_kill_switch"}]})
+        self.assertIsNotNone(h6("mcp__hearthbot__set_thread_resolved", {"resolved": True}, [ev]))
+        self.assertIsNone(h6("mcp__hearthbot__set_thread_resolved", {"resolved": True}, [ev, off]))
+
     def test_event_run_memory(self):
+        research_done(self, "show-head", "rerun")
         ev = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "show-head-event", "run_key": "show-head:2026-12-15T12"})
         read = [("mcp__Slite__get-note", {"noteId": "hcWGSitznQNPoD"}), ("mcp__Slite__get-note", {"noteId": "2jcdqkQ8I8U4qm"})]
         self.assertIn("read the Slite memory", h6(*RES, [ev]))
         self.assertIn("projection", h6(*RES, [ev] + read))
         line = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
-                "2026-12-15 12:30 · Show · event hq:1 · no move because the card asks for data we get Monday"})
-        self.assertIn("never 'no move'", h6(*RES, [ev] + read + [line]))  # SW-ACT-NONE
+                "2026-12-15 12:30 · Show · event hq:1 · no move"})
+        self.assertIn("no move because", h6(*RES, [ev] + read + [line]))  # SW-ACT-ONE: a bare "no move" says nothing
+        line = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
+                "2026-12-15 12:30 · Show · event hq:1 · no move because the card asks for data we get Monday · " + RESEARCHED})
+        self.assertIsNone(h6(*RES, [ev] + read + [line]))
+        two = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": RESEARCHED + " · " + 2 * (
+               "projection: showed calls short 20 -> 22 long 26, cash $12K -> $13K because reminders lift shows · ")})
+        self.assertIn("one projection", h6(*RES, [ev] + read + [two]))
+        self.assertIsNone(h6(*RES, [ev] + read + [two, line]))  # a corrected line clears it
+        test_line = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
+                     "event t1 · data fix: e2e test of the event wake, nothing to repair"})
+        self.assertIsNone(h6(*RES, [ev] + read + [test_line]))
         line = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
                 "2026-12-15 12:30 · Show · event hq:1 · data fix: link the 2 unlinked shows before Monday's read"})
+        self.assertIn("'research:", h6(*RES, [ev] + read + [line]))  # SW-RESEARCH: the line says what it changed
+        line[1]["sliteml"] += " · " + RESEARCHED
         self.assertIsNone(h6(*RES, [ev] + read + [line]))
+        three = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15] 12:01 rerun", "notes": "Next moves:\n1. a\n2. b\n3. c"}]})
+        self.assertIn("on the rerun card", h6(*RES, [ev] + read + [line, three]))
+        research_done(self, "show-head", "daily")
+        self.assertIn("research.py start show-head rerun", h6(*RES, [ev] + read + [line]))  # the morning's doesn't cover it
+        research_done(self, "show-head", "rerun", hours_ago=13)
+        self.assertIn("research.py start show-head rerun", h6(*RES, [ev] + read + [line]))
         self.assertIn("NOT", "NOT" if h6(*RES, [ev], text='{"claimed": false}') is None else "")
         self.assertIn("only the Ads head", h6("Bash", {"command": "curl .../webhook/swarm-meta-exec"}, [ev]))
         self.assertIsNone(h6(*RES, []))
@@ -736,10 +776,74 @@ class H10(unittest.TestCase):
 
 
 class H2(unittest.TestCase):
+    def setUp(self):
+        research_done(self, "show-head", "daily")
+
+    def test_one_move(self):
+        """SW-ACT-ONE (Andy 24 Dec, "Make all five"): one move at most, "no move because" is fine, a wrong card can be fixed."""
+        def card(notes):
+            uses = self.duties()
+            uses[1] = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]", "notes": notes}]})
+            return uses
+        three = card("Next moves:\n1. Pre-call video into the reminder\n2. Closer opener draft\n3. Recovery text draft")
+        self.assertIn("not 3 (SW-ACT-ONE)", self.h(three, self.dirs()))
+        fixed = ("mcp__Asana__update_tasks", {"tasks": [{"task": "1", "notes": "Next move: pre-call video into the 24h reminder"}]})
+        self.assertIsNone(self.h(three + [fixed], self.dirs()))
+        self.assertIsNone(self.h(card("No move because the 24h reminder change is 3 days old and needs 14"), self.dirs()))
+        self.assertIn("SW-ACT-ONE", self.h(card("Nothing to do today."), self.dirs()))
+        self.assertIsNone(self.h(card("Next move:\n1. Pre-call video draft\nDUTIES:\n- answered 2 cards\n- post-mortem"), self.dirs()))
+
+    def test_traps_the_review_found(self):
+        """24 Dec review: duties headings, an extra move under its own heading, a rate in the research question."""
+        def card(notes, *more):
+            uses = self.duties()
+            uses[1] = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]", "notes": notes}]})
+            return uses + list(more)
+        for head in ("Duties", "**Duties:**", "Duties (done every run):", "Data fixes: 3 done"):
+            self.assertIsNone(self.h(card(f"Next move: pre-call video draft\n{head}\n- a card\n- the post-mortem"), self.dirs()), head)
+        self.assertIn("SW-ACT-ONE", self.h(card("Next move: pre-call video draft\nSecond move: closer opener draft"), self.dirs()))
+        other = ("mcp__Asana__update_tasks", {"tasks": [{"task": "77", "notes": "Next moves:\n1. a\n2. b\n3. c"}]})
+        self.assertIsNone(h2(*self.RES, card("Next move: pre-call video draft", other), dirs=self.dirs(), today="2026-12-15",
+                             text='{"gid": "55", "name": "[Show run 2026-12-15]"}'))
+        rate = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "no move because the reminder change needs 14 days \u00b7 "
+                                              + RESEARCHED.replace("do reminders lift shows", "does the show rate rise 40% -> 50%")})
+        self.assertIsNone(self.h(self.duties() + [rate], self.dirs()))
+
+    def test_research_every_run(self):
+        """SW-RESEARCH (Andy 24 Dec: "use our research model in every single run")."""
+        research_done(self, "show-head", "rerun")
+        self.assertIn("research.py start show-head daily", self.h(self.duties(), self.dirs()))  # a light one doesn't cover the morning
+        research_done(self, "ads-head", "daily")
+        self.assertIn("SW-RESEARCH", self.h(self.duties(), self.dirs()))
+        research_done(self, "show-head", "daily", down=True)
+        self.assertIn("no new move", self.h(self.duties(), self.dirs()))
+        uses = self.duties() + [("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
+                                 "no move because research is down · research: do reminders lift shows? -> could not open anything \u00b7 changed: no \u00b7 build ab12cd34"})]
+        self.assertIsNone(self.h(uses, self.dirs()))
+        research_done(self, "show-head", "daily", via=["reddit.com/r/sales/comments/1abcde/noshow_fix"])
+        self.assertIn("never opened", self.h(self.duties(), self.dirs()))  # a made-up link
+        self.assertIsNone(self.h(self.duties() + [("WebFetch", {"url": "https://www.reddit.com/r/sales/comments/1abcde/noshow_fix/"})], self.dirs()))
+
+    def test_slite_line_names_the_build(self):
+        """SW-BUILD: both projects show the version and whether research changed the move."""
+        research_done(self, "show-head", "daily")
+        uses = self.duties()
+        bad = [(n, {**i, "sliteml": i["sliteml"].replace("build ab12cd34", "")} if "sliteml" in i else i) for n, i in uses]
+        self.assertIn("SW-BUILD", self.h(bad, self.dirs()))
+
+    def test_close_card_tracks_every_lead(self):
+        """CH-TRACK (Andy 24 Dec): the Close run card says where every unpaid lead stands."""
+        research_done(self, "close-head", "daily")
+        d = self.dirs(memory_pages=[], must_answer=[], run_card="[Close run 2026-12-15]")
+        claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "close-head"})
+        def uses(notes):
+            return [claim, ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Close run 2026-12-15]", "notes": notes}]})]
+        self.assertIn("CH-TRACK", self.h(uses("Next move: partner call for the oldest lead"), d))
+        self.assertNotIn("CH-TRACK", self.h(uses("Next move: partner call\nUnpaid leads: 26 tracked, 0 paid"), d) or "")
+
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "show-head"})
     RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
-    MOVES = ("Show rate 54% vs 60%.\nNext moves:\n1. Pre-call video into the 24h reminder (draft card)\n"
-             "2. Closer opener 'did you watch the video?' draft for Louis\n3. Same-day no-show recovery text draft")
+    MOVES = "Show rate 54% vs 60%.\nNext move:\n1. Pre-call video into the 24h reminder (draft card)"
 
     def dirs(self, **kw):
         d = tempfile.mkdtemp()
@@ -759,7 +863,7 @@ class H2(unittest.TestCase):
                 ("mcp__Slite__get-note", {"noteId": "hcWGSitznQNPoD"}),
                 ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · confirm texts · "
                                          "projection: show rate short 50% -> 53% long 58% by 13 Jan, showed calls 20 -> 22/week, cash $12K -> $13K "
-                                         "because confirmations lift shows"})]
+                                         "because confirmations lift shows · " + RESEARCHED})]
 
     def h(self, uses, d, tool=None, inp=None):
         return h2(tool or self.RES[0], inp or self.RES[1], list(uses), dirs=d, today="2026-12-15")
@@ -796,22 +900,19 @@ class H2(unittest.TestCase):
         uses[-1] = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · did stuff"})
         self.assertIn("projection", self.h(uses, self.dirs()))
         uses[-1] = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · no move"})
-        self.assertIn("never 'no move'", self.h(uses, self.dirs()))  # SW-ACT-NONE
+        self.assertIn("no move because", self.h(uses, self.dirs()))  # SW-ACT-ONE
         uses[-1] = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm",
-                                                   "sliteml": "2026-12-15 · Show · data fix: re-pull the 3 shows marked pending"})
+                                                   "sliteml": "2026-12-15 · Show · data fix: re-pull the 3 shows marked pending · " + RESEARCHED})
         self.assertIsNone(self.h(uses, self.dirs()))
 
     def test_massive_action_moves_and_drafts(self):
-        """SW-ACT-MIN/NONE/DRAFT (Andy 14 Dec: "massive action ... double down and again and again and again"; drafts go to
-        #marketing-team and Asana as a doc link)."""
+        """SW-ACT-DRAFT (Andy 14 Dec): drafts go to #marketing-team and Asana as a doc link. Truth gate steps are the move."""
         uses = self.duties()
         card = [i for i, (n, _) in enumerate(uses) if n == "mcp__Asana__create_tasks"][0]
-        uses[card] = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]", "notes": "Nothing to do today."}]})
-        self.assertIn("SW-ACT-MIN", self.h(uses, self.dirs()))
         uses[card] = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]",
-                                                              "html_notes": "<body><h2>Next moves</h2><ol><li>Fix the 2 pending shows in the tracker</li></ol></body>"}]})
-        self.assertIn("SW-ACT-MIN", self.h(uses, self.dirs()))
-        d = self.dirs(data_first={"do_now": ["re-pull Callix shows"]})  # truth gate first: its fix step is enough
+                                                              "html_notes": "<body><h2>Next moves</h2><ol><li>Fix the 2 pending shows in the tracker</li><li>Re-pull Callix shows</li></ol></body>"}]})
+        self.assertIn("SW-ACT-ONE", self.h(uses, self.dirs()))
+        d = self.dirs(data_first={"do_now": ["re-pull Callix shows", "fix pending"]})  # truth gate first: its steps are the move
         self.assertIsNone(self.h(uses, d))
         uses = self.duties() + [("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show→Andy] DRAFT reminder texts"}]})]
         self.assertIn("SW-ACT-DRAFT", self.h(uses, self.dirs()))
@@ -834,7 +935,7 @@ class H2(unittest.TestCase):
     def test_research_bash_must_be_rea(self):
         d = self.dirs(research_required=["stuck"])
         uses = self.duties() + [("mcp__Jeremy_AI__send_message", {"message": "c"}), ("Bash", {"command": "cat already_read.txt"})]
-        self.assertIn("research", self.h(uses, d))
+        self.assertIn("research (stuck", self.h(uses, d))
         uses[-1] = ("Bash", {"command": "rea-video transcript https://youtu.be/x"})
         self.assertIsNone(self.h(uses, d))
 
@@ -852,7 +953,7 @@ class H2(unittest.TestCase):
 
     def test_research_when_stuck(self):
         d = self.dirs(research_required=["show_rate missed 0.6 on the last 3 runs"])
-        self.assertIn("research", self.h(self.duties(), d))
+        self.assertIn("research (stuck", self.h(self.duties(), d))
         uses = self.duties() + [("mcp__Jeremy_AI__send_message", {"message": "constraint"}),
                                 ("mcp__Virlo_AI__raw_transcript", {"url": "x"})]
         self.assertIsNone(self.h(uses, d))

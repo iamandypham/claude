@@ -4,6 +4,7 @@ Rule ids: HR-WHEN, HR-GRADE, HR-KPI, HR-MOVES, HR-RELY, HR-DATA, HR-PICK, HR-CHA
 import contextlib
 import datetime as dt
 import io
+import hashlib
 import json
 import os
 import sys
@@ -234,6 +235,44 @@ class Card(unittest.TestCase):
         self.assertEqual(hr.main(["x", "grade", TODAY, out, "/nonexist", "/nonexist"]), 0)
         with open(out) as f:
             self.assertIn("weakest", json.load(f))
+
+
+class Freeze(unittest.TestCase):
+    """HR-FREEZE + HR-WORKED (Andy 24 Dec 2026, card "Make the five agent changes and stop new building until 11 January?")."""
+    def test_review_only_grades_until_11_jan(self):
+        for day, froze in (("2026-12-25", True), ("2027-01-08", True), ("2027-01-11", False)):
+            sc = {**Card.scores(self), "date": day}
+            with tempfile.NamedTemporaryFile() as b:
+                got = any("HR-FREEZE" in p for p in hr.lint(GOOD.format(backup=b.name), sc))
+            self.assertEqual(got, froze, day)
+        sc = {**Card.scores(self), "date": "2026-12-25"}
+        change = GOOD[GOOD.index("## Change"):]
+        change = change[:change.index("\n## ", 5)]
+        none = GOOD.replace(change, "## Change\nChange: none\nFrozen until 2027-01-11\n")
+        self.assertEqual(hr.lint(none, sc), [])
+        fix = GOOD.replace(change, "## Change\nBreakage: Data run 25 Dec crashed on a missing file\n")
+        self.assertEqual([p for p in hr.lint(fix, sc) if "HR-FREEZE" in p], [])
+
+    def test_changed_prompt_is_found(self):
+        d = tempfile.mkdtemp()
+        p, m = os.path.join(d, "a.md"), os.path.join(d, "frozen.json")
+        with open(p, "w") as f:
+            f.write("rules")
+        with open(m, "w") as f:
+            json.dump({p: hashlib.sha256(b"rules").hexdigest()}, f)
+        self.assertEqual(hr.main(["x", "frozen", m]), 0)
+        with open(p, "a") as f:
+            f.write(" edited")
+        self.assertEqual(hr.main(["x", "frozen", m]), 1)
+        self.assertEqual(hr.main(["x", "frozen", m + ".gone"]), 1)
+        self.assertEqual(hr.changed_files({"repo:kit/swarm/head-rules.md": "0"}), ["repo:kit/swarm/head-rules.md"])
+
+    def test_worked_needs_a_result_and_its_row(self):
+        for e, ok in (("tracker row 412: booking from S2", True), ("showed 23 Dec, row 398", True), ("CPBC fell to $241", False),
+                      ("booked more", False), ("", False), (None, False), ("payment_id abc12345", True), ("no showed call yet, tracker row 12", False)):
+            self.assertEqual(hr.proof_ok({"evidence": e}), ok, e)
+        for day, ok in (("2026-12-23", True), ("2026-12-10", False)):  # a payment before the move doesn't prove it
+            self.assertEqual(hr.proof_ok({"date": "2026-12-20", "evidence": f"payment pay_abc123 on {day}"}), ok)
 
 
 if __name__ == "__main__":

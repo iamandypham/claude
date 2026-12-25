@@ -1,5 +1,5 @@
 """Property tests for the agent swarm (house-rules/scripts/swarm.py, show_head.py; Andy 14 Dec 2026).
-Rule ids: SW-ACT-MIN, SW-ACT-NONE, SW-ACT-SCALE, SW-ACT-DRAFT, SW-JOINT, SW-CARD, SW-KPI, SW-ROAS, SW-STUCK, SH-RATE, SH-SET, SH-UNKNOWN, SH-ANDY, SH-PM.
+Rule ids: SW-ACT-ONE, SW-RESEARCH, SW-ACT-SCALE, SW-ACT-DRAFT, SW-JOINT, SW-CARD, SW-KPI, SW-ROAS, SW-STUCK, SH-RATE, SH-SET, SH-UNKNOWN, SH-ANDY, SH-PM.
 """
 import datetime as dt
 import os
@@ -73,9 +73,6 @@ class Stuck(unittest.TestCase):
         # SW-VOLKPI (19 Dec): CPBC under goal no longer clears the flag; cash on pace does.
         self.assertTrue(swarm.stuck("ads-head", [14500.0, 9000.0], current=12000.0))
         self.assertFalse(swarm.stuck("ads-head", [14500.0, 9000.0], current=swarm.CASH_GOAL_7D))
-
-    def test_no_move(self):
-        self.assertTrue(swarm.stuck("show-head", [], has_move=False))
 
     def test_every_head_has_main_kpi(self):
         for head, k in swarm.KPIS.items():
@@ -304,7 +301,8 @@ class Projection(unittest.TestCase):
     def test_move_line(self):
         self.assertTrue(swarm.move_line_ok("projection: CPBC short 291 -> 300 long 240 by 13 Jan because new ads learn first"))
         self.assertFalse(swarm.move_line_ok("projection: CPBC 291 -> 260 by 21 Dec because the two worst sets are off"))
-        self.assertFalse(swarm.move_line_ok("2026-12-15 · Ads · no move"))  # SW-ACT-NONE
+        self.assertFalse(swarm.move_line_ok("2026-12-15 · Ads · no move"))  # SW-ACT-ONE: a reason is needed
+        self.assertTrue(swarm.move_line_ok("2026-12-15 · Ads · no move because S2's change is 3 days old and needs 7"))
         self.assertTrue(swarm.move_line_ok("2026-12-15 · Ads · data fix: link the $6K unlinked payment"))
         self.assertFalse(swarm.move_line_ok("paused 2 ads"))
         self.assertFalse(swarm.move_line_ok("projection: better soon because"))
@@ -390,26 +388,24 @@ class MassiveAction(unittest.TestCase):
     """SW-ACT (Andy 14 Dec 03:47Z: "massive action grant cardone hormozi style ... find what works and then double down
     and again and again and again"; drafts to #marketing-team + Asana as a doc link)."""
 
-    @given(st.sampled_from(sorted(swarm.MIN_MOVES)), st.lists(st.text(min_size=1, max_size=30), max_size=6))
-    def test_moves_never_short(self, head, own):
-        moves = swarm.next_moves(head, {"handoff": [{"ask": o} for o in own]})
-        self.assertGreaterEqual(len(moves), min(swarm.MIN_MOVES[head], len(set(own)) + len(swarm.LEVERS[head])))
-        for o in own:
-            if o.strip():
-                self.assertIn(o, moves)  # the verdict's own moves are never dropped for levers
+    @given(st.integers(1, 9), st.integers(0, 4), st.sampled_from(["1.", "-", "*"]))
+    def test_one_move_at_most(self, n, fixes, mark):
+        """SW-ACT-ONE (Andy 24 Dec, "Make all five"): one move, or the truth gate's fix steps; never a padded list."""
+        items = "\n".join((f"{i + 1}." if mark == "1." else mark) + f" Move number {i} on the constraint" for i in range(n))
+        v = {"data_first": {"do_now": ["fix"] * fixes}}
+        p = swarm.moves_problem(f"CPBC $291.\nNext moves:\n{items}\nDUTIES:\n- card answered\n- pause logged", v)
+        self.assertEqual(p is None, n <= max(1, fixes))
 
-    @given(st.lists(st.text(min_size=3, max_size=30), min_size=1, max_size=4))
-    def test_data_first_leads(self, fixes):
-        moves = swarm.next_moves("ads-head", {"data_first": {"do_now": fixes}, "handoff": [{"ask": "raise SCALE"}]})
-        self.assertEqual(moves[:len([f for f in fixes if f.strip()])], [f for f in fixes if f.strip()])
+    def test_no_move_needs_a_reason(self):
+        self.assertIsNone(swarm.moves_problem("No move because the 18 Dec change has 4 of its 14 days"))
+        self.assertIsNone(swarm.moves_problem("Next move: No move because the 18 Dec change has 4 of its 14 days"))
+        self.assertIsNone(swarm.moves_problem("Next move: swap the tired SCALE hook for the Marcus one"))
+        for bad in ("Nothing to do today.", "No move.", "Next move:\n", "", None):
+            self.assertIn("SW-ACT-ONE", swarm.moves_problem(bad))
 
-    def test_run_card_moves(self):
-        ok = "CPBC $291.\nNext moves:\n1. Propose +30% on S2 for the change day\n2. Two 2 Jan concepts from TD01\n3. Swap list for the tired SCALE ads"
-        self.assertIsNone(swarm.moves_problem("ads-head", ok))
-        self.assertIn("SW-ACT-MIN", swarm.moves_problem("ads-head", "Nothing to do today."))
-        self.assertIn("SW-ACT-MIN", swarm.moves_problem("ads-head", "Next moves:\n1. Watch S2 one more day"))
-        self.assertIsNone(swarm.moves_problem("ads-head", "Next moves:\n1. Re-pull Callix spend for 13 Dec",
-                                              {"data_first": {"do_now": ["re-pull Callix spend"]}}))
+    @given(st.integers(0, 5))
+    def test_one_projection_a_line(self, n):
+        self.assertEqual(swarm.line_problem("projection: a short 1 long 2 because x · " * n) is None, n <= 1)
 
     @given(st.integers(10, 60), st.floats(0, 250), st.integers(1, 5), st.one_of(st.none(), st.floats(0, 2000)),
            st.dates(min_value=dt.date(2026, 12, 1), max_value=dt.date(2027, 1, 31)))
