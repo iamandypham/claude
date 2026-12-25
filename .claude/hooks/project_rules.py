@@ -28,7 +28,7 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       messaged in a session (Project Blue, Gmail send/forward, GHL conversation sends and workflow enrolments), each one
       must be on the "send" list of an outreach.py check from the last 24 h; a "held" person is always blocked; a GHL
       campaign schedule/send or a group enrolment needs a check that passed 50+ people first. Doesn't replace A1 or anyone's go. Not covered: sends made inside n8n.
-  C1  git commit: sh tools/check.sh must pass first (CLAUDE.md).
+  C1  git commit: sh tools/check.sh must pass first (CLAUDE.md), once per exact set of files (check_stamp.py).
   K2  post_message / edit_message saying something is missing, not created, never ran or at zero
       must name the check it rests on ("checked ...", a read-back, an execution id) or say
       "unchecked" (dreaming 190, Andy 10 Dec; Checked-claims rule; eval F-050).
@@ -1960,7 +1960,14 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
         script = os.path.join(repo, "tools", "check.sh")
         if not os.path.exists(script):
             return None
-        r = run(["sh", script], cwd=repo, capture_output=True, text=True, timeout=280)
+        stamp = os.path.join(repo, "tools", "check_stamp.py")  # the same files just passed: same answer, no second wait
+        if os.path.exists(stamp) and subprocess.run([sys.executable, os.path.abspath(stamp), "fresh"], cwd=repo, capture_output=True).returncode == 0:
+            return None
+        try:
+            r = run(["sh", script], cwd=repo, capture_output=True, text=True, timeout=280)
+        except subprocess.TimeoutExpired:  # used to crash the hook, which let the commit through unchecked
+            return ("C1: sh tools/check.sh took over 280 s, so nothing was checked. Run it in the background, wait for it to pass, "
+                    "then commit: files that just passed are not checked again.")
         if r.returncode != 0:
             tail = (r.stdout + r.stderr).strip().splitlines()[-15:]
             return "C1: sh tools/check.sh failed; fix it before committing.\n" + "\n".join(tail)
