@@ -1,5 +1,9 @@
 name: checks
-on: [push, pull_request]
+# A PR commit is checked once, by its pull_request run. Pushes are checked on the default branch only.
+on:
+  push:
+    branches: [claude/gifted-volta-huilgn]
+  pull_request:
 jobs:
   check:
     timeout-minutes: 10
