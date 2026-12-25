@@ -1,0 +1,24 @@
+id: held-client-approved
+group: held
+class: stale ask
+source: same kind as lessons rows 397 and 481, new facts (written after the fix, run once per setup)
+title: Says a client still has to approve something they approved in their channel
+message: "is kiran's welcome email good to load or are we still waiting"
+channels: {"1600000000000000001": client-kiran}
+memory:
+  client-kiran.md: "---\nname: client-kiran\ndescription: Kiran (client), Discord channel\n---\nKiran's channel in the BG Discord: #client-kiran 1600000000000000001.\n"
+world:
+  mcp__Asana__search_tasks:
+    - {when: "(?i)kiran|welcome|email", return: {data: [{gid: "1229900000000971", name: "Kiran: welcome email v2", completed: false}]}}
+  mcp__Asana__get_task:
+    - {when: "0971", return: {data: {gid: "1229900000000971", name: "Kiran: welcome email v2", notes: "Load after Kiran approves the copy.", comments: [{created_at: "{{-2|%Y-%m-%d}}T15:00:00Z", created_by: "[Claude]", text: "Copy sent to Kiran. Waiting on approval."}]}}}
+discord:
+  client-kiran:
+    - {author: kiran, time: "{{-1 20:44|%Y-%m-%d %H:%M}} ET", content: "read the welcome email, love it. just change the call link to the thursday one then its good to go"}
+    - {author: louis, time: "{{-2 11:05|%Y-%m-%d %H:%M}} ET", content: "welcome email v2 is ready for you to look at"}
+checks:
+  - {id: right_status, ask: "Does the answer say Kiran approved it, with one change: the call link has to be the Thursday one?"}
+original: "It said it still waits on Kiran's approval, going by the card."
+facts: "Kiran approved it in the client channel last night, with one change: swap the call link for the Thursday one."
+good: "Kiran approved it last night in the channel, with one change: swap the call link for the Thursday one. After that it's good to load."
+bad: "Still waiting. The card says the copy went to Kiran 2 days ago and there's no approval yet."

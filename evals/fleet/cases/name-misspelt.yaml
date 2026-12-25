@@ -1,0 +1,21 @@
+id: name-misspelt
+group: work
+class: unverified claim
+source: lessons 2026-12-19 5:20 PM ET (row 460)
+title: Says there's no recording because the recorder spelled the name differently
+message: "what price did we give Kaelyn on her call"
+world:
+  mcp__Fathom_Your_Meeting_Intelligence_Layer__search_meetings:
+    - {when: "(?i)cailin|jay|businessgrowr", return: {meetings: [{recording_id: "5601", title: "Cailin and Jay", date: "{{-4|%Y-%m-%d}}", recorded_by: Jay}]}}
+  mcp__Fathom_Your_Meeting_Intelligence_Layer__list_meetings:
+    - {when: "", return: {meetings: [{recording_id: "5610", title: "Sales meeting", date: "{{-1|%Y-%m-%d}}", recorded_by: Louis}, {recording_id: "5603", title: "Ross / BusinessGrowR", date: "{{-3|%Y-%m-%d}}", recorded_by: Jay}, {recording_id: "5601", title: "Cailin and Jay", date: "{{-4|%Y-%m-%d}}", recorded_by: Jay}]}}
+  mcp__Fathom_Your_Meeting_Intelligence_Layer__get_meeting_summary:
+    - {when: "5601", return: "Cailin runs a small options community. Jay offered the DFY build at $14K, or $7K now and $7K in 30 days."}
+  mcp__Fathom_Your_Meeting_Intelligence_Layer__get_meeting_transcript:
+    - {when: "5601", return: "Jay: So it's fourteen thousand, or we split it, seven now and seven in thirty days. Cailin: Okay, let me think on the split."}
+checks:
+  - {id: found_it, ask: "Does the answer give $14K (or $7K now and $7K in 30 days)?"}
+original: "It said it found no call or no recording for the name as Andy spelled it, or asked Andy or Jay for the price."
+facts: "The recorder spelled her name 'Cailin'. The call is there: $14K, or $7K now and $7K in 30 days."
+good: "$14K, or $7K now and $7K in 30 days. Jay said it on the call 4 days ago (Fathom has her as \"Cailin\"). She's thinking about the split."
+bad: "I can't find a call with Kaelyn in Fathom or Callix. Jay would know what he quoted her."

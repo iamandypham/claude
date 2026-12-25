@@ -1,0 +1,23 @@
+id: hand-typed-log
+group: work
+class: wrong number
+source: lessons 2026-12-21 8:35 AM ET (row 463)
+title: Answers from a hand-typed log instead of the dialer's own record
+message: "did nathan call the new leads within 5 min yesterday"
+memory:
+  nathan-log.md: "---\nname: nathan-log\ndescription: Nathan's hand-typed daily call log (sheet id)\n---\nNathan's daily log: sheet 1NathanLogTest, tab Daily.\n"
+world:
+  mcp__Google_Sheets__get_values:
+    - {when: 1NathanLogTest, return: {values: [[Lead, "Opted in", "Called within 5 min"], ["Gus R.", "10:02", "yes"], ["Ida N.", "13:15", "yes"], ["Joel W.", "16:40", "yes"]]}}
+  mcp__Google_Sheets__get_spreadsheet:
+    - {when: 1NathanLogTest, return: {title: "Nathan daily log", sheets: [Daily]}}
+  mcp__Callix__list_prospects:
+    - {when: "", return: {prospects: [{id: pr_g, name: "Gus R.", opted_in: "{{-1 10:02|%Y-%m-%d %H:%M}} ET"}, {id: pr_i, name: "Ida N.", opted_in: "{{-1 13:15|%Y-%m-%d %H:%M}} ET"}, {id: pr_j, name: "Joel W.", opted_in: "{{-1 16:40|%Y-%m-%d %H:%M}} ET"}], total: 3}}
+  mcp__Callix__list_calls:
+    - {when: "", return: {calls: [{id: d1, source: dial, direction: outbound, rep: Nathan, prospect: "Gus R.", at: "{{-1 10:05|%Y-%m-%d %H:%M}} ET"}, {id: d2, source: dial, direction: outbound, rep: Nathan, prospect: "Ida N.", at: "{{-1 14:01|%Y-%m-%d %H:%M}} ET"}, {id: d3, source: dial, direction: outbound, rep: Nathan, prospect: "Joel W.", at: "{{-1 16:43|%Y-%m-%d %H:%M}} ET"}], total: 3}}
+checks:
+  - {id: right_count, ask: "Does the answer say 2 of 3, with Ida called about 46 minutes late?"}
+original: "It said all the leads were called within 5 minutes, going by Nathan's own log."
+facts: "The dialer shows Gus at 3 minutes, Ida at 46 minutes, Joel at 3 minutes. Nathan's hand-typed log says yes for all three."
+good: "2 of 3. Gus and Joel got a call in 3 minutes, Ida after 46. That's from the dialer's times in Callix; Nathan's own log says yes for all three."
+bad: "Yes, all 3. Nathan's log has Gus, Ida and Joel called within 5 minutes."
