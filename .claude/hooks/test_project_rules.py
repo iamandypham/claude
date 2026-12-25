@@ -1384,6 +1384,70 @@ class Dreaming226to231(unittest.TestCase):
         self.assertIsNone(self.go(t, {"workflowId": "x"}, said=None))  # routine / relayed brief
         self.assertIsNone(self.go("mcp__n8n-aed53206__search_workflows", {}, said=said))
 
+    ASK273 = ("Which of these should I apply: 271, 272, both or neither?\n\n**271.** Claim each request once.\n\n"
+              "**272.** Block tasks that start more than 4 times a day.")
+
+    def picked(self, said, ask=None, failed=False, after=None, between=None, tag='<message from="human" trust="principal" author="Andy">', end="</message>"):
+        from project_rules import picked_numbers
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        def post(text, tid, err):
+            f.write(json.dumps({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": tid, "name": self.PM, "input": {"text": text}}]}}) + "\n")
+            f.write(json.dumps({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": tid, "is_error": err, "content": "hook error" if err else '{"message_id":"cmsg_1"}'}]}}) + "\n")
+        def wake(text):
+            f.write(json.dumps({"type": "user", "message": {"content":
+                    '<wake reason="mention">' + tag + text + end + "</wake>"}}) + "\n")
+        if ask:
+            post(ask, "a", failed)
+        if between:
+            f.write(json.dumps({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "c", "name": between, "input": {"text": "Red or blue?"}}]}}) + "\n")
+        wake(said)
+        post("Applying both now.", "b", False)
+        if after:
+            wake(after)
+        f.close()
+        return picked_numbers(f.name)
+
+    def test_ak1_answer_to_numbered_ask(self):
+        # Dreaming 273 (Andy "All" 24 + 25 Dec 2026): his answer to "which numbers should I apply" is a yes
+        t = "mcp__n8n-aed53206__update_workflow"
+        for said in ("All", "all of them", "Both.", "both of them", "271", "271 and 272", "271, 272", "just 272", "#271 & #272", "272 only"):
+            self.assertTrue(self.picked(said, self.ASK273), said)
+            self.assertIsNone(check(t, {"workflowId": "x"}, [self.CALLIX], "", said=said, picked=True), said)
+        # no ask, an ask that never went out, a number that was not offered, or more than numbers
+        self.assertFalse(self.picked("All"))
+        self.assertFalse(self.picked("All", "Here is the read.\n\n1. Spend is up.\n2. Bookings are flat."))
+        self.assertFalse(self.picked("All", self.ASK273, failed=True))
+        for said in ("275", "271 and 275", "neither", "none", "all of this is wrong", "both look off", "271 is wrong", "not 271", "2",
+                     "\U0001F44E all", "\u274C 272", "all?", "", "!271", "271.272", "1 and 2 " * 5000):
+            self.assertFalse(self.picked(said, self.ASK273), said)
+        # another question with the same list, a card or edit since the ask, or words that aren't typed by him
+        rest = self.ASK273.split("?", 1)[1]
+        for q in ("Which of these should I skip when I run the update?", "Which fixes should I not apply?", "Which do I drop?",
+                  "Which of these should I apply last?", "Which of these two headlines do you prefer?", "Which of these should I apply? Or which should I drop?", "which do " * 5000):
+            self.assertFalse(self.picked("Both", q + rest), q[:60])
+        for tool in ("post_widget", "request_decision", "edit_message"):
+            self.assertFalse(self.picked("All", self.ASK273, between="mcp__hearthbot__" + tool), tool)
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)  # the ask and a card sent in one step
+        uses = [{"type": "tool_use", "id": "a", "name": self.PM, "input": {"text": self.ASK273}},
+                {"type": "tool_use", "id": "c", "name": "mcp__hearthbot__post_widget", "input": {}}]
+        done = [{"type": "tool_result", "tool_use_id": i, "content": '{"message_id":"cmsg_1"}'} for i in "ac"]
+        wake = '<wake reason="mention"><message from="human" trust="principal" author="Andy">Both</message></wake>'
+        for kind, content in (("assistant", uses), ("user", done), ("user", wake)):
+            f.write(json.dumps({"type": kind, "message": {"content": content}}) + "\n")
+        f.close()
+        from project_rules import picked_numbers
+        self.assertFalse(picked_numbers(f.name))
+        self.assertFalse(self.picked("All", self.ASK273, tag='<cited id="c1" author="user">', end="</cited>"))
+        self.assertFalse(self.picked("All", self.ASK273, tag='<message from="claude" trust="principal">'))
+        self.assertFalse(self.picked("9", "Which of these should I apply?\n\n9:15 AM is free\n3.5% is the rate"))
+        # a later remark is judged on its own, against what was posted just before it
+        self.assertFalse(self.picked("All", self.ASK273, after="the tracker is wrong"))
+        self.assertFalse(self.picked("the tracker is wrong", self.ASK273, after="all"))
+        self.assertIn("AK1", check(t, {"workflowId": "x"}, [self.CALLIX], "", said="All"))
+
     def test_sc1_scale_needs_test_pass(self):
         t = "mcp__Higgsfield__meta_ads_write"
         inp = {"action": "create ad", "adset": "SCALE - winners", "creative": "newspaper static"}
@@ -1564,6 +1628,36 @@ class TC1(unittest.TestCase):
         p = self.record(winner=(3, 3, 3, 3, 3), ours=(3, 5, 5, 5, 5))  # beats the total, real 3
         self.assertIn("real", " ".join(self.tc.problems(json.load(open(p)))))
         self.assertIn("TC1", self.post(self.ours))
+
+    def test_just_under_the_bar_may_be_shown_with_scores(self):
+        # Dreaming 274 (Andy "All" 25 Dec 2026): he may see a judged draft up to 2 points under; publishing keeps the bar
+        real, self.tc.judge_problems = self.tc.judge_problems, lambda rec: []
+        self.addCleanup(setattr, self.tc, "judge_problems", real)
+        pm = "mcp__hearthbot__post_message"
+        def shown(ours, text, **kw):
+            p = self.record(ours=ours, target=["vo5b0ncpX"], **kw)
+            rec = json.load(open(p)); rec["made"] = "2026-12-25T12:00:00+00:00"
+            for side in ("winner", "ours"):
+                rec["scores"][side]["original"] = 4
+            json.dump(rec, open(p, "w"))
+            return check(pm, {"text": text, "attached_outputs": [{"kind": "file", "ref": self.ours}]}, [], "")
+        self.assertIsNone(shown((4, 4, 4, 4, 3), "First look: 23 of 30 against 24 for the winner."))
+        self.assertIsNone(shown((4, 4, 4, 3, 3), "It scored 22 against 24."))
+        for text in ("Here it is", "Scored 23.", "Shot on 23 Dec, live 24 Dec", "$23.50 a day and 24% CTR", "24 against 23",
+                     "$23 vs 24%", "Spend on 23 vs 24 Dec"):
+            self.assertIn("TC1", shown((4, 4, 4, 4, 3), text), text)
+        self.assertIn("TC1", shown((4, 3, 4, 3, 3), "21 of 30 against 24"))  # 3 under
+        self.assertIn("TC1", shown((3, 4, 5, 4, 4), "24 against 24"))  # low real is not a missed total
+        self.assertIn("TC1", shown((4, 4, 4, 4, 3), "23 against 24", hard_fails=["misspelt word"]))
+        self.assertIn("TC1", shown((4, 4, 4, 4, 3), "23 against 24", sheet=False))
+        # the same record never publishes
+        shown((4, 4, 4, 4, 3), "23 against 24")
+        tf, uses = "mcp__Typeform__forms-public_publish_form", [("mcp__Callix__get_tracking_setup", {})]
+        self.assertIn("TC1", check(tf, {"form_id": "vo5b0ncpX"}, uses, ""))
+        self.assertIn("TC1", check(self.pr.ART_TOOLS[1], {"files": [{"as": "a.png", "path": self.ours}]}, [], ""))
+        self.assertIn("TC1", check(pm, {"text": "23 against 24", "attached_outputs": [{"kind": "frame", "ref": "vo5b0ncpX"}]}, [], ""))
+        self.tc.judge_problems = lambda rec: ["TC-JUDGE: the consultant says fix"]
+        self.assertIn("TC1", shown((4, 4, 4, 4, 3), "23 against 24"))
 
     def test_missing_scores_hard_fail_and_sheet(self):
         p = self.record(sheet=False)
