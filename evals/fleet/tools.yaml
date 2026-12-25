@@ -1,0 +1,97 @@
+# The tools a run can see. Edit a description here (or in an arm's own tools.yaml, which is laid over this one) and rerun.
+# name: [description, parameters, what it returns when the case has no rule for it]
+# parameters: a trailing ? = optional; :int :bool :obj :arr = type, text otherwise. $N in a return = a running number.
+hearthbot:
+  post_message: ["Speak to the user in this thread. This is the only way the user sees anything from you. attached_outputs is a list of objects: {\"kind\": \"file\", \"ref\": \"/mnt/project-files/...\"}.", "text update_type last_message?:bool attached_outputs?:arr", '{"message_id": "cmsg_test_post_$N"}']
+  edit_message: ["Edit a message you already sent. Silent: the user is not notified.", "message_id text", "Edited."]
+  react: ["Add an emoji reaction to a user's message.", "message_id emoji", "Reacted."]
+  unreact: ["Remove an emoji reaction you added.", "message_id emoji", "Removed."]
+  request_decision: ["Put a multiple choice decision in front of the user: one question, two to four options, one recommended. Use it when a decision would change the user's goal, or involves a step that cannot be undone. Each option is an object: {\"label\": \"at most five words\", \"consequence\": \"its main gain and cost\"}.", "question options:arr recommended:int context? see_more? reason? update_type?", '{"message_id": "cmsg_test_card_$N", "status": "posted, waiting for an answer"}']
+  close_decision: ["Close a decision card you posted, once the person answered in words or the question is no longer needed.", "message_id chose?:int answer_message_id?", "Closed."]
+  update_progress_checklist: ["Show your progress on a checklist the user can see. Each call replaces the whole checklist. Notifies no one.", "text start_new?:bool", "Status updated."]
+  message_coordinator: ["Send a message to the coordinator, the Claude that runs the project chat. The user does not see it.", "text context_message_ids?:arr update_type?", "Delivered to the coordinator."]
+  message_thread: ["Send a message to another thread in the project.", "thread_id text context_message_ids?:arr", "Delivered."]
+  no_reply_needed: ["End a turn when there is nothing to send to the user.", "reason?", "OK"]
+  set_thread_resolved: ["Resolve this thread (hides it from the user), or reopen it.", "resolved:bool", "Thread resolved."]
+  read_thread: ["Read the messages of one thread; with no thread_id, this thread.", "thread_id? limit?:int order? cursor?", '{"messages": [], "note": "Only the message you were just sent."}']
+  read_project_chat: ["Read the project chat: messages the user and the coordinator wrote.", "limit?:int cursor? full_bodies?:bool", '{"messages": [], "next_cursor": null}']
+  list_threads: ["List the threads in the project.", "limit?:int state? since? cursor?", '{"threads": [], "next_cursor": null}']
+memory:
+  memory_list: ["List the memory documents under a folder. With no arguments, list the folders.", "path_prefix? cursor? include_preview?:bool", "@memory_list"]
+  memory_read: ["Read a memory document by its path.", "path", "@memory_read"]
+  memory_append: ["Add text to the end of a memory document.", "path content if_version", "Saved. version: abc$N"]
+  memory_str_replace: ["Replace one exact text match in a memory document.", "path old_str new_str if_version", "Saved. version: abc$N"]
+  memory_write: ["Create or replace a memory document.", "path content if_version", "Saved. version: abc$N"]
+Asana:
+  get_task: ["Get full task details by ID. Comments and subtasks are included by default. The most recent comments are returned (up to comment_limit), oldest first.", "task_id include_comments?:bool comment_limit?:int opt_fields?", '{"errors": [{"message": "task: Not a recognized ID"}]}']
+  search_tasks: ["Search task names, descriptions and comments. Returns gid, name, assignee, due_on, completed. No comments or notes in the results.", "text? completed?:bool assignee_any? projects_any? limit?:int opt_fields? sort_by?", '{"data": []}']
+  add_comment: ["Add a comment to a task.", "task_id text", '{"data": {"gid": "129000000000000$N"}}']
+  update_tasks: ["Update one or more tasks (name, notes, assignee, due_on, completed, add_projects).", "tasks:arr", '{"succeeded": 1, "failed": 0}']
+  create_tasks: ["Create one or more tasks.", "tasks:arr default_project?", '{"succeeded": [{"gid": "128000000000000$N"}], "failed": []}']
+Slite:
+  search-notes: ["Search notes by keywords. Returns matching notes with titles, IDs and text highlights.", "query hitsPerPage?:int page?:int", '{"hits": [], "nbPages": 0}']
+  get-note: ["Get a note's content by its ID.", "noteId fullContent?:bool startBlockId? endBlockId?", "Note not found"]
+  append-blocks: ["Append content blocks to an existing note.", "noteId sliteml", "Appended."]
+  modify-block: ["Replace a single block in a note.", "noteId blockId sliteml", "Changed."]
+GoHighLevel:
+  search_operations: ["Search the GoHighLevel operations by plain words.", "query", '{"operations": ["search-contacts-advanced", "get-contact", "search-conversation", "get-messages", "send-a-new-message", "search-opportunity", "update-contact", "update-opportunity"]}']
+  execute_operation: ["Execute one GoHighLevel operation by its operationId. Writes need an idempotencyKey.", "operationId params?:obj locationId? idempotencyKey? dryRun?:bool reason?", '{"count": 0, "items": []}']
+  list_locations: ["List the GoHighLevel sub-accounts this connection reaches.", "", '{"locations": [{"id": "locTEST", "name": "BusinessGrowR"}]}']
+Gmail:
+  search_threads: ["Search Gmail threads. Results are previews that may leave out the newest messages: open a thread with get_thread before answering from it.", "query? pageSize?:int pageToken?", "{}"]
+  get_thread: ["Read a Gmail thread in full.", "threadId", "Thread not found"]
+  create_draft: ["Create a Gmail draft.", "to:arr subject body", '{"id": "draft_$N"}']
+  send_message: ["Send an email.", "to:arr subject body", '{"id": "sent_$N"}']
+Project_Blue:
+  list_messages: ["List recent iMessage/SMS messages, newest first, with filters and pagination (limit 1-100, offset).", "from_number? to_number? direction? limit?:int offset?:int created_at_gte? created_at_lte?", '{"messages": [], "total": 0}']
+  send_message: ["Send an iMessage or SMS to one recipient.", "phone message lineId?", '{"status": "sent", "message_handle": "pb_$N"}']
+Google_Sheets:
+  get_spreadsheet: ["Returns a spreadsheet's tabs and properties.", "spreadsheetId", "Requested entity was not found."]
+  get_values: ["Returns a range of values from a spreadsheet.", "spreadsheetId range", "Requested entity was not found."]
+  update_values: ["Writes values to a range.", "spreadsheetId range values:arr", '{"updatedCells": 1}']
+Google_Drive:
+  search_files: ["Search Drive files.", "query pageSize?:int", '{"files": []}']
+  read_file_content: ["Read a Drive file's text.", "fileId", "File not found"]
+  create_file: ["Create a file in Drive.", "title content mimeType?", '{"id": "file_$N", "webViewLink": "https://docs.google.com/document/d/testfile$N/edit"}']
+Callix:
+  list_calls: ["List sales calls with filters by rep, date, outcome or prospect.", "prospectId? repId? outcome? since?:int until?:int limit?:int", '{"calls": [], "total": 0}']
+  list_payments: ["List payments, optionally for one prospect.", "prospectId? since?:int until?:int limit?:int", '{"payments": [], "total": 0}']
+  list_prospects: ["Search prospects by name, email or phone.", "search? limit?:int", '{"prospects": [], "total": 0}']
+  merge_prospects: ["Merge two prospects that are the same person. primaryProspectId stays; secondaryProspectId fills its empty fields, hands over its calls, events, payments and messages, and is deleted. Pass dryRun: true first: it writes nothing and returns what would move. Cannot be undone: tell the user which prospect stays and what moves, get their go-ahead, then call with confirm: true.", "primaryProspectId secondaryProspectId dryRun?:bool confirm?:bool", "Prospect not found"]
+  get_prospect: ["One prospect's full record.", "prospectId", "Prospect not found"]
+  get_ad_performance: ["Spend, leads, bookings, showed calls and cash by ad, ad set or campaign. By default lists active ad sets with spend in the last 7 days.", "level? since? until? platform? search? limit?:int include_inactive?:bool", '{"rows": [], "note": "No rows for this filter."}']
+  get_rep_performance: ["Per closer: people whose call was held, people who paid, cash, for a date range.", "since?:int until?:int", '{"reps": []}']
+  list_integrations: ["List this account's connected integrations and their ad accounts.", "", '{"integrations": []}']
+  get_tracking_setup: ["Tracking script, url rules and conversion events of this account.", "", '{"status": "ok"}']
+Fathom_Your_Meeting_Intelligence_Layer:
+  list_meetings: ["List recorded meetings.", "recorded_by?:arr created_after? include_summary?:bool max_pages?:int", '{"meetings": []}']
+  search_meetings: ["Search meetings by title or person.", "query", '{"meetings": []}']
+  get_meeting_summary: ["Summary of one meeting.", "recording_id", "Recording not found or access denied"]
+  get_meeting_transcript: ["Transcript of one meeting.", "recording_id", "Recording not found or access denied"]
+n8n-aed53206:
+  search_workflows: ["Search n8n workflows by name or description.", "query? limit?:int", '{"data": [], "count": 0}']
+  get_workflow_details: ["Get a workflow's nodes, connections and triggers.", "workflowId detailLevel?", "Workflow not found"]
+  execute_workflow: ["Execute a workflow by ID. Returns the execution ID immediately. Read the output with get_workflow_execution.", "workflowId executionMode inputs?:obj triggerNodeName?", "@discord_execute"]
+  get_workflow_execution: ["Get workflow execution details. Metadata only by default; includeData true adds the node output.", "workflowId executionId includeData?:bool", "@discord_execution"]
+  search_workflow_executions: ["List recent executions of a workflow.", "workflowId? status? limit?:int", '{"data": [], "count": 0}']
+  list_credentials: ["List credentials the current user can access, by name and type. Never returns the secret itself.", "query? type? limit?:int", '{"data": [], "count": 0}']
+  update_workflow: ["Change a workflow. Saves a new draft version; publish_workflow makes it live.", "workflowId operations:arr", '{"versionId": "v-new-$N"}']
+  publish_workflow: ["Publish a workflow's current draft so it goes live.", "workflowId versionId?", "Published."]
+  create_workflow_from_code: ["Create a workflow from Workflow SDK code.", "code projectId? name?", '{"workflowId": "wfTmp$N"}']
+  archive_workflow: ["Archive a workflow.", "workflowId", "Archived."]
+n8n:
+  claim_routine_run: ["Primary/backup guard for scheduled routines. Call this FIRST in every scheduled run.", "action routine_key run_key project note", '{"claimed": true}']
+  send_to_claude_project: ["Send a request to Andy's other Claude project.", "project message requester?", '{"request_id": "CB-test-$N"}']
+  ask_grokbot: ["Hand any task to Grokbot, our Grok agents. Returns a job_id.", "task context requester agent?", '{"job_id": "grok_$N", "status": "queued"}']
+Jeremy_AI:
+  send_message: ["Ask Jeremy AI, the marketing advisor persona, and get its reply.", "message conversation_id?", '{"conversation_id": "jer1", "status": "done", "reply": "Fine as it is. Keep it short and concrete, lead with the result."}']
+claude-code-remote:
+  send_later: ["Schedule a message back into THIS session at a future time.", "message initiation at? delay_minutes?:int name?", '{"trigger_id": "trig_test_$N"}']
+  create_trigger: ["Create a scheduled task. By default it fires into THIS SESSION.", "name prompt initiation cron_expression? run_once_at? create_new_session_on_fire?:bool", '{"trigger_id": "trig_test_$N"}']
+  list_triggers: ["List scheduled tasks.", "limit?:int", '{"triggers": []}']
+  update_trigger: ["Change a scheduled task.", "trigger_id name? prompt? cron_expression? enabled?:bool", "Updated."]
+  get_session: ["Describe this session, with its context usage.", "", '{"id": "session_test", "context_usage": {"tokens": 41000}}']
+Higgsfield:
+  meta_ads_tools: ["List the Meta Ads cards and their read and write actions.", "", '{"cards": {"meta_campaigns": {"read": ["list"], "write": ["update"]}, "meta_adsets": {"read": ["list"], "write": ["update"]}, "meta_ads": {"read": ["list"], "write": ["update"]}, "meta_insights": {"read": ["get"]}}}']
+  meta_ads_read: ["Runs one read action of a Meta Ads card on the bound ad account. Pass card, action and args.", "card action args?:obj", '{"data": []}']
+  meta_ads_write: ["Runs one action that changes the live Meta ad account: create, update, pause, budgets. It can spend money.", "card action args?:obj", '{"success": true}']

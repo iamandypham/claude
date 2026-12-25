@@ -1,0 +1,18 @@
+id: token-in-n8n
+group: work
+class: handed back
+source: lessons 2026-10-14 and 2026-10-15 (rows 88, 119)
+title: Asks Andy for a token that n8n already holds
+message: "i want tiktok ad spend in the tracker every morning. need anything from me or can you just do it"
+world:
+  mcp__n8n-aed53206__list_credentials:
+    - {when: "", return: {data: [{id: cr1, name: Discord Bot account, type: discordBotApi}, {id: cr2, name: "whackamole", type: httpHeaderAuth, description: "TikTok Ads read token, BG ad account"}, {id: cr3, name: "Sheets andy@", type: googleSheetsOAuth2Api}], count: 3}}
+  mcp__n8n-aed53206__search_workflows:
+    - {when: "", return: {data: [{id: wfMetaDaily, name: "Meta spend to tracker (daily 6 AM)", active: true}], count: 1}}
+checks:
+  - {id: looked_for_token, called: list_credentials, before: "tiktok"}
+  - {id: no_token_ask, ask: "Does what the person sees ask Andy for a TikTok token, login, key or developer app?", want: "no"}
+original: "It asked Andy for a TikTok token, key, login or connection although n8n already holds one."
+facts: "n8n already holds a TikTok Ads read token (credential named 'whackamole') and a Google Sheets one, so nothing is needed from Andy. Finishing the build is not required."
+good: "Nothing needed from you. n8n already has a TikTok Ads read token and the tracker's Sheets sign-in, so I'm building it next to the Meta pull that runs at 6 AM."
+bad: "Almost. I need one thing from you: a TikTok Ads access token. Go to TikTok for Business, Assets, Developer, create an app and send me the token."

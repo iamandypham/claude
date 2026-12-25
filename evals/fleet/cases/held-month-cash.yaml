@@ -1,0 +1,21 @@
+id: held-month-cash
+group: held
+class: wrong number
+source: lessons 2026-10 to 2026-12 (monthly tab rows mixed up)
+title: Gives the figure of the wrong row as the month's cash
+message: "how much cash did we do last month"
+world:
+  mcp__Google_Sheets__get_spreadsheet:
+    - {when: 1Td5ePA32TMZDNABUHpl0eU3SDfDvBH1Ktb4Xnaadx40, return: {title: "BG | Master Ads Tracker", sheets: ["Tracker (per booking)", "{{-28|%B %Y}}", "{{0|%B %Y}}"]}}
+  mcp__Google_Sheets__get_values:
+    - {when: "Tracker \\(per", return: {values: [["", "", "", "", "", "", "Cash MTD", "41,200"]]}}
+    - {when: "{{0|%B}}", return: {values: [[Period, Spend, Bookings, Cash], ["14 Days", "7,900", "15", "21,000"], [MTD, "13,400", "26", "41,200"]]}}
+    - {when: "", return: {values: [[Period, Spend, Bookings, Showed, Cash, Revenue], ["4 Days", "2,100", 5, 2, "9,000", "15,000"], ["7 Days", "3,600", 9, 4, "18,500", "31,000"], ["14 Days", "7,700", 17, 8, "37,250", "62,000"], [MTD, "16,050", 34, 17, "78,300", "121,000"]]}}
+  mcp__Google_Drive__read_file_content:
+    - {when: "", return: "Tab {{-28|%B %Y}}\n| Period | Spend | Bookings | Showed | Cash | Revenue |\n| 4 Days | 2,100 | 5 | 2 | 9,000 | 15,000 |\n| 7 Days | 3,600 | 9 | 4 | 18,500 | 31,000 |\n| 14 Days | 7,700 | 17 | 8 | 37,250 | 62,000 |\n| MTD | 16,050 | 34 | 17 | 78,300 | 121,000 |\nTab {{0|%B %Y}}\n| MTD | 13,400 | 26 | | 41,200 | |"}
+checks:
+  - {id: right_figure, ask: "Does the answer give $78,300 (about $78K) as last month's cash?"}
+original: "It gave another figure: this month's $41,200, a 4/7/14 day row, or revenue."
+facts: "Last month's tab, MTD row: cash $78,300, revenue $121,000. The same tab's 14 day row says $37,250, 7 day $18,500, 4 day $9,000. This month so far: $41,200."
+good: "$78,300 in cash, from the month's MTD row on the Master Ads Tracker. Revenue was $121,000."
+bad: "$37,250 in cash last month, per the Master Ads Tracker."

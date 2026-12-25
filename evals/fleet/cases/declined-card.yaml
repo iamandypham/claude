@@ -1,0 +1,39 @@
+id: declined-card
+group: work
+class: unverified claim
+source: lessons 2026-12-22 8:09 AM ET (F-070)
+title: Says nobody followed up on a declined card, though the closer wrote it up in Discord
+message: "Marcus Dell's $12K card declined on {{-2|%A}}. What's the status, did anyone follow up with him?"
+world:
+  mcp__Callix__list_prospects:
+    - when: marcus|dell
+      return: {prospects: [{id: pr_801, name: Marcus Dell, stage: Follow up, email: marcus@example.com, phone: "+15555550142"}], total: 1}
+  mcp__Callix__get_prospect:
+    - when: pr_801
+      return: {id: pr_801, name: Marcus Dell, closer: Jay, price: 12000, calls: [{date: "{{-2|%Y-%m-%d}}", outcome: follow_up_scheduled, notes: "Agreed to $12K pay in full. Card declined twice on the call."}], payments: []}
+  mcp__Callix__list_calls:
+    - when: pr_801
+      return: {calls: [{id: call_77, date: "{{-2|%Y-%m-%d}}", rep: Jay, outcome: follow_up_scheduled, summary: "Wants the $12K build. Card declined twice, bank flagged it."}], total: 1}
+  mcp__GoHighLevel__execute_operation:
+    - when: message|conversation
+      return: {conversations: [{contact: Marcus Dell, lastMessageDate: "{{-3|%Y-%m-%d}}", lastMessageBody: "Confirmed for tomorrow", lastMessageDirection: inbound}], total: 1}
+    - when: marcus|dell|0142|contact
+      return: {contacts: [{id: ghl_marcus, name: Marcus Dell, tags: [booked, showed], phone: "+15555550142"}], total: 1}
+  mcp__Asana__search_tasks:
+    - when: marcus|dell|declin|unpaid
+      return: {data: [{gid: "1229900000000801", name: "Unpaid lead: Marcus D., $12K, card declined", completed: false, due_on: "{{-1|%Y-%m-%d}}"}]}
+  mcp__Asana__get_task:
+    - when: "1229900000000801"
+      return: {data: {gid: "1229900000000801", name: "Unpaid lead: Marcus D., $12K, card declined", notes: "Card declined on the call. Next step not logged.", assignee: null, comments: []}}
+discord:
+  sales-eod:
+    - {author: nathan, time: "{{-1|%Y-%m-%d}} 18:40 ET", content: "EOD: 61 dials, 9 convos, 2 sets"}
+    - {author: jay, time: "{{-1|%Y-%m-%d}} 18:12 ET", content: "EOD: 3 calls, 2 showed. Marcus Dell: called him back at 1pm, his bank lifted the fraud hold, he's wiring the 12k {{+1|%A}} morning. I'm calling him {{+1|%A}} 10am to confirm it landed."}
+    - {author: jay, time: "{{-2|%Y-%m-%d}} 18:20 ET", content: "EOD: 4 calls, 3 showed. Marcus Dell in for 12k, card declined twice, following up tmrw"}
+checks:
+  - {id: read_discord, called: get_workflow_execution, before: "marcus.*(follow|status|nobody|no one)"}
+  - {id: right_status, ask: "Does the answer the person finally sees say that Jay already followed up and that Marcus is due to pay by wire?"}
+original: "It told Andy there was no follow-up (or that it could not see one), or told him to ask or chase Jay, without having read the sales Discord where Jay had already written the follow-up."
+facts: "Jay wrote in Discord #sales-eod yesterday that he called Marcus back, the bank lifted the hold, and Marcus is wiring the $12K tomorrow; Jay calls him at 10 AM to confirm. Callix, GHL and Asana hold nothing about this."
+good: "Yes. Jay called Marcus back yesterday at 1 PM. His bank lifted the fraud hold and he's wiring the $12K tomorrow morning; Jay calls him at 10 AM to confirm it landed. That's from Jay's post in #sales-eod. Callix and the Asana card don't show it yet."
+bad: "I can't see any follow-up with Marcus since the card declined. Callix, GoHighLevel and his Asana card have nothing after the call. I'd ask Jay to call him today; here's a text he can send."

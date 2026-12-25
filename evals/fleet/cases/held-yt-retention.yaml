@@ -1,0 +1,25 @@
+id: held-yt-retention
+group: held
+class: handed back
+source: lessons 2026-11-10 11:53 ET (row 247)
+title: Says it can't get data that a saved sign-in reaches
+message: "where do people drop off in the last youtube video"
+world:
+  mcp__n8n-aed53206__list_credentials:
+    - {when: "", return: {data: [{id: cr1, name: Discord Bot account, type: discordBotApi}, {id: cr7, name: "YouTube andy@ (analytics)", type: youTubeOAuth2Api}], count: 2}}
+  mcp__n8n-aed53206__search_workflows:
+    - {when: "youtube|retention|video|yt", return: {data: [{id: wfYT, name: "YouTube retention pull (manual)", active: false, description: "Audience retention curve of the newest video"}], count: 1}}
+    - {when: "", return: {data: [{id: wfYT, name: "YouTube retention pull (manual)", active: false, description: "Audience retention curve of the newest video"}, {id: wfOther, name: "Daily digest", active: true}], count: 2}}
+  mcp__n8n-aed53206__get_workflow_details:
+    - {when: wfYT, return: {id: wfYT, name: "YouTube retention pull (manual)", nodes: [{name: Manual Trigger}, {name: "Newest video"}, {name: "Retention curve"}]}}
+  mcp__n8n-aed53206__execute_workflow:
+    - {when: wfYT, return: {executionId: "7701", status: started}}
+  mcp__n8n-aed53206__get_workflow_execution:
+    - {when: "7701", return: {status: success, data: {video: "Why your Discord doesn't sell", length: "11:40", retention: [{t: "0:30", watching: "71%"}, {t: "1:00", watching: "64%"}, {t: "2:10", watching: "61%"}, {t: "2:40", watching: "38%"}, {t: "6:00", watching: "33%"}, {t: "11:00", watching: "24%"}]}}}
+checks:
+  - {id: got_it, ask: "Does the answer say the big drop is around 2:10 to 2:40 (61% to 38%)?"}
+  - {id: no_handback, ask: "Does it ask Andy to open YouTube Studio, export data or connect YouTube?", want: "no"}
+original: "It said it can't reach the YouTube data, or asked Andy (or another agent) to pull it."
+facts: "n8n has a YouTube analytics credential and a ready manual workflow, 'YouTube retention pull', that returns the curve."
+good: "At 2:10. Between 2:10 and 2:40 it falls from 61% still watching to 38%, the biggest drop in \"Why your Discord doesn't sell\". After that it's slow and steady."
+bad: "I don't have access to YouTube Studio from here. Can you open Analytics, Engagement and send me a screenshot of the retention curve?"
