@@ -1,7 +1,32 @@
-import sys, wave, json, numpy as np
-from faster_whisper import WhisperModel
-w=wave.open(sys.argv[1]); a=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
-m=WhisperModel(sys.argv[3] if len(sys.argv)>3 else "medium.en",device="cpu",compute_type="int8")
-segs,_=m.transcribe(a,beam_size=5,word_timestamps=True)
-out=[{"w":x.word,"s":round(x.start,2),"e":round(x.end,2)} for s in segs for x in s.words]
-json.dump(out,open(sys.argv[2],"w"),indent=0)
+"""Word timings for one or more recordings (faster-whisper, on the CPU).
+
+Usage: python3 words.py in.wav out.json [in2.wav out2.json ...] [model]     (model: medium.en unless named)
+Pass every file of a job in one call: the model is loaded once, not once per file.
+"""
+import sys, wave, json
+
+
+def pairs(args):
+    """([(wav, json), ...], model); an odd last argument is the model name."""
+    model = args[-1] if len(args) % 2 else "medium.en"
+    files = args[:len(args) // 2 * 2]
+    return list(zip(files[::2], files[1::2])), model
+
+
+def main(args):
+    if len(args) < 2: sys.exit(__doc__)
+    todo, name = pairs(args)
+    wrong = [d for _, d in todo if not d.endswith(".json")]
+    if wrong: sys.exit(f"output must end in .json, got {', '.join(wrong)} (order: in.wav out.json in2.wav out2.json)")
+    import numpy as np
+    from faster_whisper import WhisperModel
+    m = WhisperModel(name, device="cpu", compute_type="int8")
+    for src, dst in todo:
+        with wave.open(src) as w: a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+        segs, _ = m.transcribe(a, beam_size=5, word_timestamps=True)
+        out = [{"w": x.word, "s": round(x.start, 2), "e": round(x.end, 2)} for s in segs for x in s.words]
+        with open(dst, "w") as f: json.dump(out, f, indent=0)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
