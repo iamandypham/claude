@@ -7,14 +7,23 @@ kit/design/). Their checkable rules live here; check_brief.validate() calls chec
 Usage:
   python3 design_rules.py check "<font face>"     is this face allowed in a render?
   python3 design_rules.py contrast <fg> <bg>      WCAG ratio of two colours (#RRGGBB or ASS &HAABBGGRR)
-  python3 design_rules.py install [dir]           download every allowed font (default ~/.fonts)
+  python3 design_rules.py install [dir] [--force] download the allowed fonts not there yet (default ~/.fonts);
+                                                  --force downloads all of them again
 """
 import io
 import os
 import re
+import struct
 import sys
+import threading
+import time
+import urllib.error
 import urllib.request
 import zipfile
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+
+INTER_ZIP = "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip"
 
 # Allowed families: licence, download source, look. A face matches by its longest family prefix.
 FONTS = {
@@ -22,9 +31,9 @@ FONTS = {
         "https://raw.githubusercontent.com/JulietaUla/Montserrat/master/fonts/ttf/Montserrat-ExtraBold.ttf",
         "https://raw.githubusercontent.com/JulietaUla/Montserrat/master/fonts/ttf/Montserrat-Black.ttf"],
         "house caption and hook font"),
-    "Inter": ("SIL OFL", ["zip:https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip"],
+    "Inter": ("SIL OFL", [INTER_ZIP],
               "SF Pro look (Apple-style UI text), free for ads"),
-    "Inter Display": ("SIL OFL", [], "SF Pro Display look; comes with the Inter zip"),
+    "Inter Display": ("SIL OFL", [INTER_ZIP], "SF Pro Display look; comes with the Inter zip"),
     "TeXGyreHeros": ("GUST Font License", [
         "https://mirrors.ctan.org/fonts/tex-gyre/opentype/texgyreheros-bold.otf",
         "https://mirrors.ctan.org/fonts/tex-gyre/opentype/texgyreheros-regular.otf"],
@@ -33,6 +42,22 @@ FONTS = {
         "https://raw.githubusercontent.com/google/fonts/main/ofl/sourceserif4/SourceSerif4%5Bopsz%2Cwght%5D.ttf"],
         "serif title-box look of IG Edits / CapCut hook titles (variable font, use weight 400)"),
 }
+# The fonts we take out of a zip: {file: (offset of its zip entry, entry length, CRC-32 of the font)}. The offsets let
+# install() fetch 2 MB instead of the 34 MB zip; the CRC tells whether the installed file is whole. New release =
+# new numbers, from zipfile's infolist() (header_offset, next entry's header_offset - it, CRC).
+ZIP_FONTS = {INTER_ZIP: {
+    "Inter-Bold.otf": (19933017, 261871, 0x7d1e0ccb),
+    "Inter-SemiBold.otf": (24569041, 258934, 0xf3e77c21),
+    "Inter-ExtraBold.otf": (26804211, 263181, 0x9856db30),
+    "Inter-Black.otf": (26071206, 246732, 0x1affdac5),
+    "InterDisplay-Bold.otf": (23572172, 261115, 0xd57fefa3),
+    "InterDisplay-SemiBold.otf": (20429065, 256553, 0x0d3e0049),
+    "InterDisplay-ExtraBold.otf": (25808789, 262417, 0x744effa6),
+    "InterDisplay-Black.otf": (28052748, 245626, 0xdf192e70),
+}}
+STALL = 15   # seconds without a byte before a download is given up
+LIMIT = 300  # seconds one download may take in all
+SAVING = threading.Lock()
 # libass picks fonts by their Windows name; a display name it can't find falls back to another font silently.
 ALIASES = {"TeX Gyre Heros": "TeXGyreHeros"}
 # Fonts Andy named that may not go into a render. Add a family to FONTS only with a licence that covers ads.
@@ -163,20 +188,126 @@ def fallbacks(ass_path, fontsdir):
     return sorted(set(out))
 
 
-def install(dest):
-    os.makedirs(dest, exist_ok=True)
-    for fam, (_, urls, _) in FONTS.items():
-        for u in urls:
-            if u.startswith("zip:"):
-                z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(u[4:]).read()))
-                for n in z.namelist():
-                    base = os.path.basename(n)
-                    if "/otf/" in n.replace("\\", "/") + "/" and base.endswith(".otf") and \
-                            re.search(r"-(Bold|ExtraBold|Black|SemiBold)\.otf$", base):
-                        open(os.path.join(dest, base), "wb").write(z.read(n))
-            else:
-                open(os.path.join(dest, os.path.basename(u)), "wb").write(urllib.request.urlopen(u).read())
-        print("ok", fam)
+def whole_font(data, crc=None):
+    """True for a complete TTF/OTF: right first bytes and no table past the end (a cut file fails), or a known CRC."""
+    if crc is not None:
+        return zlib.crc32(data) == crc
+    if data[:4] not in (b"\0\1\0\0", b"OTTO") or len(data) < 12:
+        return False
+    n = struct.unpack(">H", data[4:6])[0]
+    if not n or len(data) < 12 + 16 * n:
+        return False
+    return all(sum(struct.unpack(">II", data[i + 8:i + 16])) <= len(data) for i in range(12, 12 + 16 * n, 16))
+
+
+def installed(path, crc=None):
+    try:
+        with open(path, "rb") as f:
+            return whole_font(f.read(), crc)
+    except OSError:
+        return False
+
+
+def fetch(url, start=0, size=None):
+    """The bytes at url, or only `size` of them from `start`. Raises on a stall, a cut or an over-long download."""
+    req = urllib.request.Request(url, headers={"Range": f"bytes={start}-{start + size - 1}"} if size else {})
+    end, data = time.monotonic() + LIMIT, bytearray()
+    with urllib.request.urlopen(req, timeout=STALL) as r:
+        if size and r.status != 206:
+            raise ValueError("server ignores byte ranges")
+        want = r.headers.get("Content-Length")
+        while chunk := r.read1(1 << 16):
+            data += chunk
+            if size and len(data) > size:
+                raise ValueError("server sent more than the bytes asked for")
+            if time.monotonic() > end:
+                raise TimeoutError(f"not finished after {LIMIT} s")
+    if want is not None and len(data) != int(want):
+        raise ConnectionError(f"connection dropped at {len(data)} of {want} bytes")
+    return bytes(data)
+
+
+def zip_fonts(url, names):
+    """{name: font bytes} out of the zip at url: by byte range, or the whole zip if the server can't do that."""
+    def one(name):
+        start, size, crc = ZIP_FONTS[url][name]
+        try:
+            entry = fetch(url, start, size)
+        except ConnectionError:  # dropped: this piece once more; a silent host times out instead
+            entry = fetch(url, start, size)
+        data = zlib.decompress(entry[30 + sum(struct.unpack("<HH", entry[26:30])):], -15)
+        if not whole_font(data, crc):
+            raise ValueError("not the font expected at this offset")
+        return data
+    try:
+        with ThreadPoolExecutor(len(names)) as pool:
+            return dict(zip(names, pool.map(one, names)))
+    except (urllib.error.HTTPError, ValueError, struct.error, zlib.error):  # no ranges, or the wrong bytes
+        z = zipfile.ZipFile(io.BytesIO(fetch(url)))
+        return {os.path.basename(n): z.read(n) for n in z.namelist()
+                if "/otf/" in "/" + n and os.path.basename(n) in names}
+
+
+def save(path, data):
+    """Write next to path, then rename: a reader or a failed run never sees half a font."""
+    # libass and fontconfig skip names that start with a dot
+    tmp = os.path.join(os.path.dirname(path), f".{os.path.basename(path)}.{os.getpid()}-{threading.get_ident()}.part")
+    with SAVING:
+        try:
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, path)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            raise
+
+
+def install_url(url, dest, force=False):
+    """Install the fonts url stands for. (files downloaded, error or None)."""
+    crcs = {n: v[2] for n, v in ZIP_FONTS[url].items()} if url in ZIP_FONTS else {os.path.basename(url): None}
+    need = [n for n in crcs if force or not installed(os.path.join(dest, n), crcs[n])]
+    try:
+        if not need:
+            return 0, None
+        if not os.access(dest, os.W_OK):
+            raise PermissionError(f"{dest} is read-only")
+        got = zip_fonts(url, need) if url in ZIP_FONTS else {need[0]: fetch(url)}
+        bad = [n for n in need if not whole_font(got.get(n, b""), crcs[n])]
+        for n in need:
+            if n not in bad:
+                save(os.path.join(dest, n), got[n])
+        return len(need) - len(bad), f"not the expected font: {', '.join(bad)}" if bad else None
+    except Exception as e:  # one bad host must not stop the other fonts
+        return 0, str(e) or type(e).__name__
+
+
+def install(dest, force=False):
+    """Download the fonts missing from dest, all at once. Number of families that failed."""
+    try:
+        os.makedirs(dest, exist_ok=True)
+    except OSError as e:
+        print(f"FAILED every font: {e}", file=sys.stderr)
+        return len(FONTS)
+    urls = list(dict.fromkeys(u for _, us, _ in FONTS.values() for u in us))
+    failed = 0
+    with ThreadPoolExecutor(len(urls)) as pool:
+        try:
+            jobs = {u: pool.submit(install_url, u, dest, force) for u in urls}
+            for fam, (_, us, _) in FONTS.items():
+                errors = [f"{u}: {jobs[u].result()[1]}" for u in us if jobs[u].result()[1]]
+                if errors:
+                    failed += 1
+                    print("FAILED", fam, "; ".join(errors), file=sys.stderr, flush=True)
+                else:
+                    print("ok", fam, flush=True)
+        except KeyboardInterrupt:
+            with SAVING:  # let a font being written finish, then leave without waiting for the downloads
+                print("stopped; run install again for the rest", file=sys.stderr, flush=True)
+                os._exit(130)
+    if not failed and not any(j.result()[0] for j in jobs.values()):
+        print("all there already, nothing downloaded (--force downloads them again)")
+    return failed
 
 
 def main(argv):
@@ -194,8 +325,8 @@ def main(argv):
         print(f"{r:.2f}:1", "ok" if r >= MIN_CONTRAST else f"< {MIN_CONTRAST}")
         return 0 if r >= MIN_CONTRAST else 1
     if len(argv) >= 2 and argv[1] == "install":
-        install(os.path.expanduser(argv[2] if len(argv) > 2 else "~/.fonts"))
-        return 0
+        args = [a for a in argv[2:] if a != "--force"]
+        return 1 if install(os.path.expanduser(args[0] if args else "~/.fonts"), "--force" in argv) else 0
     print(__doc__)
     return 1
 
