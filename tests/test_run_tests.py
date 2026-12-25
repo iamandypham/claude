@@ -48,7 +48,7 @@ class RunTests(unittest.TestCase):
         bad = GOOD.replace("(True)", "(False)")
         for body in (bad, "import not_a_module\n", "x = 1\n"):
             with open(R.__file__, encoding="utf-8") as f:
-                code, out = self.go({"tests/" + R.CUT[0]: body, "tools/run_tests.py": f.read()})
+                code, out = self.go({"tests/" + R.CUT[1]: body, "tools/run_tests.py": f.read()})
             self.assertEqual(code, 1, out)
 
     def test_the_parts_together_are_every_file_once(self):
