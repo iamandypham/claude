@@ -183,7 +183,17 @@ class Verdict(Base):
         v = os.path.join(self.job, "verdict-1.json")
         for cmd, want in (("sleep 20; ls " + v + "; python3 -c 'print(json.dumps(x))'", "helper"), ("a=1\ncat " + v + " | tee y", "helper"),
                           ("cat x > " + v, "builder"), ("cat a | tee " + v, "builder"), ("ls " + v + "; sed -i s/a/b/ " + v, "builder"),
-                          ("python3 - <<E\njson.dump(x, open('" + v + "', 'w'))\nE", "builder")):
+                          ("python3 - <<E\njson.dump(x, open('" + v + "', 'w'))\nE", "builder"),
+                          # sed -i on another file is not a write to the verdict; anything that could reach it still is
+                          ("python3 c.py check " + v + "; sed -i s/a/b/ page/index.html", "helper"),
+                          ("sed -i 's/a;b/c|d/' \"p.html\" && python3 c.py check " + v, "helper"),
+                          ("python3 c.py check " + v + "; sed -i s/a/b/ p.html " + v, "builder"),
+                          ("sed -i 's/a;b/c/' \"" + v + "\"", "builder"),
+                          ("F=" + v + "; sed -i s/a/b/ $F", "builder"), ("echo " + v + " | xargs sed -i s/a/b/", "builder"),
+                          ("for f in " + v + "; do sed -i s/a/b/ \"$f\"; done", "builder"),
+                          ("python3 c.py check " + v + "; sed -i s/a/b/ verdict-*.json", "builder"),
+                          ("sed -i s/a/b/ tmp; mv tmp " + v, "builder"), ("ln -s " + v + " l; sed -i s/a/b/ l", "builder"),
+                          ("sed -i s/a/b/ p.html; echo x > " + v, "builder")):
             self.ran()
             with open(os.path.join(self.logs, "s.jsonl"), "a") as f:
                 f.write(json.dumps({"sessionId": "S", "isSidechain": False, "message": {"content": [

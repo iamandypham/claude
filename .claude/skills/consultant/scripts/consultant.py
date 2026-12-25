@@ -195,6 +195,21 @@ def _calls(since, root=None):
     return out
 
 
+SED = re.compile(r"""(?:^|(?<=[;&|\n]))[ \t]*sed[ \t](?:'[^']*'|"[^"]*"|\\.|[^;&|\n'"\\])*""")
+MOVES = re.compile(r"\b(?:cp|mv|ln|install|rsync|dd|xargs)\b")
+
+
+def without_other_edits(cmd, filename):
+    """cmd without each `sed -i` that plainly edits other files (25 Dec: one on a page beside a look at the verdict read as
+    writing the verdict). Kept, so still counted: a variable, wildcard or substitution, or any copy, move or link beside it."""
+    if MOVES.search(cmd):
+        return cmd
+
+    def drop(m):
+        return m[0] if filename in m[0] or re.search(r"[$`*?\[{~<>]", m[0]) else ""
+    return SED.sub(drop, cmd)
+
+
 def evidence(job, filename, links, root=None):
     """({n: opened?}, author) from the transcripts. author: helper | builder | unchecked."""
     made = datetime.datetime.fromisoformat(load(os.path.join(job, "job.json"))["made"]).timestamp()
@@ -205,7 +220,8 @@ def evidence(job, filename, links, root=None):
     # a command that only looks at the file is no write, even with json.dumps beside it (24 Dec, blocked a real verdict)
     look_only = re.compile(r'(?:^|(?<=[;&|\n"]))\s*(?:ls|cat|head|tail|wc|stat)\b[^;&|\n>]*(?=$|[;&|\n])')
     writes = [c for c in calls if filename in c["in"] and name in c["in"] and (c["tool"] in ("Write", "Edit")
-              or (c["tool"] == "Bash" and filename in (cmd := look_only.sub("", c["in"].replace("\\n", "\n")))
+              or (c["tool"] == "Bash" and filename in (cmd := without_other_edits(look_only.sub("", str(
+                  json.loads(c["in"]).get("command", ""))), filename))
                   and re.search(r">\s*\S*%s|write|dump|sed -i|tee" % re.escape(filename), cmd)))]
     builders = {c["who"] for c in calls if c["tool"] == "Bash" and re.search(r"consultant\.py\S*\s+(new|reveal)\b", c["in"])
                 and name in c["in"] + c["out"]}
