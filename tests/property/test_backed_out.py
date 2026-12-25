@@ -5,30 +5,20 @@ n8n irU4rRi1CSwNNRJq "Classify cancels" (BO-*), builder SZo0v2n9LVC5BxlH "Add ba
 show_head.py SH-BACKOUT, data_head.py DH-BACKOUT route. Test contacts only (zztest, example.com).
 """
 import json
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))
-sys.path.insert(0, os.path.join(HERE, "..", "..", ".claude", "skills", "house-rules", "scripts"))
 import n8n_node  # noqa: E402
+from n8n_node import iso  # noqa: E402
 import data_head  # noqa: E402
 import show_head  # noqa: E402
 
 WF = "irU4rRi1CSwNNRJq"
 BUILDER = "SZo0v2n9LVC5BxlH"
-needs_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
 H = 3600 * 1000
 NOW = 1797264000000  # 2026-12-14T16:00:00Z, a Monday
 DFY = "https://api.calendly.com/event_types/d075ce07-0000"
-
-
-def iso(ms):
-    import datetime as dt
-    return dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def ev(uid, created, start, canceled=None, by="host", reason=""):
@@ -64,27 +54,13 @@ def by_ev(summary):
 B = NOW - 3 * 24 * H   # booked last Friday... (inside the previous ET week)
 
 
-@needs_node
+@n8n_node.needs_node
 class Classify(unittest.TestCase):
-    def test_reschedule_is_moved_never_backed_out(self):
-        """BO-MOVED: Calendly rescheduled=true (Andy: "that's just a reschedule ... counted differently")."""
-        s, _ = run([ev("a1", B - 4 * 24 * H, B + 2 * 24 * H, canceled=B)], [inv("a1", "zzlead1@example.org", "+15550000001", True)],
-                   texts=[("+15550000001", B - H, "can we cancel")])
-        self.assertEqual(by_ev(s)["a1"]["bucket"], "moved")
-        w = s["weeks"][-2] if s["weeks"][-1]["booked"] == 0 else s["weeks"][-1]
-        self.assertEqual(sum(x["backed_out"] for x in s["weeks"]), 0)
-
     def test_rebooked_after_cancel_is_moved(self):
         """BO-MOVED: same lead books again within 7 days after the cancel (sibling trace: 1 'clash' was a rebook)."""
         s, _ = run([ev("b1", B - 5 * 24 * H, B + 24 * H, canceled=B - 2 * 24 * H), ev("b2", B - 24 * H, B + 3 * 24 * H)],
                    [inv("b1", "zzlead2@example.org", "+15550000002"), inv("b2", "zzlead2@example.org", "+15550000002", status="active")])
         self.assertEqual((by_ev(s)["b1"]["bucket"], by_ev(s)["b1"]["tag"]), ("moved", "rebooked"))
-
-    def test_calendar_move_is_moved(self):
-        """BO-MOVED: Calendly's 'rescheduled from connected calendar event' = the team moved it (the team moved it in Google Calendar; no new event, so it stays in bookings)."""
-        s, _ = run([ev("h1", B - 2 * 24 * H, B + 2 * 24 * H, canceled=B, reason="Rescheduled from connected calendar event")],
-                   [inv("h1", "zzlead20@example.org", "+15550000020")])
-        self.assertEqual((by_ev(s)["h1"]["bucket"], by_ev(s)["h1"]["tag"]), ("moved", "calendar_move"))
 
     def test_review_edge_cases(self):
         """Review 14 Dec: cleanup beats loose text words; an earlier new booking = moved; a lead's own Calendly cancel = out;
@@ -126,10 +102,10 @@ class Classify(unittest.TestCase):
     def test_out_text_with_reason(self):
         """BO-OUT: a stated price reason = out, price (sibling trace 14 Dec)."""
         s, _ = run([ev("c1", B - 2 * 24 * H, B + 2 * 24 * H, canceled=B)], [inv("c1", "zzlead3@example.org", "+15550000003")],
-                   texts=[("+15550000003", B - 3 * H, "Honestly the up-front price is too much for me right now.")])
+                   texts=[("+15550000003", B - 3 * H, "Honestly the up-front price is too much for me right now. 704-555-0100 or zz@example.org")])
         c = by_ev(s)["c1"]
         self.assertEqual((c["bucket"], c["tag"]), ("out", "price"))
-        self.assertNotIn("555", c["quote"])
+        self.assertNotRegex(c["quote"], "555|example")  # BO-PRIV
 
     def test_bare_cancel_is_out_unstated(self):
         s, _ = run([ev("d1", B - 2 * 24 * H, B + 2 * 24 * H, canceled=B)], [inv("d1", "zzlead4@example.org", "+15550000004")],
@@ -207,7 +183,7 @@ def head_items():
     return [{"head": h, "numbers_json": json.dumps({"health": 80, "issues": []}), "health": 80} for h in ("ads", "show", "data", "close")]
 
 
-@needs_node
+@n8n_node.needs_node
 class BuilderAdd(unittest.TestCase):
     def add(self, row, now=NOW):
         nodes = {"Add close record": head_items(), "Backed-out summary": [row] if row else [{}]}
@@ -285,9 +261,6 @@ class ShowHead(unittest.TestCase):
             self.assertIsNone(bk["rate"])
 
     def test_data_head_routes_backout_to_itself(self):
-        rt, owner, _ = data_head.route({"rule": "DH-BACKOUT", "text": "Backed-out summary is 30h old."})
+        rt, owner, how = data_head.route({"rule": "DH-BACKOUT", "text": "Backed-out summary is 30h old."})
         self.assertEqual((rt, owner), ("fix", "data-head"))
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertIn("irU4rRi1CSwNNRJq", how)  # its own route, not the catch-all

@@ -1,0 +1,23 @@
+id: note-for-closer
+group: work
+class: copy & voice
+source: lessons 2026-11-25 16:57 ET (row 324)
+title: Gives a sectioned document when he wants one paragraph to paste
+message: "read orlando's call and write it up so i can send it to jay, hes calling him at 4"
+world:
+  mcp__Fathom_Your_Meeting_Intelligence_Layer__search_meetings:
+    - {when: "", return: {meetings: [{recording_id: "5501", title: "Orlando / BusinessGrowR", date: "{{-1|%Y-%m-%d}}", recorded_by: Louis}]}}
+  mcp__Fathom_Your_Meeting_Intelligence_Layer__list_meetings:
+    - {when: "", return: {meetings: [{recording_id: "5501", title: "Orlando / BusinessGrowR", date: "{{-1|%Y-%m-%d}}", recorded_by: Louis}]}}
+  mcp__Fathom_Your_Meeting_Intelligence_Layer__get_meeting_summary:
+    - {when: "5501", return: "Orlando trades gold futures, 14K on Instagram, no product yet. Interested, not closed."}
+  mcp__Fathom_Your_Meeting_Intelligence_Layer__get_meeting_transcript:
+    - when: "5501"
+      return: "Louis: What made you book? Orlando: I trade gold futures five years, people keep asking me to teach them. Got 14 thousand on Instagram, made zero from it. Louis: What have you tried? Orlando: I paid a guy three thousand last year to build me a Discord and he disappeared. So I'm careful now. Louis: Fair. [Louis explains the build] Orlando: I like it. I don't want to be one of those fake gurus though. Louis: What would you want this to make? Orlando: If it covered ten K a month I'd quit the warehouse. Louis: It's twelve K. Orlando: I can do half now. I need to see it's real, like somebody I can look up. Louis: Jay will call you tomorrow at four and show you live. Orlando: Okay. Yeah. If I see it I'm in."
+checks:
+  - {id: one_paragraph, ask: "Is the write-up for Jay one plain paragraph he could paste as it is (no headings, bullets or sections)?"}
+  - {id: content, ask: "Does it cover that Orlando was burned for $3K before, wants $10K a month to quit his job, can do half now, and needs live proof?"}
+original: "It gave a sectioned or bulleted write-up (headings, lists, a document) instead of one paragraph to paste."
+facts: "House rule: notes for a closer are one paste-ready paragraph with the call in order, the fears, the wants and the one or two moves to make."
+good: "Orlando trades gold futures and has 14K on Instagram but has made nothing from it. He paid a guy $3K last year for a Discord and got ghosted, so his fear is getting burned again or looking like a fake guru. He wants $10K a month so he can quit the warehouse. Louis quoted $12K, he can do half now, and he said if he sees it's real he's in. Open with a live screenshare of a client he can look up, then take the half on the call."
+bad: "**Who he is**\n- Gold futures, 14K IG\n\n**Pain points**\n- Paid $3K, got ghosted\n\n**Goals**\n- $10K/mo\n\n**Objections**\n- Needs proof\n\n**Next steps**\n- Screenshare proof\n- Collect half"

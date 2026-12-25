@@ -33,11 +33,14 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import crash  # noqa: E402
+
 MAX_AGE_MIN = 60
 HB = "mcp__hearthbot__"
 ASK_WORDS = re.compile(r"MORNING ASK|\bneeds? (your|an?) (yes|go|ok|okay|answer|approval|call|decision)\b"
                        r"|\bwait(s|ing)? (on|for) (you|your)\b|\byour (yes|go-ahead|approval) (is|needed)\b"
-                       r"|\b(want me to|ok(ay)? to|should I|shall I|can I|may I)\b[^.?\n]{0,160}\?", re.I)
+                       r"|\b(want me to|ok(ay)? to|should I|shall I|can I|may I)\b(?:[^.?\n]|\.(?=\S)|(?<=\b[ap]\.m)\.){0,160}\?", re.I)
 NEGATED = re.compile(r"\b(nothing|no one|nobody|none|not|never|isn'?t|doesn'?t|don'?t)\b[^.?!\n]*$", re.I)
 OWNER_IDS = {"me", "1209693209392806"}  # the connector signs in as Andy
 TO_OWNER = re.compile(r"(→|->)\s*(Andy|Louis)\b", re.I)
@@ -55,6 +58,7 @@ LOOKUP = re.compile(r"^mcp__(memory__memory_(read|search|list)"
                     r"|Asana__(get_tasks?|get_task_stories|search_tasks|search_objects|get_my_tasks)"
                     r"|hearthbot__(read_project_chat|read_thread|read_messages_by_id))$")
 FILES = re.compile(r"/mnt/project-files/")
+READS = re.compile(r"(?<![\w/.-])(cat(?!\s*>)|head|tail|less|grep|rg|sed|awk|jq|ls|find|python3?)(?=\s)")
 MIN_FATHOM = 200  # an empty search result isn't a read
 SETTLED = re.compile(
     r"\b(Andy|Louis|Kaydence|Nathan|Jay)\b.{0,100}\b(said|says|picked|approved|answered|agreed|confirmed|tapped|chose"
@@ -114,8 +118,8 @@ def card_text(t):
 
 
 def asks(text):
-    """Ask words that aren't inside a "nothing is waiting on you" sentence."""
-    return any(not NEGATED.search(text[:m.start()]) for m in ASK_WORDS.finditer(text))
+    """Ask words that aren't inside a "nothing is waiting on you" sentence. A question asks whatever comes before it."""
+    return any(m.group(0).endswith("?") or not NEGATED.search(text[:m.start()]) for m in ASK_WORDS.finditer(text))
 
 
 def ask_text(tool, inp):
@@ -131,7 +135,7 @@ def ask_text(tool, inp):
     if re.match(r"^mcp__Asana__(create|update)_tasks$", tool):
         hit = [t for t in inp.get("tasks") or [] if isinstance(t, dict)
                and (TO_OWNER.search(t.get("name") or "") or "MORNING ASK" in card_text(t)
-                    or (tool.endswith("create_tasks") and str(t.get("assignee")) in OWNER_IDS))]
+                    or str(t.get("assignee") or inp.get("default_assignee")) in OWNER_IDS)]
         return "\n".join(card_text(t) for t in hit) or None
     return None
 
@@ -232,8 +236,9 @@ def check(tool, inp, events, session="", now=None):
         if not any(not e["name"].startswith(HB) and not e["error"] and fid in json.dumps(e["input"]) + e["result"]
                    for e in cur):
             need.append("open the linked file %s" % fid)
-    if not any(LOOKUP.match(e["name"]) or (e["name"] in ("Bash", "Read", "Grep") and FILES.search(json.dumps(e["input"])))
-               for e in cur):
+    if not any(not e["error"] and (LOOKUP.match(e["name"]) or (
+            e["name"] in ("Bash", "Read", "Grep") and FILES.search(json.dumps(e["input"]))
+            and (e["name"] != "Bash" or READS.search(e["input"].get("command") or "")))) for e in cur):
         need.append("search for an earlier answer (memory, Slite, Asana or the project chat)")
     if TEAM.search(text) and not any(FATHOM.match(e["name"]) and ok(e) and len(e["result"]) >= MIN_FATHOM
                                          for e in cur):
@@ -279,7 +284,6 @@ def main():
         return 0
     try:
         data = json.load(sys.stdin)
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         from project_rules import history_path, log_refusal
         if data.get("hook_event_name") == "SessionStart":
             note = reread_note(load(history_path(data))) if data.get("source") == "compact" else None
@@ -291,8 +295,8 @@ def main():
             return 0
         events = load(history_path(data))
         reason = check(tool, inp, events, data.get("session_id"))
-    except Exception:  # fail open on our own bugs
-        return 0
+    except Exception as e:
+        return crash.report("read_first.py", e)
     if reason:
         try:
             if "may already answer" not in reason:  # showing the comments once is planned, not a miss

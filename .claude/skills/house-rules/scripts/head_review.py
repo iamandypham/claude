@@ -17,18 +17,18 @@ improving? -> the coordinator, through this review; "yes lets do every monday, w
   HR-MOVES   moves part = 0.5 x acted share + 0.5 x worked share of the judged moves. With fewer than MIN_JUDGED
              rows a half counts 0.5 and is flagged "too early" (a new head is not punished for having no history).
              A move is judged worked/not only after its horizon_days (SW-PROJECT); before that it stays open.
-  HR-RELY    reliability = verdicts found / runs expected (daily heads from their first run, creative weekly on
+  HR-RELY    reliability = verdicts found / runs expected (daily heads from their first run ever, creative weekly on
              Sunday), minus 0.1 per hook refusal per run in the window, floored at 0. A missing run is a failed run.
   HR-DATA    data part = 1 - 0.2 x data gaps on the latest verdict (truth-gate data_first steps, VERIFY / UNKNOWN /
              CONFLICT / UNVERIFIED flags, Data head verified false), floored at 0.
-  HR-PICK    weakest = lowest score among heads with 2+ runs in the window (else all scored, flagged "new"); a head
-             with no run before its first scheduled run (FIRST_DUE) is "not due" and has no score; ties go to the
+  HR-PICK    weakest = lowest score among heads with 2+ runs in the window, 1+ for a weekly head (else all scored, flagged
+             "new"); a head with no run before its first scheduled run (FIRST_DUE) is "not due" and has no score; ties go to the
              lower KPI part, then name. A head whose last review change is still inside its horizon is skipped
              (give the change time) unless its KPI got worse since that review.
   HR-CHANGE  the playbook change for the weakest head is classified: "propose" when it touches money or ads
              (budget, spend, bids, pause/launch/raise, kill or scale rules, R5/R7/R10, AH-AUTO-700); else "pr" for
-             repo code (.py, tests); else "apply" for a prompt or doctrine .md under the swarm/head folders, which
-             needs a backup copy first. Money/ads always wins: Andy decides those. Only the lines the change puts in
+             anything in the repo (.py, tests, .md); else "apply" for a prompt or doctrine .md under the swarm/head
+             folders, which needs a backup copy first. Money/ads always wins: Andy decides those. Only the lines the change puts in
              count (an "In:" block, up to "Out:"); old lines it removes don't.
   HR-CARD    the scorecard (REVIEW_PATH) has SECTIONS, names the code's weakest head, and a "Change: apply|pr|propose"
              line that matches classify(); "apply" needs "Backup: <path>" that exists (hook H7 blocks finishing).
@@ -42,12 +42,20 @@ improving? -> the coordinator, through this review; "yes lets do every monday, w
              review wakes each head next ET hour to work its brief (rows go to swarm_events like any rerun). The row's
              payload carries that head's own brief as "brief", in the briefs file's shape ({date, heads: {head: ..}}), so
              a head in the project that did not run the review can save it and pass it to follow-check (23 Dec 2026).
+  HR-FREEZE  (Andy 24 Dec 2026, card "Make all five, pause building") until FREEZE_UNTIL (Mon 11 Jan 2027) the review
+             only grades: its scorecard says "Change: none" and "Frozen until 2027-01-11". A change is allowed only for a
+             breakage, with a "Breakage: <what broke, with the run or id>" line. `frozen` compares the head prompts with
+             the fingerprints taken at the freeze and prints every file that changed (exit 1).
+  HR-WORKED  (same card) a move counts as worked only when its evidence names the payment, showed call or booking that
+             proves it, with a tracker row or payment id (proof_ok). Otherwise it is "shipped, not proven": it counts as
+             acted, never as worked.
   HR-FOLLOW  every head run (daily, rerun or event) while a brief is at most FOLLOW_DAYS old ends with
              `follow-check <head> <verdict.json>`: the verdict carries hr_followup {review, items: {id: {status, note}}}
              with every brief item for that head, status done (note = evidence: id, row, card, version), held or cant
              (note = why and who it waits on). Hook H9 blocks resolving until it printed "HR-FOLLOW ok <head>".
 
-Usage: head_review.py sync <YYYY-MM-DD> [ledger.jsonl]            add new moves from verdicts to the ledger
+Usage: head_review.py frozen [manifest.json]                       did a head prompt change during the freeze?
+       head_review.py sync <YYYY-MM-DD> [ledger.jsonl]            add new moves from verdicts to the ledger
        head_review.py grade <YYYY-MM-DD> <out.json> [ledger] [refusals] [extra.json]
        head_review.py classify <target_path> <change_text_file>
        head_review.py lint <scorecard.md> <scores.json>
@@ -95,13 +103,27 @@ CHANGES = f"{HR_DIR}/changes.jsonl"
 FOLLOW_DAYS = 3  # Fri -> Mon is the longest gap between reviews
 SHORT = {"data-head": "Data", "ads-head": "Ads", "show-head": "Show", "close-head": "Close", "creative": "Creative"}
 FOLLOW_STATUS = ("done", "held", "cant")
+FREEZE_UNTIL = "2027-01-11"  # HR-FREEZE: the first day changes are open again
+FROZEN = f"{HR_DIR}/frozen.json"  # {path: sha256} taken when the freeze began
+RESULT = re.compile(r"\b(payments?(?:_id)?|paid|showed|booking|booked)\b", re.I)
+_ID = r"(?=\w*\d|\w{14})"  # an id has a digit or is long; "unknown" and "in_progress" are neither
+PROOF_ID = re.compile(rf"\brow [A-Z]{{0,2}}\d+|\b(?=\w*\d)[a-z0-9]{{28,}}\b|\bpay_{_ID}\w+|\b(ch|py|pi|in)_{_ID}\w{{8,}}|"
+                      rf"\bpayment[ _]id[:= ]*{_ID}\w{{6,}}", re.I)
+NOT_PROOF = re.compile(r"(\b(no\b(?![- ]?shows?\b)|not\b|never\b|without\b|cannot\b)|n['\u2019]t\b)[^.;|]{0,20}\b(payment|paid|showed|booking|booked)\b"
+                       r"|\byet\b|\b(declined|refunded|failed) (payment|booking)\b"
+                       r"|\b(payments?|paid|booking|booked)( (was|is|got|then|has))? (declined|failed)\b"
+                       r"|\b(payments?|paid)\b[^.;|]{0,40}(?<!not )\brefunded\b", re.I)
+MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+DAY_MONTH = r"\b(\d{1,2}) (" + "|".join(MONTHS) + r")\b"
+RUN_REF = (r"\b20\d\d-\d\d-\d\d(?!\d)|" + DAY_MONTH + r"|\b(run|exec|execution|id|card) #?\d{4,}|\b(PR|row) #?\d+"
+           r"|\b(?=\w*\d)\w{8,}\b")  # HR-FREEZE: a date, run or id
 WEIGHTS = {"kpi": 35, "moves": 30, "reliability": 20, "data": 15}
 WINDOW = 7
 MIN_JUDGED = 3
 REVIEW_DAYS = (0, 2, 4)  # Mon, Wed, Fri
 SECTIONS = ["Scores", "Weakest head", "Change", "Projection", "Verified against", "Next review"]
-MONEY = re.compile(r"\b(budget|spend|spending|bid|bids|cost cap|pause|unpause|launch|raise|scale[- ]?(step|up)|kill rule|"
-                   r"R5|R7|R10|AH-AUTO|ads_math|ad set|adset|\$\d)", re.I)
+MONEY = re.compile(r"\b(budget|spend|spending|bid|bids|cost cap|pause|unpause|launch|raise|scale[- ]?(step|up|rule)|kill rule|"
+                   r"R5|R7|R10|AH-AUTO|ads_math|ad set|adset)|\$\s?\d", re.I)
 GAP = re.compile(r"VERIFY|UNKNOWN|CONFLICT|UNVERIFIED|TRUTH|DATA-", re.I)
 MOVE_KEYS = ("moves", "next_moves", "proposals", "handoff", "breaches", "auto_pause", "hq_cards", "fixes")
 
@@ -206,8 +228,10 @@ def moves_in(verdict):
 
 
 def sync(ledger_rows, runs_by_head):
-    """New ledger rows for moves not yet in the ledger (acted/worked unknown until the review fills them)."""
+    """New ledger rows for moves not yet in the ledger (acted/worked unknown until the review fills them). The same text
+    again while the first ask is unjudged and inside its horizon is logged as "repeat_of" and never scored."""
     have = {r["id"] for r in ledger_rows}
+    last = {(r["head"], r.get("move")): r for r in ledger_rows if not r.get("repeat_of")}
     new = []
     for head, runs in runs_by_head.items():
         for date in sorted(runs):
@@ -215,17 +239,53 @@ def sync(ledger_rows, runs_by_head):
                 mid = move_id(head, date, text)
                 if mid not in have:
                     have.add(mid)
-                    new.append({"id": mid, "head": head, "date": date, "move": text[:300], "horizon_days": 7,
-                                "acted": None, "worked": None, "evidence": ""})
+                    row = {"id": mid, "head": head, "date": date, "move": text[:300], "horizon_days": 7,
+                           "acted": None, "worked": None, "evidence": ""}
+                    ask = last.get((head, row["move"]))
+                    if (ask and ask.get("acted") is not False and ask.get("worked") is None and abs(
+                            (dt.date.fromisoformat(date) - dt.date.fromisoformat(ask["date"])).days)
+                            < int(ask.get("horizon_days") or 7)):
+                        row["repeat_of"] = ask["id"]
+                    else:
+                        last[head, row["move"]] = row
+                    new.append(row)
     return new
+
+
+def word_dates(text, near):
+    """'10 Dec' dates as ISO, in the year closest to <near>. The reviewer's own 'HR 23 Dec:' stamp is not one."""
+    year, month = int(near[:4]), int(near[5:7])
+    out = []
+    for d, name in re.findall(r"(?<!HR )" + DAY_MONTH, text, re.I):
+        m = MONTHS.index(name.lower()) + 1
+        out.append(f"{year + (m < month - 6) - (m > month + 6)}-{m:02d}-{int(d):02d}")
+    return out
+
+
+def proof_ok(row):
+    """HR-WORKED: the evidence names a payment, showed call or booking and its row or id."""
+    e = str(row.get("evidence") or "")
+    if NOT_PROOF.search(e):
+        return False
+    moved = str(row.get("date") or "")
+    iso = re.findall(r"\b20\d\d-\d\d-\d\d(?!\d)", e)
+    if any(x < moved for x in iso):
+        return False  # it happened before the move
+    if moved and max(iso + word_dates(e, moved), default=moved) < moved:
+        return False
+    return bool(RESULT.search(e) and PROOF_ID.search(e))
 
 
 def moves_part(rows, today):
     """rows: this head's ledger rows. acted share + worked share (judged only after the horizon)."""
     flags = []
+    rows = [r for r in rows if not r.get("repeat_of")]
     acted = [r for r in rows if r.get("acted") is not None]
     end = dt.date.fromisoformat(today)
-    judged = [r for r in rows if r.get("acted") and r.get("worked") is not None
+    unproven = [r for r in rows if r.get("worked") and not proof_ok(r)]
+    if unproven:
+        flags.append(f"{len(unproven)} shipped, not proven")
+    judged = [r for r in rows if r.get("acted") and r.get("worked") is not None and r not in unproven
               and (end - dt.date.fromisoformat(r["date"])).days >= int(r.get("horizon_days") or 7)]
     if len(acted) >= MIN_JUDGED:
         a = sum(1 for r in acted if r["acted"]) / len(acted)
@@ -240,16 +300,24 @@ def moves_part(rows, today):
     return round(0.5 * a + 0.5 * w, 4), flags
 
 
+def first_run(runs_dir):
+    """The head's first run date ever, or None."""
+    try:
+        return min((n for n in os.listdir(runs_dir) if re.fullmatch(r"\d{4}-\d\d-\d\d", n)), default=None)
+    except OSError:
+        return None
+
+
 def expected_runs(cadence, first, today):
     d0, d1 = dt.date.fromisoformat(first), dt.date.fromisoformat(today)
     days = [d0 + dt.timedelta(days=i) for i in range((d1 - d0).days + 1)]
     return max(1, len(days) if cadence == "daily" else sum(1 for d in days if d.weekday() == 6))
 
 
-def reliability_part(run_dates, cadence, today, refusals, window=WINDOW):
+def reliability_part(run_dates, cadence, today, refusals, window=WINDOW, first=None):
     if not run_dates:
         return 0.0, ["no run in window"]
-    start = max(min(run_dates), (dt.date.fromisoformat(today) - dt.timedelta(days=window - 1)).isoformat())
+    start = max(min([*run_dates, first or run_dates[0]]), (dt.date.fromisoformat(today) - dt.timedelta(days=window - 1)).isoformat())
     exp = expected_runs(cadence, start, today)
     found = len([d for d in run_dates if d >= start])
     score = min(1.0, found / exp) - 0.1 * len(refusals) / max(1, found)
@@ -267,7 +335,7 @@ def data_gaps(verdict):
     return n
 
 
-def grade(today, runs_by_head, ledger_rows, refusal_rows, extra=None):
+def grade(today, runs_by_head, ledger_rows, refusal_rows, extra=None, first_runs=None):
     extra = extra or {}
     heads = {}
     for head, (_, path, target, up, cadence) in HEADS.items():
@@ -285,7 +353,7 @@ def grade(today, runs_by_head, ledger_rows, refusal_rows, extra=None):
         k, kf = kpi_part(vals, target, up)
         m, mf = moves_part([r for r in ledger_rows if r.get("head") == head], today)
         refs = [r for r in refusal_rows if r.get("head") == head and r.get("date", "") in dates]
-        r, rf = reliability_part(dates, cadence, today, refs)
+        r, rf = reliability_part(dates, cadence, today, refs, first=(first_runs or {}).get(head))
         latest = runs[dates[-1]] if dates and dates[-1] in runs else {}
         gaps = data_gaps(latest) + int(x.get("data_gaps") or 0)
         dpart = max(0.0, 1 - 0.2 * gaps) if dates else 0.0
@@ -294,15 +362,16 @@ def grade(today, runs_by_head, ledger_rows, refusal_rows, extra=None):
                        "kpi_latest": next((v for v in reversed(vals) if v is not None), None), "kpi_target": target,
                        "kpi_name": path,
                        "context": ({CONTEXT[head]: kpi_value(latest, CONTEXT[head])} if head in CONTEXT else None),
-                       "runs": len(dates), "data_gaps": gaps, "flags": kf + mf + rf}
+                       "runs": len(dates), "last_run": dates[-1] if dates else None, "data_gaps": gaps, "flags": kf + mf + rf}
     return heads
 
 
 def pick(heads, last_change=None, today=None):
     """HR-PICK. last_change: {head, date, horizon_days, kpi_at_review} of the previous review's change."""
     scored = {h: v for h, v in heads.items() if v.get("score") is not None}
-    pool = {h: v for h, v in scored.items() if v["runs"] >= 2} or dict(scored)
-    new = not any(v["runs"] >= 2 for v in scored.values())
+    pool = {h: v for h, v in scored.items() if v["runs"] >= (1 if HEADS[h][4] == "weekly" else 2)}
+    new = not pool
+    pool = pool or dict(scored)
     lc = last_change or {}
     if lc.get("head") in pool and today and len(pool) > 1:
         age = (dt.date.fromisoformat(today) - dt.date.fromisoformat(lc["date"])).days
@@ -317,19 +386,22 @@ def pick(heads, last_change=None, today=None):
 
 
 def lines_in(text):
-    """The new text of a change: the part after a line 'In:' (up to 'Out:'), else all of it. Only what the change
+    """The new text of a change: the parts after each line 'In:' (up to 'Out:'), else all of it. Only what the change
     PUTS IN decides money/ads (dry run 14 Dec: old lines naming a 'spend gap' made a data fix a proposal)."""
     text = text or ""
-    m = re.search(r"^In:\s*$(.*?)(?=^Out:\s*$|\Z)", text, re.M | re.S)
-    return m.group(1) if m else text
+    blocks = re.findall(r"^In:\s*$(.*?)(?=^Out:\s*$|\Z)", text, re.M | re.S)
+    return "\n".join(blocks) if blocks else text
 
 
 def classify(target, text):
     if MONEY.search(lines_in(text)):
         return "propose"
-    if str(target).endswith(".py") or "/tests/" in str(target) or str(target).startswith(("tests/", ".claude/")):
+    target = str(target)
+    if target.endswith(".md"):
+        return "apply" if target.startswith((f"{PF}/swarm/", f"{PF}/ads/", "swarm/", "ads/")) else "pr"
+    if target.endswith(".py") or "/tests/" in target or target.startswith(("tests/", ".claude/")):
         return "pr"
-    return "apply" if str(target).endswith(".md") else "propose"
+    return "propose"
 
 
 def sections(text):
@@ -344,7 +416,20 @@ def sections(text):
     return out
 
 
-def lint(text, scores, exists=os.path.exists):
+def changed_files(manifest, digest=None):
+    """HR-FREEZE: the frozen files whose content is not what it was when the freeze began."""
+    def sha(p):
+        if p.startswith("repo:"):  # the rules page and the code travel with the repo, wherever it is cloned
+            p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", p[5:])
+        try:
+            with open(p, "rb") as f:
+                return hashlib.sha256(f.read()).hexdigest()
+        except OSError:
+            return None
+    return [p for p, h in sorted(manifest.items()) if (digest or sha)(p) != h]
+
+
+def lint(text, scores, exists=os.path.isfile):
     """HR-CARD problems; [] = passes. scores: the grade file ({heads, weakest, ...})."""
     secs = sections(text or "")
     probs = [f"missing section '## {n}'" for n in SECTIONS if not secs.get(n, "").strip()]
@@ -355,6 +440,15 @@ def lint(text, scores, exists=os.path.exists):
         if v.get("score") is not None and h not in secs.get("Scores", ""):
             probs.append(f"'## Scores' must list {h}")
     ch = secs.get("Change", "")
+    frozen = str(scores.get("date") or "") < FREEZE_UNTIL if scores.get("date") else False
+    changes = re.search(r"^\W*(Target:|In:|Change:\s*(?!none)\S)", ch, re.M | re.I)
+    none = re.search(r"^Change:\s*none\b", ch, re.M | re.I) and FREEZE_UNTIL in ch and not changes
+    broke = re.search(rf"^Breakage:(?=.*({RUN_REF}))\s*\S.{{14,}}", ch, re.M | re.I)
+    if frozen and (none or not broke):  # HR-FREEZE
+        if not none:
+            probs.append(f"HR-FREEZE: '## Change' must say 'Change: none' and 'Frozen until {FREEZE_UNTIL}', with no "
+                         "Target: or In: lines; only a breakage may be fixed, with 'Breakage: <what broke, with the run or id>'")
+        return probs + lint_rest(secs)
     m = re.search(r"^Change:\s*(apply|pr|propose)\b", ch, re.M | re.I)
     t = re.search(r"^Target:\s*(\S+)", ch, re.M)
     if not m or not t:
@@ -369,8 +463,13 @@ def lint(text, scores, exists=os.path.exists):
                 probs.append("an applied change needs 'Backup: <path>' to an existing copy")
         if m.group(1).lower() == "pr" and not re.search(r"github\.com/\S+/pull/\d+|PR \d+", ch):
             probs.append("a pr change needs the PR link")
-    if not re.search(r"\bshort\b.*\d", secs.get("Projection", ""), re.I | re.S) or "because" not in secs.get(
-            "Projection", "").lower():
+    return probs + lint_rest(secs)
+
+
+def lint_rest(secs):
+    probs = []
+    proj = secs.get("Projection", "").lower()
+    if not all(re.search(rf"\b{w}\b.*\d", proj, re.S) for w in ("short", "long")) or "because" not in proj:
         probs.append("'## Projection' needs short/long numbers and a because (SW-PROJECT)")
     if len(set(re.findall(r"\b(tracker|callix|meta|ghl|asana|slite|verdict|ledger)\b",
                           secs.get("Verified against", "").lower()))) < 2:
@@ -407,12 +506,13 @@ def brief(today, scores, runs_by_head, ledger_rows, changes=()):
                 items.append({"id": item_id(head, today, kind, text), "kind": kind, "text": text})
         runs = runs_by_head.get(head) or {}
         latest = runs[max(runs)] if runs else {}
-        for t in gap_texts(latest):
+        stale = runs and max(runs) < (v.get("last_run") or "")  # a newer run elsewhere was graded; its gaps aren't here
+        for t in [] if stale else gap_texts(latest):
             add("data", t)
         short = SHORT.get(head, head)
         for r in ledger_rows:
             age = (end - dt.date.fromisoformat(r["date"])).days
-            if age > WINDOW or r.get("acted") is True:
+            if age > WINDOW or r.get("acted") is True or r.get("repeat_of"):
                 continue
             mv = str(r.get("move") or "")
             if r.get("head") == head and r.get("acted") is None and age >= 1:
@@ -482,11 +582,19 @@ def newest_briefs(today, reviews_dir=None):
 
 
 def read_jsonl(path):
+    """Rows of a jsonl file; [] when it doesn't exist. A broken line stops the run: read as empty it would lose every row."""
+    rows = []
     try:
         with open(path) as f:
-            return [json.loads(line) for line in f if line.strip()]
-    except (OSError, ValueError):
-        return []
+            for n, line in enumerate(f, 1):
+                if line.strip():
+                    try:
+                        rows.append(json.loads(line))
+                    except ValueError:
+                        raise ValueError(f"{path} line {n} is not valid JSON; fix that line and run again") from None
+    except FileNotFoundError:
+        pass
+    return rows
 
 
 def all_runs(today, window=WINDOW):
@@ -494,22 +602,36 @@ def all_runs(today, window=WINDOW):
 
 
 def main(argv):
+    if len(argv) in (2, 3) and argv[1] == "frozen":
+        path = argv[2] if len(argv) == 3 else FROZEN
+        try:
+            with open(path) as f:
+                manifest = json.load(f)
+        except (OSError, ValueError) as e:
+            print(f"HR-FREEZE: no fingerprints at {path} ({type(e).__name__})")
+            return 1
+        changed = changed_files(manifest)
+        print("\n".join("CHANGED since the freeze: " + p for p in changed) or f"HR-FREEZE ok: {len(manifest)} files unchanged")
+        return 1 if changed else 0
     if len(argv) in (3, 4) and argv[1] == "sync":
         path = argv[3] if len(argv) == 4 else LEDGER
         rows = read_jsonl(path)
         new = sync(rows, all_runs(argv[2], 30))
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "a") as f:
+        with open(path, "a+") as f:
+            f.seek(0)
+            if rows and not f.read().endswith("\n"):
+                f.write("\n")
             for r in new:
                 f.write(json.dumps(r) + "\n")
-        print(f"{len(new)} new move(s); ledger has {len(rows) + len(new)}")
+        print(f"{sum(not r.get('repeat_of') for r in new)} new move(s); ledger has {len(rows) + len(new)}")
         return 0
     if 4 <= len(argv) <= 7 and argv[1] == "grade":
         today = argv[2]
         ledger = read_jsonl(argv[4] if len(argv) > 4 else LEDGER)
         refusals = read_jsonl(argv[5] if len(argv) > 5 else REFUSALS)
         extra = json.load(open(argv[6])) if len(argv) > 6 else {}
-        heads = grade(today, all_runs(today), ledger, refusals, extra)
+        heads = grade(today, all_runs(today), ledger, refusals, extra, {h: first_run(spec[0]) for h, spec in HEADS.items()})
         p = pick(heads, extra.get("last_change"), today)
         out = {"date": today, "review_day": review_day(today), "heads": heads, **p}
         with open(argv[3], "w") as f:

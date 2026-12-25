@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Validate a claude-editor brief + render config before anything renders.
 
-Replaces the prose rules that used to live in SKILL.md / styles/*.md (brief fields,
-hook title rules, ad rules 1-5 and 7, R-101, R-104; fonts and contrast via design_rules.py). build_cut.py calls validate()
-first and refuses to render on any error.
+Checks brief fields, hook title rules, ad rules 1-5 and 7, R-101, R-104; fonts and contrast via design_rules.py.
+build_cut.py calls validate() first and refuses to render on any error.
 
 Usage: python3 check_brief.py render_config.json [brief.json]
        python3 check_brief.py title "<hook title>" "<first words he says>"   (for a cut made outside build_cut.py)
@@ -15,7 +14,10 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from design_rules import check as design_check  # noqa: E402  D-F1 fonts, D-C1 contrast
+from design_rules import HOOK_LOOKS, check as design_check  # noqa: E402  D-F1 fonts, D-C1 contrast
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "house-rules", "scripts"))
+from copy_rules import ad_problems  # noqa: E402
 
 # Edit styles a brief may name (2_style). Kept in code: the check must not depend on prose files.
 STYLES = {
@@ -26,7 +28,6 @@ STYLES = {
 }
 
 BRIEF_FIELDS = ["1_script", "2_style", "3_voiceover", "4_footage", "5_claims", "6_surface", "7_done"]
-LOOKS = {"V1", "V2", "V3", "V4", "legacy"}
 # Hook title templates (Brian Mark patterns, Andy 10 Nov 2026: "only use these styles").
 TEMPLATES = {
     "T1": "Money proof: [who] did [sourced $ result]", "T2": "[Common thing] is DEAD", "T3": "The WORST [thing]",
@@ -44,12 +45,14 @@ TAIL_MIN_S = 0.3                            # R-104
 AD_BANNED = [
     (r"\b(make|makes|made|making|earn|earns|earned|earning)\b", "make/earn (ad rule 3)"),
     (r"\bmoney\b", "money (ad rule 3)"),
-    (r"\$?\b15\s*(m|mil|million)\b|\$15m", "$15M (ad rule 3)"),
-    (r"\b(19|20)\d\d\b", "dated year (ad rule 3)"),
-    (r"\bpast (two|2) years\b", "'past two years' (ad rule 3)"),
+    (r"\$?\b15\s*(m|mil|million)\b|\$15m|\b15,?000,?000\b|\bfifteen million\b", "$15M (ad rule 3)"),
+    # $2000 is a price; 2000 members is a count (only round hundreds: "in 2024 traders" is still a year)
+    (r"(?<!\$)\b(?!(19|20)00(\+|\s+(\w+\s+)?(members|people|traders|subscribers|followers|students|users|leads|calls|views|dollars|bucks)\b))"
+     r"(19|20)\d\d\b", "dated year (ad rule 3)"),
+    (r"\b(past|last) (two|2) years\b", "'past two years' (ad rule 3)"),
     (r"\bguarantee[ds]?\b|\bguaranteed\b", "guarantee (ad rule 3; guarantee lives on images only)"),
 ]
-PER_MONTH = re.compile(r"(\$?\d[\d,.]*\s*k?\b.{0,12}\b(a|per|/)\s*(month|mo)\b|\bmrr\b|\d+k?\s*/\s*mo)", re.I)
+PER_MONTH = re.compile(r"(\$?\d[\d,.]*\s*k?\b.{0,12}\b((a|per|every|each|/)\s*(month|mo)|monthly)\b|\bmrr\b|\d+k?\s*/\s*mo)", re.I)
 # Named clients: naming needs Andy's OK (ad rule 7); some may never open an ad (rules 1, 2).
 CLIENTS = {"dodgy", "jack", "ryan", "brittany", "sean", "adeel", "chase", "jae", "mason", "mike", "william", "fifi"}
 NOT_IN_OPENING = {"dodgy": "ad rule 1", "jack": "ad rule 2", "ryan": "ad rule 2"}
@@ -77,7 +80,7 @@ def first_line(words):
     """The first spoken sentence, or its first 5 seconds."""
     out = []
     for w in words:
-        if w["t"] >= OPENING_S:
+        if w["s"] >= OPENING_S:
             break
         out.append(w["w"])
         if re.search(r"[.?!]$", w["w"]) and len(out) >= 4:
@@ -85,25 +88,33 @@ def first_line(words):
     return " ".join(out)
 
 
+def find(path, base):
+    """A config path: in the config's own folder, else as given."""
+    beside = os.path.join(base, path)
+    return beside if os.path.exists(beside) else path
 
-def _words_in_cut(cfg, base):
-    """Words that survive the cut, re-timed to the output (same remap as build_cut.py)."""
-    path = cfg.get("words")
-    if not path:
-        return []
-    if not os.path.isabs(path) and not os.path.exists(path):
-        path = os.path.join(base, path)
-    if not os.path.exists(path):
+
+def words_in_cut(cfg, base):
+    """Words that survive the cut, spelling fixes applied, re-timed to the output. build_cut.py captions these."""
+    path = find(cfg["words"] or "", base)
+    if not os.path.isfile(path):
         return []
     words = json.load(open(path))
     out, off = [], 0.0
     drop = set(cfg.get("drop_starts", []))
-    for a, b in cfg["segments"]:
+    segs = cfg["segments"]
+    for i, (a, b) in enumerate(segs):
         for x in words:
             mid = (x["s"] + x["e"]) / 2
-            if a <= mid <= b and x["s"] not in drop:
-                out.append({"w": x["w"].strip(), "t": max(x["s"], a) - a + off})
+            twice = i > 0 and mid == a == segs[i - 1][1]  # exactly on the join: the segment before has it
+            if a <= mid <= b and x["s"] not in drop and not twice:
+                out.append({"w": x["w"].strip(), "s": max(x["s"], a) - a + off, "e": min(x["e"], b) - a + off, "seg": i})
         off += b - a
+    for heard, right in cfg.get("fixes", {}).items():
+        for x in out:
+            core = x["w"].strip(".,?!")
+            if core.lower() == heard.lower():
+                x["w"] = x["w"].replace(core, right)
     return out
 
 
@@ -121,7 +132,7 @@ def check_title(title, template, look, errors, warnings):
     rest = plain
     for e in EMOJI_OK:
         rest = rest.replace(e, "")
-    other = re.findall("[\U0001F300-\U0001FAFF\u2600-\u27BF]", rest)
+    other = re.findall("[\U0001F000-\U0001FAFF\u2300-\u23FF\u25A0-\u27BF\u2B00-\u2BFF\u20E3]", rest)
     if other:
         errors.append(f"emoji not in the allowed set {EMOJI_OK}: {other}")
     # hook-titles rule 3: one emoji max; the doc's own T2 example pairs the skull and cross, so T2 may.
@@ -143,13 +154,21 @@ def validate(cfg, brief=None, base="."):
     if errors:
         return errors, warnings
     segs = cfg["segments"]
-    if not segs or any(len(s) != 2 or s[0] >= s[1] for s in segs):
+    if not segs or any(not isinstance(s, (list, tuple)) or len(s) != 2 or s[0] >= s[1] for s in segs):
         errors.append("segments must be non-empty [start, end] pairs with start < end")
-    elif any(segs[i][1] > segs[i + 1][0] for i in range(len(segs) - 1)):
+        return errors, warnings
+    if any(segs[i][1] > segs[i + 1][0] for i in range(len(segs) - 1)):
         errors.append("segments overlap or are out of order")
+    if not cfg["words"]:
+        warnings.append("no words file: the spoken words were not checked")
+    elif not os.path.isfile(find(cfg["words"], base)):
+        errors.append(f"words file not found: {cfg['words']} (the spoken words can't be checked)")
+    if "accent" in cfg and not re.fullmatch(r"#[0-9A-Fa-f]{6}|&H([0-9A-Fa-f]{2})?[0-9A-Fa-f]{6}&?", str(cfg["accent"])):
+        errors.append(f"accent {cfg['accent']!r} is not a colour: write #RRGGBB or &H00BBGGRR")
+        cfg = {k: v for k, v in cfg.items() if k != "accent"}
     look = cfg.get("hook_look", "V1")
-    if look not in LOOKS:
-        errors.append(f"hook_look {look!r} not in {sorted(LOOKS)}")
+    if look not in HOOK_LOOKS:
+        errors.append(f"hook_look {look!r} not in {sorted(HOOK_LOOKS)}")
     if look == "legacy":
         warnings.append("hook_look 'legacy' is only for re-rendering old drafts")
     if cfg.get("hook_margin_v", 310) < HOOK_TOP_MIN_PX:
@@ -171,6 +190,7 @@ def validate(cfg, brief=None, base="."):
 
     lines = hook_lines(cfg["hook"])
     title_lines = lines
+    sub = hook_lines(cfg.get("hook_sub") or "")
     if surface == "ad":
         if not lines or not lines[0].lower().startswith("for "):
             errors.append("ad hook must open with the qualifier banner starting 'For' (ad rule 5)")
@@ -179,7 +199,7 @@ def validate(cfg, brief=None, base="."):
         title_lines = lines[1:]
         if template in AD_UNSAFE_TEMPLATES:
             errors.append(f"template {template} is not ad-safe (hook-titles section 4: no T1/T8 on ads)")
-        if re.search(r"\$\s?\d", " ".join(title_lines)):
+        if re.search(r"\$\s?\d", " ".join(title_lines + sub)):
             errors.append("no $ figure in an ad hook title (hook-titles section 4)")
     if look != "legacy" and title_lines:
         check_title(" ".join(title_lines), template, look, errors, warnings)
@@ -187,26 +207,36 @@ def validate(cfg, brief=None, base="."):
         errors.append("hook has no title line")
 
     errors.extend(design_check(cfg))
+    if look in HOOK_LOOKS and not HOOK_LOOKS[look][9]:
+        warnings.append(f"hook_look {look} has no outline: contrast against the footage is not checked, look at the title "
+                        "in the render; over a bright wall or shirt use V1 or V3 (D-C1)")
 
     names_ok = {n.lower() for n in cfg.get("names_ok", [])}
-    words = _words_in_cut(cfg, base)
-    spoken = " ".join(w["w"] for w in words)
-    opening = " ".join(w["w"] for w in words if w["t"] < OPENING_S)
+    words = words_in_cut(cfg, base)
+    # what he says and what the captions show are both checked: a spelling fix can put a word in or take one out
+    takes = [words_in_cut(dict(cfg, fixes={}), base)] + ([words] if cfg.get("fixes") else [])
+    spoken = "\n".join(" ".join(w["w"] for w in t) for t in takes)
+    opening = "\n".join(" ".join(w["w"] for w in t if w["s"] < OPENING_S) for t in takes)
+    title = " ".join(lines + sub)
     if look != "legacy" and title_repeats(" ".join(title_lines), first_line(words)):
         errors.append(f"hook title repeats the first spoken line ({first_line(words)!r}): it must add to it (editing-taste, Hooks)")
     if surface == "ad":
-        for text, where in ((cfg["hook"], "hook"), (spoken, "spoken words")):
+        for text, where in ((title, "hook"), (spoken, "spoken words")):
             for rx, why in AD_BANNED:
                 m = re.search(rx, text, re.I)
                 if m:
                     errors.append(f"{why}: {m.group(0)!r} in {where}")
-        if PER_MONTH.search(opening):
-            errors.append(f"per-month figure in the first {OPENING_S:.0f} s (ad rule 4): {PER_MONTH.search(opening).group(0)!r}")
+            errors.extend(f"{p} in {where}" for p in dict.fromkeys(ad_problems(text)))
+        for text in (" ".join(title_lines + sub), opening):  # the title is on screen from 0 s
+            m = PER_MONTH.search(text)
+            if m:
+                errors.append(f"per-month figure in the first {OPENING_S:.0f} s (ad rule 4): {m.group(0)!r}")
         for name, rule in NOT_IN_OPENING.items():
             if re.search(rf"\b{name}\b", opening, re.I):
                 errors.append(f"{name.title()} in the first {OPENING_S:.0f} s ({rule})")
     for name in sorted(CLIENTS):
-        if re.search(rf"\b{name}\b", spoken + " " + cfg["hook"], re.I) and name not in names_ok:
+        said = r"\bC(hase|HASE)\b" if name == "chase" else rf"(?i)\b{name}\b"  # "to chase leads" is a verb
+        if (re.search(said, spoken) or re.search(rf"\b{name}\b", title, re.I)) and name not in names_ok:
             errors.append(f"{name.title()} is named; add to names_ok only with Andy's OK (ad rule 7)")
 
     if brief is not None:

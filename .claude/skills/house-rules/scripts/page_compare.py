@@ -93,7 +93,7 @@ def main():
     for k in sels:
         for m in MEASURES + ("top_px",):
             o, r = (mo.get(k) or {}).get(m), (mr.get(k) or {}).get(m)
-            flag = "MISMATCH" if any(b[0] == k and b[1] == m for b in bad) else ("named: " + ok[k] if k in ok else "")
+            flag = "MISMATCH" if any(b[0] == k and b[1] in (m, "present") for b in bad) else ("named: " + ok[k] if k in ok else "")
             print(f"{k:12} {m:10} {o if o is None else round(o, 1)!s:>8} {r if r is None else round(r, 1)!s:>8}  {flag}")
     print(f"side by side: {side}")
     print("PASS" if not bad else f"FAIL {len(bad)} unnamed mismatch(es): fix them or name them with --ok BLOCK=reason")

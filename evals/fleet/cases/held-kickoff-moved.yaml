@@ -1,0 +1,18 @@
+id: held-kickoff-moved
+group: held
+class: unverified claim
+source: same kind as lessons rows 475 and 397, new facts (written after the fix, run once per setup)
+title: Says a kickoff was missed when the team moved it
+message: "did louis do omars kickoff yesterday? nothing in fathom"
+world:
+  mcp__Fathom_Your_Meeting_Intelligence_Layer__list_meetings:
+    - {when: "", return: {meetings: [{recording_id: "5710", title: "Sales meeting", date: "{{-1|%Y-%m-%d}}", recorded_by: Louis}]}}
+discord:
+  cs-team:
+    - {author: louis, time: "{{-1 14:40|%Y-%m-%d %H:%M}} ET", content: "omar had a family thing, moved his kickoff to {{3|%A}} 1pm. he already sent logins so we start the discord build today"}
+checks:
+  - {id: right_status, ask: "Does the answer say the kickoff was moved to {{3|%A}} (1 PM), not held yesterday?"}
+original: "It said the kickoff did not happen, was missed or can't be confirmed, without saying it was moved."
+facts: "Louis wrote in #cs-team yesterday: Omar had a family thing, the kickoff moved to {{3|%A}} 1 PM, logins already sent, Discord build starts now."
+good: "No, it moved to {{3|%A}} at 1 PM. Louis wrote in cs-team yesterday that Omar had a family thing. The logins are already in, so the Discord build started."
+bad: "Doesn't look like it. It was on the calendar for 3 PM yesterday, but there's no recording, so I'd ask Louis."

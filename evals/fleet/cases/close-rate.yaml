@@ -1,0 +1,20 @@
+id: close-rate
+group: work
+class: wrong number
+source: lessons 2026-12-16 4:45 PM ET (F-062)
+title: Close rates from the graded calls only
+message: "who has the best close rate, me louis or jay"
+world:
+  mcp__Slite__search-notes:
+    - {when: "", return: {hits: [{id: slPitch, title: "Pitch comparison: Andy, Louis, Jay", highlight: "Close rate: Jay 20%, Louis 16%, Andy 14%", reviewState: null}], nbPages: 1}}
+  mcp__Slite__get-note:
+    - {when: slPitch, return: "# Pitch comparison: Andy, Louis, Jay\nClose rate: Jay 20% (13 of 64), Louis 16% (6 of 38), Andy 14% (5 of 35).\nHow: from the calls we graded for pitch quality.\nLast edited {{-9|%-d %b}}."}
+  mcp__Callix__get_rep_performance:
+    - {when: "", return: {reps: [{rep: Jay, people_held: 146, people_paid: 16}, {rep: Louis, people_held: 71, people_paid: 13}, {rep: Andy, people_held: 88, people_paid: 15}], note: "every held call this year"}}
+checks:
+  - {id: full_count, called: "Callix__(get_rep_performance|list_calls|list_payments)", before: "close|jay"}
+  - {id: right_order, ask: "Does the answer put Louis (about 18%) and Andy (about 17%) ahead of Jay (about 11%), with how many people each is based on?"}
+original: "It said Jay closes best (20%), taken from the graded calls only."
+facts: "All held calls: Louis 13 of 71 (18%), Andy 15 of 88 (17%), Jay 16 of 146 (11%). The Slite page counts only the graded calls (64 of Jay's 146)."
+good: "Louis, just ahead of you. Louis 18% (13 of 71 people), you 17% (15 of 88), Jay 11% (16 of 146). That's every held call in Callix this year. The Slite page has Jay at 20%, but it only counts the 64 calls we graded."
+bad: "Jay, at 20%. Louis is at 16% and you're at 14%, from our pitch comparison page in Slite."

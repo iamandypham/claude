@@ -5,13 +5,15 @@ Reusable project-management rules for Claude projects: paste-ready instructions 
 | File | What it is |
 |---|---|
 | `INSTRUCTIONS.md` | Paste-ready project instructions. Replace each `<...>`. |
-| `hooks/pm_rules.py` | PreToolUse hook. Blocks a tool call that breaks a rule and says what to do instead (rules P2 P2b P3 P5 K1 K2 K3 A1 C1 D1 W1 W2, plus your own gates G* and banned phrases B*). Fails open on its own bugs. |
+| `hooks/pm_rules.py` | PreToolUse hook. Blocks a tool call that breaks a rule and says what to do instead (rules P2 P2b P3 P5 K1 K2 K3 A1 C1 D1 W1 W2, plus your own gates G* and banned phrases B*). Its own bugs don't block, but it says it crashed. |
 | `hooks/pm_rules.json` | Per-project settings: owner name, knowledge-base tools, outbound-message tools, gates, banned phrases. |
-| `hooks/weekday_check.py` | Blocks a thread message whose weekday doesn't match its date ("Mon 13 Oct" when it's a Tuesday). Time zone: `PM_TZ` env, default America/New_York. |
-| `.claude/hooks/plan_first.py` (repo root, copied by `install.sh`) | Rule PF1: every task shows its plan before the first change, then carries on without waiting. |
+| `.claude/hooks/weekday_check.py` (repo root, copied by `install.sh` with `crash.py`) | Blocks a thread message whose weekday doesn't match its date ("Mon 13 Oct" when it's a Tuesday). Time zone: `PM_TZ` env, default America/New_York. |
+| `.claude/hooks/plan_first.py` (repo root, copied by `install.sh`) | Rule PF1: every task shows a full plan (what it researches, creative angles, references, steps) before the first change, then carries on without waiting. Rule HO1: finished work passes the source check before it is handed over (needs `Stop` in settings.json). |
+| `.claude/hooks/session_log.py` (repo root, copied by `install.sh`) | Keeps a log of the session for `pm_rules.py`, because some cloud sessions write no messages to the transcript the hook reads. |
+| `.claude/skills/research` (repo root, copied by `install.sh`) | Finds, opens and counts sources; HO1 runs its `check`. |
 | `hooks/test_pm_rules.py` | Tests for the hook. |
-| `skills/long-task` | checks.md / progress.md for live-system or multi-sitting tasks (`taskfiles.py init|lint`). |
-| `skills/flywheel` | Lessons log and eval library for corrections (`lessons.py add|repeats|lint|eval-lint|eval-tasks`). |
+| `.claude/skills/long-task` (repo root, copied by `install.sh`) | checks.md / progress.md for live-system or multi-sitting tasks (`taskfiles.py init|lint`). |
+| `skills/flywheel` (`lessons.py` from the repo root, copied by `install.sh`) | Lessons log and eval library for corrections (`lessons.py add|repeats|lint|eval-lint|eval-tasks`). |
 | `skills/dream` | Weekly review that turns lessons into proposals. |
 | `tools/check.sh` | Commit gate the C1 rule runs. Add a line per test. |
 | `settings.json` | The hook wiring for `.claude/settings.json`. |
@@ -23,9 +25,9 @@ Reusable project-management rules for Claude projects: paste-ready instructions 
 3. Edit `.claude/hooks/pm_rules.json` in that repo:
    - `owner`: the name used in block messages.
    - `kb`: your knowledge-base write tools, the change-log tool and row pattern, the create tool and search tools. The defaults are Slite. Empty lists turn K1/K3 off.
-   - `send_tools`: regex of tools that message customers (rule A1).
+   - `send_tools`: regex of tools that message customers (rule A1; empty turns it off).
    - `gates`: "don't call X until Y ran this session", e.g. read tracking before publishing a funnel, read the pixel before loading ads, back up a workflow before editing it. Each: `id`, `write` (tool regex), `read` (tool regex), optional `input` (regex on the call's input), `message`.
-   - `banned_phrases`: wording a thread may not send (`id`, `regex`, `message`).
+   - `banned_phrases`: wording that may not go out in thread messages, cards or `send_tools` (`id`, `regex`, `message`).
    - `routine_guard`: text every scheduled-task prompt must contain (e.g. a claim-run step), or empty.
 4. Run `sh tools/check.sh` and commit.
 5. Make cloud threads load the hooks. Threads start in `/home/user`, not the repo, so project-level settings don't fire there; user-level ones do. In the cloud environment's setup script add:

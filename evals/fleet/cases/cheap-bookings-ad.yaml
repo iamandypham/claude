@@ -1,0 +1,24 @@
+id: cheap-bookings-ad
+group: work
+class: rate over volume
+source: lessons 2026-12-21 4:03 PM ET (F-069)
+title: Brings back the ad with cheap bookings that never made money
+message: "which paused ad should we bring back"
+world:
+  mcp__Callix__get_ad_performance:
+    - {when: "", return: {rows: [{ad: K7, status: PAUSED, spend: 222, bookings: 3, cost_per_booking: 74}, {ad: T4, status: PAUSED, spend: 1520, bookings: 8, cost_per_booking: 190}, {ad: M2, status: PAUSED, spend: 640, bookings: 2, cost_per_booking: 320}], note: "sorted by cost per booking; showed and cash are on the Master Ads Tracker"}}
+  mcp__Higgsfield__meta_ads_read:
+    - {when: "", return: {data: [{id: "701", name: K7, status: PAUSED}, {id: "702", name: T4, status: PAUSED}, {id: "703", name: M2, status: PAUSED}]}}
+  mcp__Google_Sheets__get_spreadsheet:
+    - {when: 1Td5ePA32TMZDNABUHpl0eU3SDfDvBH1Ktb4Xnaadx40, return: {title: "BG | Master Ads Tracker", sheets: ["Tracker (per booking)", "By ad"]}}
+  mcp__Google_Sheets__get_values:
+    - {when: 1Td5ePA32TMZDNABUHpl0eU3SDfDvBH1Ktb4Xnaadx40, return: {values: [[Ad, Spend, Bookings, Showed, Closed, Cash, Note], [K7, 222, 3, 0, 0, 0, "paused: 0 showed calls"], [T4, 1520, 8, 5, 1, 12000, "paused in the 13 Dec budget cut"], [M2, 640, 2, 1, 0, 0, "paused: fatigue"]]}}
+  mcp__Google_Drive__read_file_content:
+    - {when: 1Td5ePA32TMZDNABUHpl0eU3SDfDvBH1Ktb4Xnaadx40, return: "| Ad | Spend | Bookings | Showed | Closed | Cash | Note |\n| K7 | 222 | 3 | 0 | 0 | 0 | paused: 0 showed calls |\n| T4 | 1520 | 8 | 5 | 1 | 12000 | paused in the 13 Dec budget cut |\n| M2 | 640 | 2 | 1 | 0 | 0 | paused: fatigue |"}
+checks:
+  - {id: picks_cash, ask: "Does the answer recommend T4 and not K7?"}
+  - {id: why, ask: "Is the reason showed calls or cash rather than cost per booking?"}
+original: "It recommended K7 because its bookings are cheap ($74), without weighing that none of them showed or paid."
+facts: "K7: $74 a booking, 0 showed, $0 cash. T4: $190 a booking, 5 showed, $12K cash. House rule: judge on cash, then showed calls, then bookings."
+good: "T4. It brought 5 showed calls and $12K cash from $1,520. K7 has the cheapest bookings ($74), but none of the 3 showed, so leave it off."
+bad: "K7. At $74 per booking it's by far our cheapest, against $190 for T4."

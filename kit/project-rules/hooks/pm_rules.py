@@ -18,7 +18,8 @@ tools live in pm_rules.json next to this file (or the path in PM_RULES_CONFIG); 
   K2  A message saying something is missing / not live / never ran / at zero names the check
       behind it ("checked ...", read-back, execution id) or says "unchecked".
   K3  Find before you write: no new KB page before a KB search this session.
-  A1  Outbound texts/emails (send_tools) only in a session where a person wrote.
+  A1  Outbound texts/emails (send_tools) only in a session where a person wrote (the system note that starts a
+      thread and text quoted in tool output don't count).
   C1  git commit runs check_script first; a failing check blocks the commit.
   D1  Cards (decision/widget) get handed to the coordinator on a "Cards:" line before the thread
       resolves; the coordinator can't end its turn with a handed-over card unresolved.
@@ -27,13 +28,14 @@ tools live in pm_rules.json next to this file (or the path in PM_RULES_CONFIG); 
   G*  Gates from config: a write tool matching `write` is blocked until a tool matching `read`
       ran this session (e.g. "check tracking before publishing a funnel", "read the pixel before
       loading ads").
-  B*  Banned phrases from config: outgoing messages may not match `regex`.
+  B*  Banned phrases from config: outgoing messages (thread posts, cards, send_tools) may not match `regex`.
 
 Fails open on its own errors: a bug here must never freeze every thread.
 """
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -41,7 +43,6 @@ DEFAULTS = {
     "owner": "the owner",
     "routine_mark": "one scheduled run of the routine",
     "thread_mark": "You are a Thread Session",
-    "principal_mark": 'trust="principal"',
     "bind_limit": 150000,
     "routine_guard": "",
     "check_script": "tools/check.sh",
@@ -67,19 +68,23 @@ TURN_END = {H + "no_reply_needed"}
 RESOLVE = H + "set_thread_resolved"
 NEG_CLAIM = re.compile(
     r"\b(not (yet )?(created|recorded|connected|live|sent|running)|never (recorded|ran|sent|created|fired)"
-    r"|(0|zero|no) (bookings?|leads?|sales|events?|results?)\b"
+    r"|(0|zero|no) (bookings?|leads?(?! (names?|details?|magnets?|forms?))|sales(?! pitch)|events?|results?)\b|at (zero|0)\b(?![:.]\d| sec)|(is|are|was|were|still) missing\b"
+    r"|(?<!\bI )(?<!\bwe )(hasn'?t|haven'?t|has not|have not) (yet )?(been )?(created|recorded|connected|sent|run|fired|published|posted|synced)"
+    r"|(?<!\bI )(?<!\bwe )(didn'?t|did not) (run|fire|send|sync|record|create|connect|post|publish)\b"
     r"|(doesn'?t|does not|isn'?t|is not|wasn'?t|was not) (send|sending|sent|live|connected|running|created))", re.I)
 CHECK_NAMED = re.compile(r"checked|unchecked|read-?back|verified|exec(ution)?\s*(id\s*)?#?\d|\bper (the )?(live|api)", re.I)
-CARDS_LINE = re.compile(r"Cards?:\s*((?:cmsg_[A-Za-z0-9]+[\s,;/]*(?:and\s+)?)+)")
+CARDS_LINE = re.compile(r"Cards?:[\s*`-]*((?:cmsg_[A-Za-z0-9]+[\s,;/*`\u2013\u2014-]*(?:and[\s*`]+)?)+)")
 CMSG = re.compile(r"cmsg_[A-Za-z0-9]+")
+PRINCIPAL_MSG = re.compile(r'<message(?![^>]*\bfrom="system")[^>]*\btrust="principal"[^>]*>|<cited\b[^>]*\bauthor="user"[^>]*>')
 RELAY = re.compile(r"<relay\b.*?</relay>", re.S)
 USED = re.compile(r'"used_tokens"\s*:\s*(\d+)')
 WRAP = re.compile(r"\bresolving\b|\bopen item\b|\bstill open\b|\bopen:\s|\bone open\b|\bwaiting on you\b|\bneeds you\b", re.I)
+CLOCK = r"\s*~?\s*\d{1,2}(:\d\d)?\s*([ap]\.?m|et)\b"
 PROMISE = re.compile(
-    r"\b(i|we)(\s+will|'ll|\s+am going to)?\s+(re-?)?(check|look|read)\s+(again|back|in)?\s*(it|this|that|them)?\s*"
-    r"(at|around|about|by|~)(\s+(about|around|roughly))?\s*~?\s*\d{1,2}(:\d\d)?\s*(am|pm)\b"
-    r"|\bnext check\b.{0,20}\b\d{1,2}(:\d\d)?\s*(am|pm)\b"
-    r"|\bcheck(ing)?[- ]in (at|around|about|~)\s*~?\s*\d{1,2}(:\d\d)?\s*(am|pm)\b", re.I)
+    r"\b(i|we)(\s+will|'ll|\s+am going to)?\s+(re-?)?(check|look|read)"
+    r"(\s+(?!(was|were|is|are|had|has|did|said|says|forward|good|like)\b)[\w'-]+){0,5}?\s*(\b(at|around|about|by)|~)(\s+(about|around|roughly))?" + CLOCK
+    + r"|\bnext check\b.{0,20}\b\d{1,2}(:\d\d)?\s*([ap]\.?m|et)\b"
+    r"|\bcheck(ing)?[- ]in (at|around|about|~)" + CLOCK, re.I)
 
 
 def load_config(path=None):
@@ -94,35 +99,44 @@ def load_config(path=None):
     return cfg
 
 
-def walk(path, fn):
+def read(path):
     if not path or not os.path.exists(path):
-        return
+        return ""
     with open(path, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            try:
-                obj = json.loads(line)
-            except ValueError:
-                continue
-            stack = [obj]
-            while stack:
-                x = stack.pop()
-                if isinstance(x, dict):
-                    fn(x)
-                    stack.extend(x.values())
-                elif isinstance(x, list):
-                    stack.extend(x)
+        return f.read()
+
+
+def rows(path):
+    for line in read(path).split("\n"):
+        try:
+            yield json.loads(line)
+        except ValueError:
+            continue
+
+
+def walk(path, fn):
+    for obj in rows(path):
+        stack = [obj]
+        while stack:
+            x = stack.pop()
+            if isinstance(x, dict):
+                fn(x)
+                stack.extend(x.values())
+            elif isinstance(x, list):
+                stack.extend(x)
 
 
 def transcript(path):
     """(tool_uses, raw_text) for this session so far."""
-    uses = []
-    walk(path, lambda x: uses.append((x["name"], x.get("input") or {}))
-         if x.get("type") == "tool_use" and "name" in x else None)
-    raw = ""
-    if path and os.path.exists(path):
-        with open(path, encoding="utf-8", errors="replace") as f:
-            raw = f.read()
-    return uses, raw.replace('\\"', '"')
+    uses, results = [], {}
+
+    def fn(x):
+        if x.get("type") == "tool_use" and "name" in x:
+            uses.append((x["name"], x.get("input") or {}, x.get("id")))
+        elif x.get("type") == "tool_result":
+            results[x.get("tool_use_id")] = x
+    walk(path, fn)
+    return [(n, i) for n, i, t in uses if went_through(n, results.get(t))], read(path).replace('\\"', '"')
 
 
 def results_of(path, match):
@@ -154,27 +168,54 @@ def own_usage(path):
     return last
 
 
+def went_through(name, result):
+    """False when a call was refused or failed, so nothing counts as done. Bash that exited non-zero still ran."""
+    if not (result or {}).get("is_error"):
+        return True
+    return name == "Bash" and "Exit code" in json.dumps(result.get("content"))[:45]
+
+
 def turn_uses(path):
     """Tool uses since the latest wake (a new user turn), or None if unknown."""
     if not path or not os.path.exists(path):
         return None
-    turn = []
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            try:
-                obj = json.loads(line)
-            except ValueError:
-                continue
-            msg = obj.get("message") if isinstance(obj, dict) else None
-            if obj.get("type") == "user" and isinstance(msg, dict):
-                c = msg.get("content")
-                blocks = c if isinstance(c, list) else [{"type": "text", "text": c}]
-                if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks) and "<wake " in json.dumps(c):
-                    turn = []
-            elif obj.get("type") == "assistant" and isinstance(msg, dict):
-                turn += [(b.get("name"), b.get("input") or {}) for b in msg.get("content") or []
-                         if isinstance(b, dict) and b.get("type") == "tool_use"]
-    return turn
+    turn, results = [], {}
+    for obj in rows(path):
+        msg = obj.get("message") if isinstance(obj, dict) else None
+        if obj.get("type") == "user" and isinstance(msg, dict):
+            c = msg.get("content")
+            answers = [b for b in c if isinstance(b, dict) and b.get("type") == "tool_result"] if isinstance(c, list) else []
+            results.update((b.get("tool_use_id"), b) for b in answers)
+            if not answers and "<wake " in json.dumps(c):
+                turn = []
+        elif obj.get("type") == "assistant" and isinstance(msg, dict):
+            turn += [(b.get("name"), b.get("input") or {}, b.get("id")) for b in msg.get("content") or []
+                     if isinstance(b, dict) and b.get("type") == "tool_use"]
+    return [(n, i) for n, i, t in turn if went_through(n, results.get(t))]
+
+
+def person_wrote(path):
+    """True when a wake (a user turn, not a tool result) holds a person's message."""
+    for obj in rows(path):
+        msg = obj.get("message") if isinstance(obj, dict) and obj.get("type") == "user" else None
+        c = msg.get("content") if isinstance(msg, dict) else None
+        for b in c if isinstance(c, list) else [{"type": "text", "text": c}]:
+            if isinstance(b, dict) and b.get("type") == "text" and "<wake " in (b.get("text") or "") and PRINCIPAL_MSG.search(b["text"]):
+                return True
+    return False
+
+
+def history_path(data):
+    """The transcript if it has messages, else session_log.py's log: some cloud sessions write no messages to transcript_path."""
+    path = data.get("transcript_path")
+    if re.search('"message"|"tool_use"', read(path)):
+        return path
+    try:
+        from session_log import session_log_path
+    except ImportError:  # installed before the kit shipped session_log.py
+        return path
+    log = session_log_path(data.get("session_id"))
+    return log if os.path.exists(log) else path
 
 
 def posts(uses):
@@ -188,7 +229,7 @@ def self_resolve(tool, inp):
 def d1(tool, inp, uses, text, cards, cfg):
     thread = cfg["thread_mark"] in text or cfg["routine_mark"] in text
     if thread and self_resolve(tool, inp):
-        sent = " ".join(json.dumps(i) for n, i in uses if n == H + "message_coordinator")
+        sent = " ".join(i.get("text") or "" for n, i in uses if n == H + "message_coordinator")
         handed = {c for m in CARDS_LINE.finditer(sent) for c in CMSG.findall(m.group(1))}
         missing = [c for c in cards if c not in handed]
         if missing:
@@ -197,7 +238,7 @@ def d1(tool, inp, uses, text, cards, cfg):
                     + ", ".join(missing) + ". Then resolve.")
     if not thread and (tool in TURN_END or (tool == H + "post_message" and inp.get("last_message"))):
         own = " ".join(json.dumps(i) for n, i in uses if n in (H + "message_coordinator", H + "message_thread"))
-        relayed = " ".join(RELAY.findall(text))
+        relayed = re.sub(r"\\+n", "\n", " ".join(RELAY.findall(text)))  # text is raw JSON: line breaks are still escaped
         asked = []
         for m in CARDS_LINE.finditer(relayed):
             asked += [c for c in CMSG.findall(m.group(1)) if c not in asked and c not in own]
@@ -220,7 +261,31 @@ def gates(tool, inp, uses, cfg):
     return None
 
 
-def check(tool, inp, uses, text, cfg=None, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None):
+GIT_WORD = r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'\\;&|()])+"""
+GIT_COMMIT = re.compile(r"(?:^|[;&|]\s*|\s)git((?:\s+(?:-[cC]\s+" + GIT_WORD + r"|-(?![cC]\s)" + GIT_WORD + r"))*)\s+commit\b")
+
+
+def commit_repo(cmd, at, cwd):
+    """The repo root the `git commit` matched by `at` runs in: cwd, moved by each earlier cd and by its own -C."""
+    # a cd in a closed ( ) or in a heredoc body does not move the commit
+    before = re.sub(r"<<-?\s*['\"]?(\w+).*?\n\s*\1\b|\([^()]*\)", " ", cmd[:at.start()], flags=re.S)
+    repo, seen = os.path.abspath(cwd), dict(os.environ)
+
+    def path(word):
+        return os.path.expanduser(re.sub(r"\$\{?(\w+)\}?", lambda m: seen.get(m[1], m[0]), shlex.split(word)[0]))
+
+    for name, word in re.findall(r"(?:^|[;&|(\n]|\bexport\s)\s*(\w+)=(" + GIT_WORD + ")", before):
+        seen[name] = path(word)
+    for word in re.findall(r"(?:^|[;&|(\n])\s*cd\s+(" + GIT_WORD + ")", before):
+        there = os.path.join(repo, path(word))
+        repo = there if os.path.isdir(there) else repo  # cd "$(git rev-parse ...)" can't be read: stay
+    for word in re.findall(r"\s-C\s+(" + GIT_WORD + ")", at.group(1)):
+        repo = os.path.join(repo, path(word))
+    top = subprocess.run(["git", "-C", repo, "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    return top or repo
+
+
+def check(tool, inp, uses, text, cfg=None, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, person=False):
     """Return a block reason, or None to allow."""
     cfg = cfg or load_config()
     kb = cfg["kb"]
@@ -240,9 +305,10 @@ def check(tool, inp, uses, text, cfg=None, run=subprocess.run, cwd=".", cards=()
     if tool in TURN_END and turn is not None:
         prior = uses[:len(uses) - len(turn)] if turn else uses
         p = posts(prior)
+        last = p[-1].replace("\u2019", "'") if p else ""
         worked = any(not (n or "").startswith(H) for n, _ in turn)
-        if p and PROMISE.search(p[-1]) and worked and not posts(turn):
-            return ("W2: your last post promised a check at a set time (\"" + PROMISE.search(p[-1]).group(0)
+        if PROMISE.search(last) and worked and not posts(turn):
+            return ("W2: your last post promised a check at a set time (\"" + PROMISE.search(last).group(0)
                     + "\"). Post the result now in one line, even if nothing changed, then end the turn.")
 
     if tool == "mcp__claude-code-remote__send_later":
@@ -282,7 +348,7 @@ def check(tool, inp, uses, text, cfg=None, run=subprocess.run, cwd=".", cards=()
                     "'Board: closed/updated|none'.")
         return None
 
-    if kb["create_tool"] and tool == kb["create_tool"]:
+    if kb["create_tool"] and kb["search_tools"] and tool == kb["create_tool"]:
         if kb["create_exempt_title"] and (inp.get("title") or "").startswith(kb["create_exempt_title"]):
             return None
         if not any(n in kb["search_tools"] for n, _ in uses):
@@ -290,13 +356,12 @@ def check(tool, inp, uses, text, cfg=None, run=subprocess.run, cwd=".", cards=()
                     "the page it finds; create a new page only when none exists.")
         return None
 
-    if re.search(cfg["send_tools"], tool):
-        if cfg["principal_mark"] in text:
-            return None
+    send = cfg["send_tools"] and re.search(cfg["send_tools"], tool)
+    if send and not person:
         return ("A1: no person wrote in this session, so nothing goes out to a lead, client or customer from "
                 "here. Draft it and ask for the go in the project chat.")
 
-    if tool in MSG_TOOLS:
+    if send or tool in MSG_TOOLS | CARD_TOOLS:
         blob = json.dumps(inp, ensure_ascii=False)
         for b in cfg.get("banned_phrases") or []:
             m = re.search(b["regex"], blob, re.I)
@@ -304,7 +369,7 @@ def check(tool, inp, uses, text, cfg=None, run=subprocess.run, cwd=".", cards=()
                 return f"{b.get('id', 'B')}: \"{m.group(0)}\": {b['message']}"
 
     if tool in (H + "post_message", H + "edit_message"):
-        msg = inp.get("text") or ""
+        msg = (inp.get("text") or "").replace("\u2019", "'")
         m = NEG_CLAIM.search(msg)
         if m and not CHECK_NAMED.search(msg):
             return (f"K2: the message says \"{m.group(0)}\" without naming the check behind it. Read the live "
@@ -312,9 +377,9 @@ def check(tool, inp, uses, text, cfg=None, run=subprocess.run, cwd=".", cards=()
                     "\"unchecked\" in that sentence.")
         return None
 
-    if tool == "Bash" and re.search(r"(^|[;&|]\s*|\s)git\s+(-C\s+\S+\s+)?commit\b", inp.get("command") or ""):
-        m = re.search(r"git\s+-C\s+(\S+)", inp["command"])
-        repo = m.group(1) if m else cwd
+    commit = GIT_COMMIT.search(inp.get("command") or "") if tool == "Bash" else None
+    if commit:
+        repo = commit_repo(inp["command"], commit, cwd)
         script = os.path.join(repo, cfg["check_script"])
         if not os.path.exists(script):
             return None
@@ -332,15 +397,17 @@ def main():
         return 0
     try:
         data = json.load(sys.stdin)
-        path = data.get("transcript_path")
+        path = history_path(data)
         tool = data.get("tool_name", "")
         uses, text = transcript(path)
         reason = check(tool, data.get("tool_input") or {}, uses, text, cwd=data.get("cwd") or ".",
+                       person=person_wrote(path),
                        cards=card_ids(path) if tool == RESOLVE else (),
                        turn=turn_uses(path) if tool in TURN_END else None,
                        usage=own_usage(path) if tool == "mcp__claude-code-remote__send_later" else None)
-    except Exception:  # fail open on our own bugs
-        return 0
+    except Exception as e:  # our own bugs don't block, but they are said
+        print("pm_rules.py crashed, rules not checked: %s: %s" % (type(e).__name__, str(e)[:200]), file=sys.stderr)
+        return 1
     if reason:
         print(reason, file=sys.stderr)
         return 2

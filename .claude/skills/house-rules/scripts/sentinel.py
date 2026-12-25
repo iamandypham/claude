@@ -45,7 +45,8 @@ with no booking as long as its verified and attribution is correct").
                appends one line with a projection or "no move" before resolving (hook H2), so memory carries over.
 
 Usage: sentinel.py dispatch <events.json> <dispatch_rows.json> <control.json> [now_iso] [--include-test] [--project bg-clone]
-       sentinel.py exec-check <request.json> <before.json> [today]
+       sentinel.py exec-check <request.json> <before.json> [today]      (before.json also holds "control" = the
+                                                     swarm_control rows, none = off, and "reads" for an auto-pause)
        sentinel.py hq-event <card gid> "<card name>"   (row to add to swarm_events after creating a card)
        sentinel.py rerun-check <head> <verdict.json> [now_iso] [--prev "<blocked of the rerun event that woke you>"]
                                                      (row to add to swarm_events, or exit 1: no rerun)
@@ -54,11 +55,13 @@ Usage: sentinel.py dispatch <events.json> <dispatch_rows.json> <control.json> [n
 import datetime as dt
 import json
 import os
+import re
 import sys
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import swarm  # noqa: E402
+import truth_gate  # noqa: E402
 
 ET = ZoneInfo("America/New_York")
 ACCOUNT = "2389616335178001"
@@ -88,7 +91,8 @@ SIGNAL_OWNER = {"kill_line": "ads-head", "leads_pace": "ads-head", "test_booking
                 "cpbc_baseline": "none", "roas_baseline": "none", "rerun": None,
                 "data_gap": "data-head",  # DF-ASK 23 Dec (datafix.py): a head is holding its report for this fix
                 "data_block": "data-head"}  # SW-DATABLOCK 21 Dec: truth gate blocked on data -> Data head now  # rerun: owner = the head named
-PRIORITY = ["data_gap", "kill_line", "test_booking", "leads_pace", "cpbc_band", "roas_band", "payment", "hq_card", "rerun"]
+PRIORITY = ["data_gap", "data_block", "builder_stale", "kill_line", "test_booking", "leads_pace", "cpbc_band", "roas_band",
+            "payment", "hq_card", "rerun"]
 EXPIRE_H = 24
 # SW-RERUN (15 Dec): one wake per head per ET hour is the real ceiling (event task claims by hour; the builder refreshes
 # hourly). Defaults allow 16 a head (7 AM-11 PM). The live swarm_control row overrides these.
@@ -97,7 +101,9 @@ RERUN_BEHIND_H = 2   # behind goal but nothing blocked: run again in 2 hours
 RERUN_FIRST_H, RERUN_LAST_H = 8, 22  # ET hours a rerun may be asked for (inclusive); daily runs cover 6:41-8 AM
 HEAD_GOALS = {  # (verdict key path, test that is True when BEHIND goal, label) - the heads' own goals (swarm plan, 14 Dec)
     "ads-head": [(("account", "cpbc_7d"), lambda x: x is None or x > 250, "7d CPBC over $250"),
-                 (("roas", "behind"), lambda x: bool(x), "cash ROAS behind 3x pace")],
+                 (("roas", "behind"), lambda x: bool(x), "cash ROAS behind 3x pace"),
+                 (("volume", "cash_7d"), lambda x: x is None or x < swarm.CASH_GOAL_7D,
+                  f"7d cash under ${swarm.CASH_GOAL_7D:,.0f}")],
     # SW-VOLKPI (Andy 19 Dec): Show and Close are behind on totals (showed calls, cash), never on a rate alone.
     "show-head": [(("showed_7d",), lambda x: x is None or x < swarm.SHOWED_GOAL_7D,
                    f"7d showed calls under {swarm.SHOWED_GOAL_7D}")],
@@ -121,13 +127,12 @@ def control(rows):
 
 
 def _caps(ctl):
-    return {"ads-head": ctl.get("cap_ads_head", DEFAULT_CAPS["ads-head"]),
-            "show-head": ctl.get("cap_show_head", DEFAULT_CAPS["show-head"]),
-            "close-head": ctl.get("cap_close_head", DEFAULT_CAPS["close-head"]),
-            "data-head": ctl.get("cap_data_head", DEFAULT_CAPS["data-head"]),
-            "total": ctl.get("cap_total", DEFAULT_CAPS["total"]),
-            "est": ctl.get("est_tokens_per_run", DEFAULT_CAPS["est_tokens_per_run"]),
-            "tokens": ctl.get("token_cap_day", DEFAULT_CAPS["token_cap_day"])}
+    def cap(col, key):  # the table returns an empty column as null
+        return DEFAULT_CAPS[key] if ctl.get(col) is None else ctl[col]
+    return {"ads-head": cap("cap_ads_head", "ads-head"), "show-head": cap("cap_show_head", "show-head"),
+            "close-head": cap("cap_close_head", "close-head"), "data-head": cap("cap_data_head", "data-head"),
+            "total": cap("cap_total", "total"), "est": cap("est_tokens_per_run", "est_tokens_per_run"),
+            "tokens": cap("token_cap_day", "token_cap_day")}
 
 
 def _parse(ts):
@@ -175,9 +180,11 @@ def dispatch(events, dispatch_rows, ctl_rows, now=None, include_test=False, proj
     wakes = []
     for owner in sorted(pending, key=lambda h: min(_rank(e) for e in pending[h])):
         evs = sorted(pending[owner], key=_rank)
+        run_ref = ("test:" if all(e.get("test") for e in evs) else "") + f"{owner}:{now.astimezone(ET).strftime('%Y-%m-%dT%H')}"
+        if run_ref in woke_today:
+            continue  # already woken this ET hour: no record, so the 5-min poll brings these back next hour
         room = (per_head.get(owner, 0) < caps.get(owner, 0) and total < caps["total"]
                 and (total + 1) * caps["est"] <= caps["tokens"])
-        run_ref = ("test:" if all(e.get("test") for e in evs) else "") + f"{owner}:{now.astimezone(ET).strftime('%Y-%m-%dT%H')}"
         outcome = "woke" if room else "capped"
         if room:
             per_head[owner] = per_head.get(owner, 0) + 1
@@ -194,17 +201,26 @@ def _rank(e):
     return PRIORITY.index(s) if s in PRIORITY else len(PRIORITY)
 
 
-def auto_recheck(before, reads):
+def auto_recheck(before, reads, today):
     """Executor's own AH-AUTO-700 re-check: '' when OK, else the refusal. reads = {"sync_h", "windows": [{"spend",
-    "bookings", "callix_bookings"}, ...], "unknown_matches"} from its own Meta insights + tracker + Callix read (14d and
-    since 15 Oct). AH-TRUTH (14 Dec): the tracker alone never proves 0 bookings; a window breaches only when Callix
+    "bookings", "callix_bookings"}, ...], "unknown_matches", "record"} from its own Meta insights + tracker + Callix read
+    (14d and since 15 Oct); record = the numbers of the Data head's stamped ads record. AH-TRUTH (14 Dec): the tracker alone never proves 0 bookings; a window breaches only when Callix
     also reads 0 for that id (a missing Callix count refuses), and no unknown-source booking traces to it."""
     sync = reads.get("sync_h")
     if sync is None or sync >= SYNC_MAX_H:
         return "auto-pause re-check: tracker sync unknown or 26h+ old"
     if "ACTIVE" not in (before.get("status"), before.get("effective_status")):
         return "auto-pause re-check: object is not ACTIVE"
-    if reads.get("unknown_matches", 1) != 0:
+    rec = reads.get("record") or {}
+    if rec.get("date") != today:
+        return "auto-pause re-check: no Data head record for today (AH-TRUTH)"
+    if not (rec.get("health") or 0) >= truth_gate.HEALTH_MIN:
+        return f"auto-pause re-check: data health {rec.get('health')} under {truth_gate.HEALTH_MIN} (AH-TRUTH)"
+    sets = [s for s in rec.get("sets") or [] if s.get("callix_bookings_14d") is not None]
+    callix = sum(s["callix_bookings_14d"] for s in sets)
+    if callix and sum(s.get("bookings_14d") or 0 for s in sets) / callix < truth_gate.COVER_MIN:
+        return "auto-pause re-check: tracker credits too few of Callix's 14d bookings (AH-TRUTH)"
+    if rec.get("unknown_traced") is not True or reads.get("unknown_matches", 1) != 0:
         return "auto-pause re-check: unknown-source bookings not traced away from this id"
     zero = [w for w in reads.get("windows", []) if w.get("spend", 0) >= KILL and w.get("bookings", 1) == 0]
     if not zero:
@@ -225,23 +241,29 @@ def exec_check(req, before, today=None, ctl_rows=None, reads=None):
         return False, f"unknown action {action}"
     if not req.get("head"):
         return False, "head required"
+    ids = [str(i) for i in req.get("ids") or []]
+    if action != "draft" and not (1 <= len(ids) <= 10 and all(re.fullmatch(r"\d{15,20}", i) for i in ids)):
+        return False, "1-10 numeric Meta ids required"
     has_approval = approval.startswith(APPROVAL_PREFIX)
     if action == "pause" and not (req.get("rule") == "AH-AUTO-700" and req.get("verdict_date") == today) \
             and not has_approval:
         return False, "pause needs AH-AUTO-700 with today's verdict_date, or an approval ref"
     if action in ("resume", "budget", "draft") and not has_approval:
         return False, f"{action} needs Andy's approval ref"
-    if approval.startswith("test:") and not (dry or action == "pause"):
-        return False, "test: approvals only for dry runs or idempotent pauses"
+    if action == "draft" and not (re.fullmatch(r"\d{15,20}", str(req.get("adset_id") or "")) and req.get("name")
+                                  and re.fullmatch(r"\d{10,20}", str(req.get("creative_id") or ""))):
+        return False, "draft needs adset_id, creative_id, name"
+    if not dry and action != "pause":
+        return False, f"production writes are AH-AUTO-700 pauses only; {action} is dry_run only"
+    if not dry and approval:
+        return False, "approval refs are not accepted in production"
     if str(before.get("account_id")) != ACCOUNT:
         return False, f"not BG account {ACCOUNT}"
     if action == "pause":
         if not has_approval:  # AH-AUTO-700: the executor re-checks from its OWN reads (audit 14 Dec)
-            why = auto_recheck(before, reads or {})
+            why = auto_recheck(before, reads or {}, today)
             if why:
                 return False, why
-        if approval.startswith("test:") and not dry and before.get("status") != "PAUSED":
-            return False, "test pause only on an already PAUSED object"
         return True, {"status": "PAUSED"}
     if action == "resume":
         return True, {"status": "ACTIVE"}
@@ -261,7 +283,6 @@ def exec_check(req, before, today=None, ctl_rows=None, reads=None):
 def hq_event(gid, name, now=None):
     """SW-SENTINEL hq_card: Swarm HQ is private to Andy, so n8n can't poll it. The head that creates an "[X→Y] ..." card
     pushes this row into swarm_events itself. Returns None when the name has no known target head."""
-    import re
     m = re.match(r"^\[(\w+)\u2192(\w+)\]", name or "")
     owner = m and HQ_LABEL_OWNER.get(m.group(2))
     if not owner:
@@ -290,8 +311,6 @@ def rerun_reasons(head, v):
         own = [f for f in v.get("fixes") or [] if isinstance(f, dict) and f.get("owner") == "data-head"]
         if own:
             blocked.append(f"{len(own)} data fix(es) open")
-    if v.get("research_required"):
-        blocked.append("research required")
     behind = [label for path, test, label in HEAD_GOALS.get(head, []) if test(_dig(v, path))]
     return blocked, behind
 
@@ -361,7 +380,8 @@ def main(argv):
         return 0
     if argv[1] == "exec-check" and len(argv) >= 4:
         before = load(argv[3])
-        ok, out = exec_check(load(argv[2]), before, argv[4] if len(argv) > 4 else None, reads=before.get("reads"))
+        ok, out = exec_check(load(argv[2]), before, argv[4] if len(argv) > 4 else None, before.get("control") or [],
+                             before.get("reads"))
         print(json.dumps({"ok": ok, "result": out}))
         return 0 if ok else 1
     print(__doc__.split("Usage:")[1].strip())

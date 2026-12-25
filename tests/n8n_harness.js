@@ -36,7 +36,7 @@ rl.on('line', (line) => {
       DateTime = luxon.DateTime;
     }
     const fn = new Function('$', '$input', 'DateTime', '$getWorkflowStaticData', '$execution', 'Date', 'require', req.code);
-    const out = fn($, wrap(req.input || []), DateTime, () => staticData, req.execution || { id: 'test', mode: 'trigger' }, D, safeRequire);
+    const out = fn($, wrap(req.input || []), DateTime, () => staticData, req.execution || { id: 'test', mode: 'production' }, D, safeRequire);
     reply = { ok: true, out: Array.isArray(out) ? out.map((i) => (i && typeof i === 'object' && 'json' in i ? i.json : i)) : out, staticData };
   } catch (e) {
     reply = { ok: false, error: String((e && e.stack) || e) };

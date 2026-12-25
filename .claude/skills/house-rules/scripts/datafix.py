@@ -32,6 +32,7 @@ Usage:
 """
 import datetime as dt
 import hashlib
+import html
 import json
 import os
 import re
@@ -52,7 +53,11 @@ NEEDS = ("message", "discord", "delete", "pause", "spend", "access", "vendor", "
 DERIVED = "id or its set is held this run"   # a knock-on of another gap, never its own
 NO_WAIT_RULES = ("CH-PARTIAL",)               # held for lack of recordings, which no data fix can bring back
 ANSWER = re.compile(r"^\s*(fixed|unresolved)\s*:\s*(\S.*)", re.I | re.S)
-PUBLISH_WAIT = re.compile(r"\b(andy|louis)\b.{0,60}\b(publish|yes|ok|go|approv\w*|tap)\b|\b(publish\w*|approv\w*)\b.{0,60}\b(andy|louis)\b",
+PUBLISH_WAIT = re.compile(r"\b(andy|louis)\b.{0,60}\b(publish|publishes|publishing|approv\w*|tap|sign[- ]?off)\b"
+                          r"|\b(publish\w*|approv\w*|sign[- ]?off)\b.{0,60}\b(andy|louis)\b"
+                          # "he is ok with noon" is no excuse; "waits on his yes" and "hasn't published" are
+                          r"|\A(?=.*(?:\b(?:a?wait\w*|asking|requir\w*|need\w*|pending|hold\w*|until|once|after|before|when|will|has to|have to|must|"
+                          r"missing|not|never|yet|publish|fix\w*)\b|n['\u2019]t\b)).*\b(andy|louis)\b.{0,60}\b(yes|ok|go|published|signed off)\b",
                           re.I | re.S)
 OPEN_LINE = re.compile(r"still open:[\s*_]*(?=[$\w(\"'\u201c\u2018])(?=[^\n]*\bowner:\s*[A-Za-z])(?=[^\n]*\bnext check:\s*\w)[^\n]+", re.I)
 OPEN_SENTENCE = re.compile(r"still open:[\s*_]*[$\w(\"'\u201c\u2018][^\n]{8,}", re.I)
@@ -163,13 +168,13 @@ def step(head, verdict, state=None, rows=None, now=None):
     extra = noted(verdict)
     if not found:
         for a in state["asks"]:   # everything asked so far is fixed: that report's wait is over
-            a["held"] = False
+            a["held"], a["closed"] = False, True
         return {"do": "post", "final": not extra, "open": extra}, state
     date, record = verdict.get("date"), str(verdict.get("inputs_stamp") or "")[:12]
     asks, latest = state["asks"], {}
     for a in asks:
         for g in a["gaps"]:
-            latest[g] = a
+            latest[g] = None if a.get("closed") else a   # back after a clean check = a new gap
     fresh, again, wait, still = [], [], [], []
     for g in found:
         a = latest.get(g["key"])
@@ -204,12 +209,14 @@ def step(head, verdict, state=None, rows=None, now=None):
     if wait:
         end = min(_ts(a["deadline"]) for _, a in wait)
         out |= {"do": "wait", "deadline": end.isoformat(), "waiting_on": [g["why"] for g, _ in wait],
-                "recheck_min": max(1, min(RECHECK_MIN, int((end - now).total_seconds() // 60) + 1))}
+                # never past the hour: a second wake held for the new hour must still go out before the deadline
+                "recheck_min": max(1, min(RECHECK_MIN, int((end - now).total_seconds() // 60) + 1, 60 - now.minute))}
         for _, a in wait:   # one more wake when the first got no answer (its hour's Data run may already have ended)
             age, at = now - _ts(a["at"]), _ts(a["at"])
             new_hour = at.astimezone(ET).strftime("%d%H") != now.astimezone(ET).strftime("%d%H")
-            if (not a.get("answer") and len(a["events"]) == 1 and "row" not in out
-                    and age >= dt.timedelta(minutes=REASK_MIN) and (new_hour or age >= dt.timedelta(minutes=REASK_MIN + 15))):
+            woke = any(r.get("event_key") == a["events"][0] and r.get("outcome") == "woke" for r in rows or [])
+            if (not a.get("answer") and len(a["events"]) == 1 and "row" not in out and age >= dt.timedelta(minutes=REASK_MIN)
+                    and (new_hour or age >= dt.timedelta(minutes=REASK_MIN + 15) and not woke)):
                 key = a["events"][0] + ":again"
                 a["events"].append(key)
                 mine = [g for g, b in wait if b is a]
@@ -227,10 +234,15 @@ def report_problem(action, body, need_lines=True):
         return None
     if need_lines:
         text = re.sub(r"<[^>]+>", "\n", INLINE_TAG.sub("", body or ""))
-        have = len({" ".join(m.group(0).lower().split()) for m in OPEN_LINE.finditer(text)})   # the same line twice is one
+        lines = {" ".join(html.unescape(m.group(0)).lower().split()) for m in OPEN_LINE.finditer(text)}   # the same line twice is one
+        have = len(lines)
         if have < len(action["open"]):
             return (f"{len(action['open'])} gap(s) are still open and the report names {have}. Add one line each: "
                     "'Still open: <what disagrees and by how much> · owner: <who> · next check: <when, ET>'")
+        lost = [g["name"] for g in action["open"] if g["id"] not in ("", "account")
+                and not any(" ".join(str(n).lower().split()) in x for n in (g["name"], g["id"]) for x in lines)]
+        if lost and len(action["open"]) > 1:
+            return "no 'Still open:' line names " + ", ".join(lost) + " (use the name or id)"
     elif not OPEN_SENTENCE.search(body or ""):
         return "say in one sentence what is still open, who has it and when it's checked next ('Still open: ...')"
     return None
@@ -251,7 +263,7 @@ def instructions(head, action, verdict_path="<verdict.json>"):
         return "Nothing is held on data. Post the run card and status with the final answers."
     first = (f"Add `row` to swarm_events ({EVENTS_TABLE}, project {PROJECT_ID}) so the Data head gets it; don't wait for it. "
              if action.get("row") else "")
-    return (first + "Post now. Give final answers on everything the open gaps don't touch, and one line per gap: 'Still open: <what "
+    return (first + "Post now. Give final answers on everything the open gaps don't touch, and one line per gap: 'Still open: <name or id>: <what "
             "disagrees> · owner: <who> · next check: <when, ET>'. The status post says it in one sentence.")
 
 
@@ -292,8 +304,11 @@ def answer(event, kind, why, owner="", nxt="", needs="", fetch=None, now=None):
         v, rec = live_verdict(head, fetch)
         asked = {g["key"] for g in p.get("gaps", [])}
         ids = {g["id"] for g in p.get("gaps", [])} - {"account"}
-        # an account-wide block replaces each move's own reason, so the asked gap can be hidden behind it: not provably fixed
-        left = [g for g in gaps(v) if g["key"] in asked or g["id"] in ids or g["id"] == "account"]
+        rules = {g["why"].split(":")[0] for g in p.get("gaps", []) if g["id"] == "account"}
+        # an account-wide block replaces each move's own reason, so an asked id can be hidden behind it: not provably fixed.
+        # Account reasons are listed side by side, so only one from an asked rule blocks an account gap.
+        left = [g for g in gaps(v) if g["key"] in asked or g["id"] in ids
+                or g["id"] == "account" and (ids or g["why"].split(":")[0] in rules)]
         if left:
             raise ValueError("DF-ANSWER: still open on record " + rec["stamp"][:12] + " (built " + str(rec.get("built_at")) + "): "
                              + "; ".join(f"{g['name']}: {g['why']}" for g in left)
@@ -315,7 +330,8 @@ def answer(event, kind, why, owner="", nxt="", needs="", fetch=None, now=None):
 
 
 def _opt(argv, name):
-    return argv[argv.index(name) + 1] if name in argv and argv.index(name) + 1 < len(argv) else ""
+    value = argv[argv.index(name) + 1] if name in argv and argv.index(name) + 1 < len(argv) else ""
+    return "" if value.startswith("--") else value
 
 
 def main(argv):

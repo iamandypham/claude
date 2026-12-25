@@ -34,7 +34,7 @@ class Checks(unittest.TestCase):
         self.assertEqual(taskfiles.lint_signal(CHECKS + "| landing page sends Whop pixel events | open | | |\n"), [])
         self.assertTrue(taskfiles.is_ads_task("/mnt/project-files/ads/x-2026-12-12", ""))
         self.assertTrue(taskfiles.is_ads_task("/mnt/project-files/clients/daniel/meta-ads", ""))
-        self.assertTrue(taskfiles.is_ads_task("/tmp/x", "# Checks: launch Daniel ads\n"))
+        self.assertTrue(taskfiles.is_ads_task("/tmp/x", "# Checks: launch client ads\n"))
         self.assertFalse(taskfiles.is_ads_task("/mnt/project-files/sales/roads-2026", "# Checks: pages\n"))
 
     def test_missing_header(self):
@@ -115,7 +115,7 @@ class Lessons(unittest.TestCase):
         self.assertEqual(lessons.model_check(p, "claude-opus-5-5", "2026-12-20")[0], 0)
         self.assertEqual(lessons.model_check(p, "claude-opus-5-5", "2027-01-02")[0], 0)
         self.assertEqual(lessons.model_check(p, "claude-opus-5-5", "2027-01-03")[0], 4)
-        self.assertEqual(lessons.model_check(p, "x", "2027-01-04", done=True)[0], 0)
+        self.assertEqual(lessons.model_check(p, "claude-opus-5-5", "2027-01-04", done=True)[0], 0)
         self.assertEqual(lessons.model_check(p, "claude-opus-5-5", "2027-02-01")[0], 0)
         code, msg = lessons.model_check(p, "claude-fable-5-2", "2027-02-02")
         self.assertEqual(code, 3)
@@ -124,6 +124,7 @@ class Lessons(unittest.TestCase):
 
 
 class Repo(unittest.TestCase):
+    # GOOD TEST: caught real mistakes (agent text and skill docs over budget, several times). Don't purge.
     def test_repo_lint_clean(self):
         r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lint_repo.py")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout)

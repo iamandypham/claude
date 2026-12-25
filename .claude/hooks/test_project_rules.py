@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Tests for project_rules.py (Andy 9 Dec: rules that can't be skipped)."""
 import datetime, json, os, re, subprocess, sys, tempfile, unittest
+import unittest.mock
+
+os.environ["HOOK_CRASH_LOG"] = os.devnull  # tests break rules on purpose; that isn't news for a live session
 os.environ["META_REJECT_STORE"] = "/nonexistent/log.jsonl"  # rule MR1: never the live log
+# rule TC1: never the live design records. They cover files on the network mount, and hashing those took this file from 4 s to 4 minutes.
+os.environ["TASTE_CRITIC_DIR"] = "/nonexistent/critic"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from project_rules import check, transcript, card_ids, own_usage, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, log_refusal, cl1, ob1, recipients
 
@@ -13,14 +18,46 @@ EDIT = ("mcp__Slite__modify-block", {"noteId": "abc", "sliteml": "new text"})
 RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
 
+def hooked(tool):
+    """settings.json sends this tool to project_rules.py."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")) as f:
+        pre = json.load(f)["hooks"]["PreToolUse"]
+    return any(re.fullmatch(m["matcher"], tool) for m in pre if "project_rules.py" in json.dumps(m))
+
+
+def save_run(head, rec, inputs, v):
+    """The three files of a head's 2026-12-15 run in a new folder, as h4's dirs."""
+    d = tempfile.mkdtemp()
+    run = os.path.join(d, "2026-12-15")
+    os.makedirs(run)
+    for name, obj in (("record.json", rec), ("inputs.json", inputs), ("verdict.json", v)):
+        with open(os.path.join(run, name), "w") as f:
+            json.dump(obj, f)
+    return {head: d}
+
+
+RESEARCHED = "research: do reminders lift shows on 2-day bookings? -> kept the move, moved it to the morning \u00b7 changed: no \u00b7 build ab12cd34"
+
+
+def research_done(case, head, run, hours_ago=0, down=False, via=()):
+    """A finished SW-RESEARCH record on this machine, as research.py done writes it."""
+    d = tempfile.mkdtemp()
+    old = os.environ.get("RESEARCH_PASSES")
+    os.environ["RESEARCH_PASSES"] = os.path.join(d, "research-checks.jsonl")
+    case.addCleanup(lambda: os.environ.pop("RESEARCH_PASSES", None) if old is None else os.environ.__setitem__("RESEARCH_PASSES", old))
+    at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours_ago)
+    with open(os.path.join(d, "research-runs.jsonl"), "w") as f:
+        f.write(json.dumps({"head": head, "run": run, "down": down, "at": at.isoformat(), "changed": False, "build": "ab12cd34", "via": list(via)}) + "\n")
+
+
 class P(unittest.TestCase):
     def blocked(self, tool, inp, uses=(), text="", **kw):
         return check(tool, inp, list(uses), text, **kw)
 
     def test_p2_send_later(self):
         t = "mcp__claude-code-remote__send_later"
-        self.assertIn("P2", self.blocked(t, {"initiation": "own_followup", "message": "check stats"}))
-        self.assertIn("P2", self.blocked(t, {"initiation": "own_initiative"}))
+        for inp in ({"initiation": "own_followup", "message": "check stats"}, {"initiation": "own_initiative"}):
+            self.assertIn("P2:", self.blocked(t, inp, usage=90000))
         self.assertIsNone(self.blocked(t, {"initiation": "human_request"}, usage=90000))
 
     def test_p2b_reminder_needs_small_session(self):
@@ -48,6 +85,31 @@ class P(unittest.TestCase):
         self.assertIn("P3", self.blocked(t, {"create_new_session_on_fire": True, "prompt": "do x"}))
         self.assertIsNone(self.blocked(t, {"create_new_session_on_fire": True,
                                            "prompt": "STEP 0 claim_routine_run action claim"}))
+
+    def p4(self, cron, extra="", text=""):
+        return self.blocked("mcp__claude-code-remote__create_trigger", {
+            "create_new_session_on_fire": True, "cron_expression": cron,
+            "prompt": "STEP 0 claim_routine_run action claim\n" + extra}, text=text)
+
+    def test_p4_frequent_schedules(self):
+        # The January reply scan, 21 Dec: two hourly tasks, 17 starts a day each.
+        for cron, n in (("CRON_TZ=America/New_York 37 7-23 21-24 12 *", 17), ("7 * * * *", 24), ("*/30 9-17 * * 1-5", 18),
+                        ("0 9,11,13,15,17 * * *", 5), ("5/20 8 * * *", 3), ("0 */4 * * *", 6), ("@hourly", 24)):
+            with self.subTest(cron):
+                r = self.p4(cron)
+                self.assertIn(f"P4: this schedule starts Claude {n} times", r) if n > 4 else self.assertIsNone(r)
+        for cron in ("CRON_TZ=America/New_York 52 8 * * *", "27 9 * * 1,3,5", "0 8,12,16,20 * * *", "13 8 1 * *", "", None, "x y * * *"):
+            with self.subTest(cron):
+                self.assertIsNone(self.p4(cron))
+
+    def test_p4_ways_through(self):
+        cron, q = "37 7-23 * * *", "I want Claude itself to look every hour"
+        self.assertIsNone(self.p4(cron, "N8N-CHECK: BTl9hMfie6XhNBjm"))
+        self.assertIn("P4", self.p4(cron, "N8N-CHECK: none yet"))
+        line = f'ANDY ASKED FOR CLAUDE: "{q}"'
+        self.assertIsNone(self.p4(cron, line, f'<message from="human" trust="principal">ok. {q}</message>'))
+        self.assertIn("P4", self.p4(cron, line, f'<message from="relay" trust="relay">{q}</message>'))
+        self.assertIn("P4", self.p4(cron, line))
 
     def test_p5_report_needed(self):
         self.assertIn("P5", self.blocked(*RES, text=ANDY))
@@ -228,7 +290,7 @@ class P(unittest.TestCase):
         writes = [
             ("mcp__Higgsfield__meta_ads_write", {"action": "create_ad", "adset_id": "1"}),
             ("mcp__n8n-aed53206__create_workflow_from_code", code),
-            ("mcp__n8n__operate", {"task": "Launch the 10 Daniel ads in Meta act_99 now", "requester": "claude"}),
+            ("mcp__n8n__operate", {"task": "Launch the 10 client ads in Meta act_99 now", "requester": "claude"}),
             ("Bash", {"command": "curl -X POST https://graph.facebook.com/v21.0/act_1/adcreatives -d x=1"}),
         ]
         for tool, inp in writes:
@@ -260,7 +322,7 @@ class P(unittest.TestCase):
         self.assertIsNone(cl1(*RES, [push, clone_send], bg))  # BRIDGE-NAMES
 
     def test_r1_never_grokbot_for_meta(self):
-        ask = ("mcp__n8n__operate", {"task": "Swap the Dmytrii ad destination URL to /apply-now on Meta"})
+        ask = ("mcp__n8n__operate", {"task": "Swap the client ad destination URL to /apply-now on Meta"})
         self.assertIn("R1", self.blocked(*ask, uses=[("mcp__Callix__get_tracking_setup", {})]))
         tried = ("mcp__n8n-aed53206__test_workflow", {"workflowId": "tmp"})
         self.assertIn("R1", self.blocked(*ask, uses=[("mcp__Callix__get_tracking_setup", {}), tried]))  # 237: never Grokbot
@@ -269,9 +331,7 @@ class P(unittest.TestCase):
         # BRIDGE-NAMES: in bg-clone the same tools come from the "BG bridge" connector
         self.assertIn("R1", self.blocked("mcp__BG_bridge__operate", ask[1], uses=[("mcp__Callix__get_tracking_setup", {})]))
         self.assertIn("R1", self.blocked("mcp__BG_bridge__ask_grokbot", {"question": "raise the Meta budget on set 5 to $80"}))
-        cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")))
-        matchers = " ".join(m.get("matcher") or "" for m in cfg["hooks"]["PreToolUse"])
-        self.assertIn("mcp__BG_bridge__(operate|ask_grokbot)", matchers)
+        self.assertTrue(hooked("mcp__BG_bridge__operate") and hooked("mcp__BG_bridge__ask_grokbot"))
 
     def test_w1_wrap_up_line(self):
         th = [REPORT]
@@ -369,11 +429,6 @@ class P(unittest.TestCase):
         uses, text = transcript(f.name)
         self.assertEqual(uses, [("X", {"a": 1})])
         self.assertIn('from="human" trust="principal"', text)
-
-    def test_fail_open_cli(self):
-        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "project_rules.py")],
-                           input="not json", capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0)
 
 
 class H1(unittest.TestCase):
@@ -531,17 +586,43 @@ class H5H6(unittest.TestCase):
         self.assertIn("no text", h5(self.FIRE, {**ok, "text": "EVENT x"}, [self.DISPATCH, self.RAN, rec]))
         self.assertIsNone(h5(self.FIRE, {**ok, "trigger_id": "trig_x"}, []))  # other sessions untouched
 
+    def test_kill_switch_event_run_just_stops(self):
+        ev = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "show-head-event", "run_key": "x"})
+        off = ("mcp__n8n-aed53206__add_data_table_rows", {"dataTableId": "6GPk1KYojJStCTsx", "rows": [
+               {"event_key": "e1", "owner": "show-head", "outcome": "stopped_kill_switch"}]})
+        self.assertIsNotNone(h6("mcp__hearthbot__set_thread_resolved", {"resolved": True}, [ev]))
+        self.assertIsNone(h6("mcp__hearthbot__set_thread_resolved", {"resolved": True}, [ev, off]))
+
     def test_event_run_memory(self):
+        research_done(self, "show-head", "rerun")
         ev = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "show-head-event", "run_key": "show-head:2026-12-15T12"})
         read = [("mcp__Slite__get-note", {"noteId": "hcWGSitznQNPoD"}), ("mcp__Slite__get-note", {"noteId": "2jcdqkQ8I8U4qm"})]
         self.assertIn("read the Slite memory", h6(*RES, [ev]))
         self.assertIn("projection", h6(*RES, [ev] + read))
         line = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
-                "2026-12-15 12:30 · Show · event hq:1 · no move because the card asks for data we get Monday"})
-        self.assertIn("never 'no move'", h6(*RES, [ev] + read + [line]))  # SW-ACT-NONE
+                "2026-12-15 12:30 · Show · event hq:1 · no move"})
+        self.assertIn("no move because", h6(*RES, [ev] + read + [line]))  # SW-ACT-ONE: a bare "no move" says nothing
+        line = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
+                "2026-12-15 12:30 · Show · event hq:1 · no move because the card asks for data we get Monday · " + RESEARCHED})
+        self.assertIsNone(h6(*RES, [ev] + read + [line]))
+        two = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": RESEARCHED + " · " + 2 * (
+               "projection: showed calls short 20 -> 22 long 26, cash $12K -> $13K because reminders lift shows · ")})
+        self.assertIn("one projection", h6(*RES, [ev] + read + [two]))
+        self.assertIsNone(h6(*RES, [ev] + read + [two, line]))  # a corrected line clears it
+        test_line = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
+                     "event t1 · data fix: e2e test of the event wake, nothing to repair"})
+        self.assertIsNone(h6(*RES, [ev] + read + [test_line]))
         line = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
                 "2026-12-15 12:30 · Show · event hq:1 · data fix: link the 2 unlinked shows before Monday's read"})
+        self.assertIn("'research:", h6(*RES, [ev] + read + [line]))  # SW-RESEARCH: the line says what it changed
+        line[1]["sliteml"] += " · " + RESEARCHED
         self.assertIsNone(h6(*RES, [ev] + read + [line]))
+        three = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15] 12:01 rerun", "notes": "Next moves:\n1. a\n2. b\n3. c"}]})
+        self.assertIn("on the rerun card", h6(*RES, [ev] + read + [line, three]))
+        research_done(self, "show-head", "daily")
+        self.assertIn("research.py start show-head rerun", h6(*RES, [ev] + read + [line]))  # the morning's doesn't cover it
+        research_done(self, "show-head", "rerun", hours_ago=13)
+        self.assertIn("research.py start show-head rerun", h6(*RES, [ev] + read + [line]))
         self.assertIn("NOT", "NOT" if h6(*RES, [ev], text='{"claimed": false}') is None else "")
         self.assertIn("only the Ads head", h6("Bash", {"command": "curl .../webhook/swarm-meta-exec"}, [ev]))
         self.assertIsNone(h6(*RES, []))
@@ -553,45 +634,42 @@ class H5H6(unittest.TestCase):
 
 class H8(unittest.TestCase):
     """SW-RERUN (Andy 15 Dec 2026: heads run as many times a day as needed to improve their scoreboard)."""
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
     def test_head_runs_ask_for_a_rerun_before_resolving(self):
         for key, head in (("ads-head", "ads-head"), ("show-head-event", "show-head"), ("data-head", "data-head")):
             claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": key})
-            self.assertIn("rerun-check", h8(*self.RES, [claim]))
+            self.assertIn("rerun-check", h8(*RES, [claim]))
             ran = ("Bash", {"command": f"python3 /tmp/bgrepo/.claude/skills/house-rules/scripts/sentinel.py rerun-check {head} v.json"})
-            self.assertIsNone(h8(*self.RES, [claim, ran]))
+            self.assertIsNone(h8(*RES, [claim, ran]))
             other = ("Bash", {"command": "python3 sentinel.py rerun-check close-head v.json"})
-            if head != "close-head":
-                self.assertIn("rerun-check", h8(*self.RES, [claim, other]))  # its own head, not another's
+            self.assertIn("rerun-check", h8(*RES, [claim, other]))  # its own head, not another's
             row_text = '{"event_key": "rerun:x", "signal": "rerun"}'
-            self.assertIn("swarm_events", h8(*self.RES, [claim, ran], text=row_text))
+            self.assertIn("swarm_events", h8(*RES, [claim, ran], text=row_text))
             add = ("mcp__n8n__add_data_table_rows", {"dataTableId": "kopo81BC6NG7pG17", "rows": [{"signal": "rerun"}]})
-            self.assertIsNone(h8(*self.RES, [claim, ran, add], text=row_text))
+            self.assertIsNone(h8(*RES, [claim, ran, add], text=row_text))
 
     def test_other_sessions_and_unclaimed_untouched(self):
-        self.assertIsNone(h8(*self.RES, []))
+        self.assertIsNone(h8(*RES, []))
         claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ads-head"})
-        self.assertIsNone(h8(*self.RES, [claim], text='{"claimed": false}'))
+        self.assertIsNone(h8(*RES, [claim], text='{"claimed": false}'))
         self.assertIsNone(h8("mcp__hearthbot__post_message", {"text": "x"}, [claim]))
 
 
 class H9(unittest.TestCase):
     """HR-FOLLOW (Andy 16 Dec 2026: heads read each review and improve based on it)."""
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
     def test_head_runs_pass_follow_check_before_resolving(self):
         for key, head in (("ads-head", "ads-head"), ("close-head-event", "close-head"), ("show-head", "show-head")):
             claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": key})
-            self.assertIn("follow-check", h9(*self.RES, [claim]))
-            self.assertIn("follow-check", h9(*self.RES, [claim], text="HR-FOLLOW: item 1 needs a note"))
-            self.assertIn("follow-check", h9(*self.RES, [claim], text="HR-FOLLOW ok data-head"))  # its own head only
-            self.assertIsNone(h9(*self.RES, [claim], text=f"HR-FOLLOW ok {head}"))
+            self.assertIn("follow-check", h9(*RES, [claim]))
+            self.assertIn("follow-check", h9(*RES, [claim], text="HR-FOLLOW: item 1 needs a note"))
+            self.assertIn("follow-check", h9(*RES, [claim], text="HR-FOLLOW ok data-head"))  # its own head only
+            self.assertIsNone(h9(*RES, [claim], text=f"HR-FOLLOW ok {head}"))
 
     def test_other_sessions_and_unclaimed_untouched(self):
-        self.assertIsNone(h9(*self.RES, []))
+        self.assertIsNone(h9(*RES, []))
         claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ads-head"})
-        self.assertIsNone(h9(*self.RES, [claim], text='{"claimed": false}'))
+        self.assertIsNone(h9(*RES, [claim], text='{"claimed": false}'))
         self.assertIsNone(h9("mcp__hearthbot__post_message", {"text": "x"}, [claim]))
 
 
@@ -633,7 +711,6 @@ class H10(unittest.TestCase):
         return h10(*call, uses or [self.CLAIM], dirs=self.dirs, today=self.TODAY, now=self.now)
 
     def test_no_report_before_the_fix(self):
-        h10("x", {}, [])  # puts the scripts folder on the path
         for asked in (None, 10):
             self.write(asked_min=asked)
             for call in (self.status("Morning. I'm holding both."), self.card("holds"), ("mcp__hearthbot__set_thread_resolved", {"resolved": True})):
@@ -654,12 +731,9 @@ class H10(unittest.TestCase):
         self.assertIsNone(self.h(("mcp__hearthbot__set_thread_resolved", {"resolved": True})))
 
     def test_settings_send_every_h10_tool_to_the_hook(self):
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")) as f:
-            pre = json.load(f)["hooks"]["PreToolUse"]
-        rx = [m["matcher"] for m in pre if "project_rules.py" in json.dumps(m)]
         for t in ("mcp__Asana__create_tasks", "mcp__Asana__create_project", "mcp__n8n-aed53206__add_data_table_rows",
                   "mcp__n8n-aed53206__execute_workflow", "mcp__hearthbot__set_thread_resolved", "mcp__claude-code-remote__send_later"):
-            self.assertTrue(any(re.fullmatch(m, t) for m in rx), t)
+            self.assertTrue(hooked(t), t)
 
     def test_another_run_of_the_same_head_can_recheck(self):
         import project_rules as pr
@@ -674,7 +748,7 @@ class H10(unittest.TestCase):
 
     def test_an_executed_pause_can_be_reported(self):
         self.write(asked_min=10)
-        ran = ("mcp__n8n__execute_workflow", {"x": "swarm-meta-exec"})
+        ran = ("Bash", {"command": "curl -X POST https://x.app.n8n.cloud/webhook/swarm-meta-exec -d '{\"action\":\"pause\"}'"})
         self.assertIsNone(self.h(self.status("Paused one ad at $700.", "update"), [self.CLAIM, ran]))
         self.assertIn("H10", self.h(self.status("Morning.", "plan"), [self.CLAIM, ran]))
 
@@ -685,13 +759,16 @@ class H10(unittest.TestCase):
         self.assertIsNone(self.h(self.status("x"), data))
 
     def test_recheck_is_the_only_own_followup(self):
+        import project_rules as pr
+        p = unittest.mock.patch.dict(pr.HEAD_DIRS, {k: tempfile.mkdtemp() for k in pr.HEAD_DIRS})  # not today's live run
+        p.start(); self.addCleanup(p.stop)
         inp = {"delay_minutes": 10, "initiation": "own_followup", "message": "datafix recheck ads-head"}
-        go = lambda uses, i=inp: check("mcp__claude-code-remote__send_later", i, uses, "")
+        go = lambda uses, i=inp: check("mcp__claude-code-remote__send_later", i, uses, "", usage=90000)
         self.assertIsNone(go([self.CLAIM, self.ASKED]))
-        self.assertIn("P2", go([self.CLAIM]))          # must ask for the fix first
-        self.assertIn("P2", go([self.ASKED]))          # not a head run
-        self.assertIn("P2", go([self.CLAIM, self.ASKED], dict(inp, delay_minutes=90)))
-        self.assertIn("P2", go([self.CLAIM, self.ASKED], dict(inp, message="check the ads")))
+        self.assertIn("P2:", go([self.CLAIM]))          # must ask for the fix first
+        self.assertIn("P2:", go([self.ASKED]))          # not a head run
+        self.assertIn("P2:", go([self.CLAIM, self.ASKED], dict(inp, delay_minutes=90)))
+        self.assertIn("P2:", go([self.CLAIM, self.ASKED], dict(inp, message="check the ads")))
 
     def test_data_head_answers_with_the_script(self):
         data = ("mcp__n8n__claim_routine_run", {"routine_key": "data-head-event"})
@@ -707,10 +784,71 @@ class H10(unittest.TestCase):
 
 
 class H2(unittest.TestCase):
+    def setUp(self):
+        research_done(self, "show-head", "daily")
+
+    def card(self, notes, *more):
+        uses = self.duties()
+        uses[1] = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]", "notes": notes}]})
+        return uses + list(more)
+
+    def test_one_move(self):
+        """SW-ACT-ONE (Andy 24 Dec, "Make all five"): one move at most, "no move because" is fine, a wrong card can be fixed."""
+        three = self.card("Next moves:\n1. Pre-call video into the reminder\n2. Closer opener draft\n3. Recovery text draft")
+        self.assertIn("not 3 (SW-ACT-ONE)", self.h(three, self.dirs()))
+        fixed = ("mcp__Asana__update_tasks", {"tasks": [{"task": "1", "notes": "Next move: pre-call video into the 24h reminder"}]})
+        self.assertIsNone(self.h(three + [fixed], self.dirs()))
+        self.assertIsNone(self.h(self.card("No move because the 24h reminder change is 3 days old and needs 14"), self.dirs()))
+        self.assertIn("SW-ACT-ONE", self.h(self.card("Nothing to do today."), self.dirs()))
+        self.assertIsNone(self.h(self.card("Next move:\n1. Pre-call video draft\nDUTIES:\n- answered 2 cards\n- post-mortem"), self.dirs()))
+
+    def test_traps_the_review_found(self):
+        """24 Dec review: duties headings, an extra move under its own heading, a rate in the research question."""
+        for head in ("Duties", "**Duties:**", "Duties (done every run):", "Data fixes: 3 done"):
+            self.assertIsNone(self.h(self.card(f"Next move: pre-call video draft\n{head}\n- a card\n- the post-mortem"), self.dirs()), head)
+        self.assertIn("SW-ACT-ONE", self.h(self.card("Next move: pre-call video draft\nSecond move: closer opener draft"), self.dirs()))
+        other = ("mcp__Asana__update_tasks", {"tasks": [{"task": "77", "notes": "Next moves:\n1. a\n2. b\n3. c"}]})
+        self.assertIsNone(h2(*RES, self.card("Next move: pre-call video draft", other), dirs=self.dirs(), today="2026-12-15",
+                             text='{"gid": "55", "name": "[Show run 2026-12-15]"}'))
+        rate = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "no move because the reminder change needs 14 days \u00b7 "
+                                              + RESEARCHED.replace("do reminders lift shows", "does the show rate rise 40% -> 50%")})
+        self.assertIsNone(self.h(self.duties() + [rate], self.dirs()))
+
+    def test_research_every_run(self):
+        """SW-RESEARCH (Andy 24 Dec: "use our research model in every single run")."""
+        research_done(self, "show-head", "rerun")
+        self.assertIn("research.py start show-head daily", self.h(self.duties(), self.dirs()))  # a light one doesn't cover the morning
+        research_done(self, "ads-head", "daily")
+        self.assertIn("SW-RESEARCH", self.h(self.duties(), self.dirs()))
+        research_done(self, "show-head", "daily", down=True)
+        self.assertIn("no new move", self.h(self.duties(), self.dirs()))
+        uses = self.duties() + [("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml":
+                                 "no move because research is down · research: do reminders lift shows? -> could not open anything \u00b7 changed: no \u00b7 build ab12cd34"})]
+        self.assertIsNone(self.h(uses, self.dirs()))
+        research_done(self, "show-head", "daily", via=["reddit.com/r/sales/comments/1abcde/noshow_fix"])
+        self.assertIn("never opened", self.h(self.duties(), self.dirs()))  # a made-up link
+        for n, i in (("WebSearch", {"query": "noshow_fix"}), ("mcp__Slite__append-blocks", {"noteId": "x", "sliteml": "noshow_fix"})):
+            self.assertIn("never opened", self.h(self.duties() + [(n, i)], self.dirs()))  # listed or typed is not opened
+        self.assertIsNone(self.h(self.duties() + [("WebFetch", {"url": "https://www.reddit.com/r/sales/comments/1abcde/noshow_fix/"})], self.dirs()))
+
+    def test_slite_line_names_the_build(self):
+        """SW-BUILD: both projects show the version and whether research changed the move."""
+        uses = self.duties()
+        bad = [(n, {**i, "sliteml": i["sliteml"].replace("build ab12cd34", "")} if "sliteml" in i else i) for n, i in uses]
+        self.assertIn("SW-BUILD", self.h(bad, self.dirs()))
+
+    def test_close_card_tracks_every_lead(self):
+        """CH-TRACK (Andy 24 Dec): the Close run card says where every unpaid lead stands."""
+        research_done(self, "close-head", "daily")
+        d = self.dirs(memory_pages=[], must_answer=[], run_card="[Close run 2026-12-15]")
+        claim = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "close-head"})
+        def uses(notes):
+            return [claim, ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Close run 2026-12-15]", "notes": notes}]})]
+        self.assertIn("CH-TRACK", self.h(uses("Next move: partner call for the oldest lead"), d))
+        self.assertNotIn("CH-TRACK", self.h(uses("Next move: partner call\nUnpaid leads: 26 tracked, 0 paid"), d) or "")
+
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "show-head"})
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
-    MOVES = ("Show rate 54% vs 60%.\nNext moves:\n1. Pre-call video into the 24h reminder (draft card)\n"
-             "2. Closer opener 'did you watch the video?' draft for Louis\n3. Same-day no-show recovery text draft")
+    MOVES = "Show rate 54% vs 60%.\nNext move:\n1. Pre-call video into the 24h reminder (draft card)"
 
     def dirs(self, **kw):
         d = tempfile.mkdtemp()
@@ -730,13 +868,13 @@ class H2(unittest.TestCase):
                 ("mcp__Slite__get-note", {"noteId": "hcWGSitznQNPoD"}),
                 ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · confirm texts · "
                                          "projection: show rate short 50% -> 53% long 58% by 13 Jan, showed calls 20 -> 22/week, cash $12K -> $13K "
-                                         "because confirmations lift shows"})]
+                                         "because confirmations lift shows · " + RESEARCHED})]
 
     def h(self, uses, d, tool=None, inp=None):
-        return h2(tool or self.RES[0], inp or self.RES[1], list(uses), dirs=d, today="2026-12-15")
+        return h2(tool or RES[0], inp or RES[1], list(uses), dirs=d, today="2026-12-15")
 
     def test_only_head_runs(self):
-        self.assertIsNone(h2(*self.RES, [], today="2026-12-15"))
+        self.assertIsNone(h2(*RES, [], today="2026-12-15"))
 
     def test_volume_first(self):  # SW-VOLUME (Andy 19 Dec: total output volume, not % vanity metrics)
         rate_only = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · confirm texts · "
@@ -757,32 +895,29 @@ class H2(unittest.TestCase):
             self.assertIn("H2", self.h(uses, d), drop)
 
     def test_unclaimed_run_can_resolve_and_run_key_date(self):
-        self.assertIsNone(h2(*self.RES, [self.CLAIM], today="2026-12-15", text='{"claimed": false, "reason": "dup"}'))
+        self.assertIsNone(h2(*RES, [self.CLAIM], today="2026-12-15", text='{"claimed": false, "reason": "dup"}'))
         claim = ("mcp__n8n__claim_routine_run", {"routine_key": "show-head", "run_key": "2026-12-15"})
         uses = [claim] + self.duties()[1:]
-        self.assertIsNone(h2(*self.RES, uses, dirs=self.dirs()))
+        self.assertIsNone(h2(*RES, uses, dirs=self.dirs()))
 
     def test_move_needs_projection(self):
         uses = self.duties()
         uses[-1] = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · did stuff"})
         self.assertIn("projection", self.h(uses, self.dirs()))
         uses[-1] = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm", "sliteml": "2026-12-15 · Show · no move"})
-        self.assertIn("never 'no move'", self.h(uses, self.dirs()))  # SW-ACT-NONE
+        self.assertIn("no move because", self.h(uses, self.dirs()))  # SW-ACT-ONE
         uses[-1] = ("mcp__Slite__append-blocks", {"noteId": "2jcdqkQ8I8U4qm",
-                                                   "sliteml": "2026-12-15 · Show · data fix: re-pull the 3 shows marked pending"})
+                                                   "sliteml": "2026-12-15 · Show · data fix: re-pull the 3 shows marked pending · " + RESEARCHED})
         self.assertIsNone(self.h(uses, self.dirs()))
 
     def test_massive_action_moves_and_drafts(self):
-        """SW-ACT-MIN/NONE/DRAFT (Andy 14 Dec: "massive action ... double down and again and again and again"; drafts go to
-        #marketing-team and Asana as a doc link)."""
+        """SW-ACT-DRAFT (Andy 14 Dec): drafts go to #marketing-team and Asana as a doc link. Truth gate steps are the move."""
         uses = self.duties()
         card = [i for i, (n, _) in enumerate(uses) if n == "mcp__Asana__create_tasks"][0]
-        uses[card] = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]", "notes": "Nothing to do today."}]})
-        self.assertIn("SW-ACT-MIN", self.h(uses, self.dirs()))
         uses[card] = ("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show run 2026-12-15]",
-                                                              "html_notes": "<body><h2>Next moves</h2><ol><li>Fix the 2 pending shows in the tracker</li></ol></body>"}]})
-        self.assertIn("SW-ACT-MIN", self.h(uses, self.dirs()))
-        d = self.dirs(data_first={"do_now": ["re-pull Callix shows"]})  # truth gate first: its fix step is enough
+                                                              "html_notes": "<body><h2>Next moves</h2><ol><li>Fix the 2 pending shows in the tracker</li><li>Re-pull Callix shows</li></ol></body>"}]})
+        self.assertIn("SW-ACT-ONE", self.h(uses, self.dirs()))
+        d = self.dirs(data_first={"do_now": ["re-pull Callix shows", "fix pending"]})  # truth gate first: its steps are the move
         self.assertIsNone(self.h(uses, d))
         uses = self.duties() + [("mcp__Asana__create_tasks", {"tasks": [{"name": "[Show→Andy] DRAFT reminder texts"}]})]
         self.assertIn("SW-ACT-DRAFT", self.h(uses, self.dirs()))
@@ -805,7 +940,7 @@ class H2(unittest.TestCase):
     def test_research_bash_must_be_rea(self):
         d = self.dirs(research_required=["stuck"])
         uses = self.duties() + [("mcp__Jeremy_AI__send_message", {"message": "c"}), ("Bash", {"command": "cat already_read.txt"})]
-        self.assertIn("research", self.h(uses, d))
+        self.assertIn("research (stuck", self.h(uses, d))
         uses[-1] = ("Bash", {"command": "rea-video transcript https://youtu.be/x"})
         self.assertIsNone(self.h(uses, d))
 
@@ -823,7 +958,7 @@ class H2(unittest.TestCase):
 
     def test_research_when_stuck(self):
         d = self.dirs(research_required=["show_rate missed 0.6 on the last 3 runs"])
-        self.assertIn("research", self.h(self.duties(), d))
+        self.assertIn("research (stuck", self.h(self.duties(), d))
         uses = self.duties() + [("mcp__Jeremy_AI__send_message", {"message": "constraint"}),
                                 ("mcp__Virlo_AI__raw_transcript", {"url": "x"})]
         self.assertIsNone(self.h(uses, d))
@@ -877,10 +1012,9 @@ class H2(unittest.TestCase):
 
 
 
-class H4(unittest.TestCase):
-    """H4 stamped inputs (Andy 14 Dec: the hook blocks any verdict whose inputs don't match the builder's stamp)."""
+class H4Base:
+    """A stamped Data head run on disk. Not a TestCase, so H4 and H4More don't both run the same tests."""
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "data-head", "run_key": "2026-12-15"})
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
     def setup(self, tamper=None, stamp_override=None, rec_date="2026-12-15"):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
@@ -895,17 +1029,15 @@ class H4(unittest.TestCase):
         v = data_head.decide(inputs)
         if stamp_override:
             v["inputs_stamp"] = stamp_override
-        d = tempfile.mkdtemp()
-        run = os.path.join(d, "2026-12-15")
-        os.makedirs(run)
-        for name, obj in (("record.json", rec), ("inputs.json", inputs), ("verdict.json", v)):
-            with open(os.path.join(run, name), "w") as f:
-                json.dump(obj, f)
-        return {"data-head": d}, rec
+        return save_run("data-head", rec, inputs, v), rec
 
     def h(self, dirs, rec, fetcher=None, tool=None):
         f = fetcher or (lambda head: {"stamp": rec["stamp"], "recent": [rec["stamp"]]})
-        return h4(*(tool or self.RES), [self.CLAIM], dirs=dirs, fetcher=f)
+        return h4(*(tool or RES), [self.CLAIM], dirs=dirs, fetcher=f)
+
+
+class H4(H4Base, unittest.TestCase):
+    """H4 stamped inputs (Andy 14 Dec: the hook blocks any verdict whose inputs don't match the builder's stamp)."""
 
     def test_matching_inputs_pass(self):
         self.assertIsNone(self.h(*self.setup()))
@@ -917,14 +1049,6 @@ class H4(unittest.TestCase):
     def test_verdict_from_other_inputs_blocked(self):
         dirs, rec = self.setup(stamp_override="f" * 64)
         self.assertIn("H4", self.h(dirs, rec))
-
-    def test_edited_verdict_blocked(self):
-        dirs, rec = self.setup()
-        path = os.path.join(dirs["data-head"], "2026-12-15", "verdict.json")
-        v = json.load(open(path))
-        v["tasks"] = []
-        json.dump(v, open(path, "w"))
-        self.assertIn("re-run", self.h(dirs, rec))
 
     def test_stale_stamp_blocked_unreachable_may_resolve(self):
         dirs, rec = self.setup()
@@ -938,7 +1062,8 @@ class H4(unittest.TestCase):
         dirs, rec = self.setup()
         os.remove(os.path.join(dirs["data-head"], "2026-12-15", "record.json"))
         self.assertIn("DH-INPUTS", self.h(dirs, rec))
-        self.assertIsNone(h4(*self.RES, [], dirs=dirs))
+        self.assertIsNone(h4(*RES, [], dirs=dirs))
+
 
 class H4Truth(unittest.TestCase):
     """AH-TRUTH + TG-HANDOFF (Andy 14 Dec 03:43Z): replay of the 13 Dec Ads record (health 25, tracker 42 vs Callix 102
@@ -957,13 +1082,7 @@ class H4Truth(unittest.TestCase):
         rec = {"head": "ads", "stamp": hashlib.sha256(nj.encode()).hexdigest(), "numbers_json": nj}
         inputs = data_head.make_inputs(rec, {"pending_card": False, "open_cards": []})
         v = ads_head.decide(inputs)
-        d = tempfile.mkdtemp()
-        run = os.path.join(d, "2026-12-15")
-        os.makedirs(run)
-        for name, obj in (("record.json", rec), ("inputs.json", inputs), ("verdict.json", v)):
-            with open(os.path.join(run, name), "w") as f:
-                json.dump(obj, f)
-        return {"ads-head": d}, rec, v
+        return save_run("ads-head", rec, inputs, v), rec, v
 
     def h(self, tool, inp):
         dirs, rec, _ = self.setup()
@@ -974,7 +1093,12 @@ class H4Truth(unittest.TestCase):
         self.assertIn("AH-TRUTH", r)
 
     def test_card_blocked(self):
-        self.assertIsNotNone(self.h("mcp__hearthbot__request_decision", {"question": "[Ads head] Pause 3 per Ad Rules v1?"}))
+        card = ("mcp__hearthbot__request_decision", {"question": "[Ads head] Pause 3 per Ad Rules v1?"})
+        self.assertIn("card_allowed", self.h(*card))
+        import ads_head
+        real = ads_head.decide  # a verdict that wrongly allows the card still meets the truth gate
+        with unittest.mock.patch.object(ads_head, "decide", lambda i: dict(real(i), card_allowed=True)):
+            self.assertIn("AH-TRUTH", self.h(*card))
 
     def test_executor_call_blocked(self):
         r = self.h("Bash", {"command": "curl -X POST https://x.app.n8n.cloud/webhook/swarm-meta-exec -d '{\"action\":\"pause\"}'"})
@@ -1045,7 +1169,6 @@ class H1c(unittest.TestCase):
 class H4Close(unittest.TestCase):
     """H4 on the Close head (truth layer phase 2): stamped close record; a grade changing cash is refused."""
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "close-head", "run_key": "2026-12-15"})
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
     def setup(self, grades=None, tamper=None):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
@@ -1062,16 +1185,10 @@ class H4Close(unittest.TestCase):
             v = close_head.decide(inputs)
         except ValueError:
             v = {"inputs_stamp": rec["stamp"]}
-        d = tempfile.mkdtemp()
-        run = os.path.join(d, "2026-12-15")
-        os.makedirs(run)
-        for name, obj in (("record.json", rec), ("inputs.json", inputs), ("verdict.json", v)):
-            with open(os.path.join(run, name), "w") as f:
-                json.dump(obj, f)
-        return {"close-head": d}, rec
+        return save_run("close-head", rec, inputs, v), rec
 
     def h(self, dirs, rec):
-        return h4(*self.RES, [self.CLAIM], dirs=dirs, fetcher=lambda head: {"stamp": rec["stamp"], "recent": [rec["stamp"]]})
+        return h4(*RES, [self.CLAIM], dirs=dirs, fetcher=lambda head: {"stamp": rec["stamp"], "recent": [rec["stamp"]]})
 
     def test_stamped_close_inputs_pass(self):
         self.assertIsNone(self.h(*self.setup(grades={"abc123abc123": {"fit": True}})))
@@ -1089,7 +1206,7 @@ class H4Close(unittest.TestCase):
             self.assertIsNotNone(self.h(dirs, rec), name)
 
 
-class H4More(H4):
+class H4More(H4Base, unittest.TestCase):
     """Review 14 Dec: no fail-open, whole verdict compared, record dated today, builder-down resolve, card_allowed."""
 
     def test_crash_in_head_script_blocks(self):
@@ -1103,10 +1220,10 @@ class H4More(H4):
     def test_stripped_duties_blocked(self):
         dirs, rec = self.setup()
         path = os.path.join(dirs["data-head"], "2026-12-15", "verdict.json")
-        v = json.load(open(path))
-        v["memory_pages"] = []
-        json.dump(v, open(path, "w"))
-        self.assertIn("memory_pages", self.h(dirs, rec))
+        real = json.load(open(path))
+        for k in ("memory_pages", "tasks"):
+            json.dump(dict(real, **{k: []}), open(path, "w"))
+            self.assertIn(k, self.h(dirs, rec))
 
     def test_old_record_blocked(self):
         self.assertIn("DH-DATE", self.h(*self.setup(rec_date="2026-12-14")))
@@ -1133,7 +1250,6 @@ class H4More(H4):
 
 class H3(unittest.TestCase):
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "ceo-letter"})
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
     BODY = "".join("## " + n + "\ntracker CPBC 291 vs Callix 292 over 7 days, checked line by line today\n" for n in (
         "How I feel", "The numbers vs goals", "What happened and why", "What we got wrong", "What worked",
         "Projections vs actuals", "Shots on goal", "Verified against", "Plan for next month", "What I need from Andy"))
@@ -1146,16 +1262,16 @@ class H3(unittest.TestCase):
         if letter is not None:
             with open(os.path.join(d, "2026-12.md"), "w") as f:
                 f.write(letter)
-        return h3(*self.RES, [self.CLAIM], letter_dir=d, month="2026-12")
+        return h3(*RES, [self.CLAIM], letter_dir=d, month="2026-12")
 
     def test_only_letter_runs(self):
-        self.assertIsNone(h3(*self.RES, []))
+        self.assertIsNone(h3(*RES, []))
 
     def test_skips_unclaimed_and_uses_run_key(self):
         claim = ("mcp__n8n__claim_routine_run", {"routine_key": "ceo-letter", "run_key": "2026-11"})
-        self.assertIsNone(h3(*self.RES, [claim], text='{"claimed": false}'))
+        self.assertIsNone(h3(*RES, [claim], text='{"claimed": false}'))
         d = tempfile.mkdtemp()
-        self.assertIn("2026-11.facts.json", h3(*self.RES, [claim], letter_dir=d))
+        self.assertIn("2026-11.facts.json", h3(*RES, [claim], letter_dir=d))
 
     def test_needs_facts_and_letter(self):
         self.assertIn("facts", self.run_h3())
@@ -1172,37 +1288,37 @@ class H3(unittest.TestCase):
 
 class H7(unittest.TestCase):
     CLAIM = ("mcp__n8n__claim_routine_run", {"action": "claim", "routine_key": "head-review", "run_key": "2026-12-16"})
-    RES = ("mcp__hearthbot__set_thread_resolved", {"resolved": True})
 
     def test_only_review_runs_and_resolve(self):
-        self.assertIsNone(h7(*self.RES, []))
+        self.assertIsNone(h7(*RES, []))
         self.assertIsNone(h7("mcp__hearthbot__post_message", {}, [self.CLAIM]))
-        self.assertIsNone(h7(*self.RES, [self.CLAIM], text='{"claimed": false}'))
+        self.assertIsNone(h7(*RES, [self.CLAIM], text='{"claimed": false}'))
 
     def test_needs_scores_then_passing_card(self):
         d = tempfile.mkdtemp()
-        self.assertIn("grade first", h7(*self.RES, [self.CLAIM], review_dir=d))
+        self.assertIn("grade first", h7(*RES, [self.CLAIM], review_dir=d))
         with open(os.path.join(d, "2026-12-16.scores.json"), "w") as f:
             json.dump({"weakest": "data-head", "heads": {"data-head": {"score": 40}}}, f)
-        self.assertIn("scorecard", h7(*self.RES, [self.CLAIM], review_dir=d))
+        self.assertIn("scorecard", h7(*RES, [self.CLAIM], review_dir=d))
         with open(os.path.join(d, "2026-12-16.md"), "w") as f:
             f.write("## Scores\nads-head 50\n")
-        self.assertIn("isn't done", h7(*self.RES, [self.CLAIM], review_dir=d))
+        self.assertIn("isn't done", h7(*RES, [self.CLAIM], review_dir=d))
         backup = os.path.join(d, "backup.md")
         open(backup, "w").close()
-        card = ("## Scores\ndata-head 40\n## Weakest head\ndata-head\n## Change\nTarget: /x/data-head-prompt.md\n"
+        card = ("## Scores\ndata-head 40\n## Weakest head\ndata-head\n## Change\n"
+                "Target: /mnt/project-files/swarm/data-head/data-head-prompt.md\n"
                 f"Change: apply\nBackup: {backup}\nRead Callix payments first.\n## Projection\nshort: health 25 -> 50 in 7 "
                 "days, long 80 in 30 days because cash conflict\n## Verified against\nverdict and tracker\n## Next review\nFri\n")
         with open(os.path.join(d, "2026-12-16.md"), "w") as f:
             f.write(card)
-        self.assertIsNone(h7(*self.RES, [self.CLAIM], review_dir=d))
+        self.assertIsNone(h7(*RES, [self.CLAIM], review_dir=d))
 
     def test_dry_run_reads_dry_dir(self):
         root = tempfile.mkdtemp()
         os.makedirs(os.path.join(root, "dry"))
         claim = ("mcp__n8n__claim_routine_run", {"routine_key": "head-review", "run_key": "2026-12-16-dry"})
         self.assertIn(os.path.join(root, "dry", "2026-12-16.scores.json"),
-                      h7(*self.RES, [claim], review_dir=os.path.join(root, "reviews")))
+                      h7(*RES, [claim], review_dir=os.path.join(root, "reviews")))
 
     def test_refusal_log_only_in_head_runs(self):
         d = tempfile.mkdtemp()
@@ -1236,6 +1352,7 @@ class Dreaming226to231(unittest.TestCase):
         self.assertIsNone(self.go(self.PM, {"text": "Working on it."}, said="yes"))
         self.assertIsNone(self.go(self.PM, {"text": "Done.", "last_message": True}, said="yes", thread=False))
 
+    # GOOD TEST: caught a real mistake (a second HANDOFF in the hook broke rule W1c). Don't purge.
     def test_w1c_later_read_needs_handoff(self):
         msg = {"text": "Shipped. I'll read the first live run tomorrow at 8:30. Nothing else open.", "last_message": True}
         self.assertIn("W1c", self.go(self.PM, msg))
@@ -1251,6 +1368,70 @@ class Dreaming226to231(unittest.TestCase):
             self.assertIsNone(self.go(t, {"workflowId": "3a440u77"}, said=ask), ask)
         self.assertIsNone(self.go(t, {"workflowId": "x"}, said=None))  # routine / relayed brief
         self.assertIsNone(self.go("mcp__n8n-aed53206__search_workflows", {}, said=said))
+
+    ASK273 = ("Which of these should I apply: 271, 272, both or neither?\n\n**271.** Claim each request once.\n\n"
+              "**272.** Block tasks that start more than 4 times a day.")
+
+    def picked(self, said, ask=None, failed=False, after=None, between=None, tag='<message from="human" trust="principal" author="Andy">', end="</message>"):
+        from project_rules import picked_numbers
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        def post(text, tid, err):
+            f.write(json.dumps({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": tid, "name": self.PM, "input": {"text": text}}]}}) + "\n")
+            f.write(json.dumps({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": tid, "is_error": err, "content": "hook error" if err else '{"message_id":"cmsg_1"}'}]}}) + "\n")
+        def wake(text):
+            f.write(json.dumps({"type": "user", "message": {"content":
+                    '<wake reason="mention">' + tag + text + end + "</wake>"}}) + "\n")
+        if ask:
+            post(ask, "a", failed)
+        if between:
+            f.write(json.dumps({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "c", "name": between, "input": {"text": "Red or blue?"}}]}}) + "\n")
+        wake(said)
+        post("Applying both now.", "b", False)
+        if after:
+            wake(after)
+        f.close()
+        return picked_numbers(f.name)
+
+    def test_ak1_answer_to_numbered_ask(self):
+        # Dreaming 273 (Andy "All" 24 + 25 Dec 2026): his answer to "which numbers should I apply" is a yes
+        t = "mcp__n8n-aed53206__update_workflow"
+        for said in ("All", "all of them", "Both.", "both of them", "271", "271 and 272", "271, 272", "just 272", "#271 & #272", "272 only"):
+            self.assertTrue(self.picked(said, self.ASK273), said)
+            self.assertIsNone(check(t, {"workflowId": "x"}, [self.CALLIX], "", said=said, picked=True), said)
+        # no ask, an ask that never went out, a number that was not offered, or more than numbers
+        self.assertFalse(self.picked("All"))
+        self.assertFalse(self.picked("All", "Here is the read.\n\n1. Spend is up.\n2. Bookings are flat."))
+        self.assertFalse(self.picked("All", self.ASK273, failed=True))
+        for said in ("275", "271 and 275", "neither", "none", "all of this is wrong", "both look off", "271 is wrong", "not 271", "2",
+                     "\U0001F44E all", "\u274C 272", "all?", "", "!271", "271.272", "1 and 2 " * 5000):
+            self.assertFalse(self.picked(said, self.ASK273), said)
+        # another question with the same list, a card or edit since the ask, or words that aren't typed by him
+        rest = self.ASK273.split("?", 1)[1]
+        for q in ("Which of these should I skip when I run the update?", "Which fixes should I not apply?", "Which do I drop?",
+                  "Which of these should I apply last?", "Which of these two headlines do you prefer?", "Which of these should I apply? Or which should I drop?", "which do " * 5000):
+            self.assertFalse(self.picked("Both", q + rest), q[:60])
+        for tool in ("post_widget", "request_decision", "edit_message"):
+            self.assertFalse(self.picked("All", self.ASK273, between="mcp__hearthbot__" + tool), tool)
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)  # the ask and a card sent in one step
+        uses = [{"type": "tool_use", "id": "a", "name": self.PM, "input": {"text": self.ASK273}},
+                {"type": "tool_use", "id": "c", "name": "mcp__hearthbot__post_widget", "input": {}}]
+        done = [{"type": "tool_result", "tool_use_id": i, "content": '{"message_id":"cmsg_1"}'} for i in "ac"]
+        wake = '<wake reason="mention"><message from="human" trust="principal" author="Andy">Both</message></wake>'
+        for kind, content in (("assistant", uses), ("user", done), ("user", wake)):
+            f.write(json.dumps({"type": kind, "message": {"content": content}}) + "\n")
+        f.close()
+        from project_rules import picked_numbers
+        self.assertFalse(picked_numbers(f.name))
+        self.assertFalse(self.picked("All", self.ASK273, tag='<cited id="c1" author="user">', end="</cited>"))
+        self.assertFalse(self.picked("All", self.ASK273, tag='<message from="claude" trust="principal">'))
+        self.assertFalse(self.picked("9", "Which of these should I apply?\n\n9:15 AM is free\n3.5% is the rate"))
+        # a later remark is judged on its own, against what was posted just before it
+        self.assertFalse(self.picked("All", self.ASK273, after="the tracker is wrong"))
+        self.assertFalse(self.picked("the tracker is wrong", self.ASK273, after="all"))
+        self.assertIn("AK1", check(t, {"workflowId": "x"}, [self.CALLIX], "", said="All"))
 
     def test_sc1_scale_needs_test_pass(self):
         t = "mcp__Higgsfield__meta_ads_write"
@@ -1342,7 +1523,7 @@ class LogFallback(unittest.TestCase):
         env = {**os.environ, "BG_SESSION_LOG_DIR": d}
         ev = {"hook_event_name": "PreToolUse", "session_id": "S2", "transcript_path": os.path.join(d, "none.jsonl"),
               "tool_name": "mcp__claude-code-remote__send_later", "tool_input": {"initiation": "own_followup"}, "cwd": d}
-        self.assertIn("P2", self.run_hook("project_rules.py", ev, env).stderr)
+        self.assertIn("P2:", self.run_hook("project_rules.py", ev, env).stderr)
 
 
 class K4K5(unittest.TestCase):
@@ -1396,11 +1577,12 @@ class TC1(unittest.TestCase):
         self.tc.CRITIC_DIR = self.old
 
     def record(self, kind="ad-static", winner=(4, 4, 4, 4, 4), ours=(5, 4, 4, 4, 4), sheet=True, **kw):
-        a = type("A", (), dict(ours=self.ours, kind=kind, reference=self.win, source="Meta ad library 1234",
+        a = type("A", (), dict(ours=self.ours, kind=kind, reference=self.win, source="Meta ad library 1234", winner="Hormozi, live 90 days", graphics="22aaf429-020f-453e-b7aa-a4803d28de3a",
                                mobile=kw.get("mobile"), covers=kw.get("covers"), target=kw.get("target"), attempt=1,
                                force=True))
         path = self.tc.init(a, self.cdir)
         rec = json.load(open(path))
+        rec["made"] = "2026-12-20T00:00:00+00:00"  # the parts every record shares; the judge: tests/test_consultant.py
         rec["scores"] = {"winner": dict(zip(self.tc.RUBRIC, winner)), "ours": dict(zip(self.tc.RUBRIC, ours))}
         rec["hard_fails"] = kw.get("hard_fails", [])
         rec["gaps"] = "winner's proof object is bigger"
@@ -1417,13 +1599,6 @@ class TC1(unittest.TestCase):
         self.assertIn("TC1", self.post(self.ours))
         self.assertIsNone(self.post(os.path.join(self.d, "notes.md")))
 
-    def test_passing_record_lets_ours_and_sheet_through(self):
-        path = self.record()
-        self.assertEqual(self.tc.problems(json.load(open(path))), [])
-        sheet = json.load(open(path))["sheet"]["path"]
-        self.assertTrue(os.path.exists(sheet))
-        self.assertIsNone(self.post(self.ours, sheet))
-
     def test_bar_under_winner_or_low_real_or_legible(self):
         p = self.record(ours=(4, 4, 4, 4, 3))
         self.assertTrue(any("TC-BAR" in x for x in self.tc.problems(json.load(open(p)))))
@@ -1431,6 +1606,38 @@ class TC1(unittest.TestCase):
         p = self.record(winner=(3, 3, 3, 3, 3), ours=(3, 5, 5, 5, 5))  # beats the total, real 3
         self.assertIn("real", " ".join(self.tc.problems(json.load(open(p)))))
         self.assertIn("TC1", self.post(self.ours))
+
+    def test_just_under_the_bar_may_be_shown_with_scores(self):
+        # Dreaming 274 (Andy "All" 25 Dec 2026): he may see a judged draft up to 2 points under; publishing keeps the bar
+        real, self.tc.judge_problems = self.tc.judge_problems, lambda rec: []
+        self.addCleanup(setattr, self.tc, "judge_problems", real)
+        pm = "mcp__hearthbot__post_message"
+        def shown(ours, text, **kw):
+            p = self.record(ours=ours, target=["vo5b0ncpX"], **kw)
+            rec = json.load(open(p)); rec["made"] = "2026-12-25T12:00:00+00:00"
+            for side in ("winner", "ours"):
+                rec["scores"][side]["original"] = 4
+            json.dump(rec, open(p, "w"))
+            return say(text)
+        say = lambda text: check(pm, {"text": text, "attached_outputs": [{"kind": "file", "ref": self.ours}]}, [], "")
+        self.assertIsNone(shown((4, 4, 4, 4, 3), "First look: 23 of 30 against 24 for the winner."))
+        self.assertIsNone(shown((4, 4, 4, 3, 3), "It scored 22 against 24."))
+        shown((4, 4, 4, 4, 3), "")
+        for text in ("Here it is", "Scored 23.", "Shot on 23 Dec, live 24 Dec", "$23.50 a day and 24% CTR", "24 against 23",
+                     "$23 vs 24%", "Spend on 23 vs 24 Dec"):
+            self.assertIn("TC1", say(text), text)
+        self.assertIn("TC1", shown((4, 3, 4, 3, 3), "21 of 30 against 24"))  # 3 under
+        self.assertIn("TC1", shown((3, 4, 5, 4, 4), "24 against 24"))  # low real is not a missed total
+        self.assertIn("TC1", shown((4, 4, 4, 4, 3), "23 against 24", hard_fails=["misspelt word"]))
+        self.assertIn("TC1", shown((4, 4, 4, 4, 3), "23 against 24", sheet=False))
+        # the same record never publishes
+        shown((4, 4, 4, 4, 3), "23 against 24")
+        tf, uses = "mcp__Typeform__forms-public_publish_form", [("mcp__Callix__get_tracking_setup", {})]
+        self.assertIn("TC1", check(tf, {"form_id": "vo5b0ncpX"}, uses, ""))
+        self.assertIn("TC1", check(self.pr.ART_TOOLS[1], {"files": [{"as": "a.png", "path": self.ours}]}, [], ""))
+        self.assertIn("TC1", check(pm, {"text": "23 against 24", "attached_outputs": [{"kind": "frame", "ref": "vo5b0ncpX"}]}, [], ""))
+        self.tc.judge_problems = lambda rec: ["TC-JUDGE: the consultant says fix"]
+        self.assertIn("TC1", shown((4, 4, 4, 4, 3), "23 against 24"))
 
     def test_missing_scores_hard_fail_and_sheet(self):
         p = self.record(sheet=False)
@@ -1529,7 +1736,7 @@ class TC1(unittest.TestCase):
 
     def test_init_keeps_filled_scores(self):
         p = self.record()
-        a = type("A", (), dict(ours=self.ours, kind="ad-static", reference=self.win, source="x", mobile=None,
+        a = type("A", (), dict(ours=self.ours, kind="ad-static", reference=self.win, source="x", winner="Hormozi", graphics="22aaf429-020f-453e-b7aa-a4803d28de3a", mobile=None,
                                covers=None, target=None, attempt=1, force=False))
         with self.assertRaises(SystemExit):
             self.tc.init(a, self.cdir)

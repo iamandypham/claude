@@ -1,15 +1,11 @@
 """Property tests for client_ads_head.py (CA-*): one head for our clients' ad accounts.
-Andy 24 Dec 2026: "Can we have an ads head for Dmytrii and Daniel". It asks, it never changes an ad by itself."""
+Andy 24 Dec 2026: "Can we have an ads head for" both clients. It asks, it never changes an ad by itself."""
 import copy
 import datetime as dt
-import os
-import sys
 import unittest
 
 from hypothesis import given, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import client_ads_head as ca  # noqa: E402
 
 NOW = "2026-12-24T07:46:00-05:00"
@@ -199,7 +195,3 @@ class Report(unittest.TestCase):
     def test_leads_with_cash_then_shows_then_results(self):
         r = run("calls", client([ad()]))["report"]
         self.assertTrue(r.startswith("A, 17 Dec to 23 Dec: $700 cash (was $700), 7 calls showed (was 7), 7 bookings (was 7), $1,400 spent"), r)
-
-
-if __name__ == "__main__":
-    unittest.main()

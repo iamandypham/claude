@@ -3,10 +3,14 @@
 import json, os, subprocess, sys, tempfile, unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from pm_rules import check, load_config, card_ids, own_usage, turn_uses
+from pm_rules import DEFAULTS, check, load_config, card_ids, own_usage, turn_uses
 
-CFG = load_config(os.path.join(HERE, "pm_rules.json"))
-PERSON = '<message from="human" trust="principal" author="Owner">do it</message>'
+# Fixed settings, so editing pm_rules.json for your project doesn't break these tests.
+CFG = dict(DEFAULTS, kb=dict(DEFAULTS["kb"], write_tools=["mcp__Slite__append-blocks", "mcp__Slite__modify-block"],
+                             log_tool="mcp__Slite__append-blocks", create_tool="mcp__Slite__create-note",
+                             create_exempt_title="KB Change Log", search_tools=["mcp__Slite__search-notes"]),
+           gates=[{"id": "G1", "write": "__update_workflow$", "read": "__get_workflow_details$", "message": "back up first"}],
+           banned_phrases=[{"id": "B1", "regex": r"\bshared browser\b", "message": "rewrite it"}])
 THREAD = "You are a Thread Session created by this project"
 ROUTINE = "This thread is one scheduled run of the routine below."
 REPORT = ("mcp__hearthbot__message_coordinator", {"text": "Archive report. Lessons: none. Board: none."})
@@ -30,6 +34,10 @@ def write(path, body):
 
 
 class T(unittest.TestCase):
+    def test_live_config_loads(self):
+        live = load_config(os.path.join(HERE, "pm_rules.json"))
+        self.assertIsNone(check("mcp__hearthbot__post_message", {"text": "Hello."}, [], "", cfg=live, person=True))
+
     def c(self, tool, inp, uses=(), text="", **kw):
         return check(tool, inp, list(uses), text, cfg=CFG, **kw)
 
@@ -80,7 +88,7 @@ class T(unittest.TestCase):
     def test_a1_outbound(self):
         t = "mcp__Gmail__send_message"
         self.assertIn("A1", self.c(t, {"to": "x"}, text=ROUTINE))
-        self.assertIsNone(self.c(t, {"to": "x"}, text=PERSON))
+        self.assertIsNone(self.c(t, {"to": "x"}, person=True))
 
     def test_d1_cards(self):
         cards = ["cmsg_A1"]
@@ -122,7 +130,7 @@ class T(unittest.TestCase):
     def test_hook_fails_open_and_blocks(self):
         hook = os.path.join(HERE, "pm_rules.py")
         bad = subprocess.run([sys.executable, hook], input="not json", capture_output=True, text=True)
-        self.assertEqual(bad.returncode, 0)
+        self.assertEqual(bad.returncode, 1)  # says it crashed, blocks nothing
         p = jsonl({"x": 1})
         ev = json.dumps({"tool_name": "mcp__claude-code-remote__send_later", "tool_input": {"initiation": "own"},
                          "transcript_path": p})

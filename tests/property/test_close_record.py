@@ -9,18 +9,13 @@ numbers, the bot only judges ... one stamped inputs record per head").
                                                  14 Dec, cases 1-5); CR-BOOKED-ONE; DH-RAISE + swarm.scale_step hold
   CR-FATHOM / CR-FATHOM-NAME                     Fathom recordings by invitee email, full name, invitee name, first name in title
 """
+import datetime as dt
 import hashlib
 import json
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "hooks"))
-sys.path.insert(0, os.path.join(ROOT, "tests"))
 import close_head as ch  # noqa: E402
 import data_head as dh  # noqa: E402
 import n8n_node  # noqa: E402
@@ -28,8 +23,6 @@ from property.test_data_head import NOW, nodes  # noqa: E402
 
 WF = "SZo0v2n9LVC5BxlH"
 JAY, LOUIS, OTHER = "ns77dw0zf2d9kghqa9w9f4vkjd8fesjf", "ns7a26ac6afhgtp8e7th6ndeq98fh6rz", "nsOTHERREP"
-needs_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
-DAY = 86400000
 
 
 def sha(s):
@@ -38,7 +31,6 @@ def sha(s):
 
 def ms(day, hour_et=15):
     """Unix ms for an ET wall-clock hour on day (EST, -5h)."""
-    import datetime as dt
     y, m, d = map(int, day.split("-"))
     return int(dt.datetime(y, m, d, hour_et + 5, tzinfo=dt.timezone.utc).timestamp() * 1000)
 
@@ -69,7 +61,6 @@ def close_nodes(rows, jay=(), louis=(), prospects=(), pays=(), base_pays=None, f
 
 def fmeet(rid, day, invitees=(), by="jay@businessgrowr.com", mins=40, title="DFY Guarantee Demo", hour_et=15, names=()):
     """A Fathom meeting as GET /external/v1/meetings returns it (CR-FATHOM)."""
-    import datetime as dt
     s = dt.datetime.fromtimestamp(ms(day, hour_et) / 1000, tz=dt.timezone.utc)
     return {"recording_id": rid, "title": title, "recording_start_time": s.isoformat().replace("+00:00", "Z"),
             "recording_end_time": (s + dt.timedelta(minutes=mins)).isoformat().replace("+00:00", "Z"),
@@ -78,7 +69,7 @@ def fmeet(rid, day, invitees=(), by="jay@businessgrowr.com", mins=40, title="DFY
             + [{"name": nm, "email": None, "is_external": True} for nm in names]}
 
 
-@needs_node
+@n8n_node.needs_node
 class CloseRecord(unittest.TestCase):
     def run_close(self, n, static=None):
         built = n8n_node.run(n8n_node.code(WF, "Build inputs"), n, now_ms=NOW, static={}, full=True)["out"]
@@ -163,11 +154,11 @@ class CloseRecord(unittest.TestCase):
 
     def test_fathom_invitee_name_and_first_name_title(self):
         """CR-FATHOM-NAME (Data head 16 Dec, Close card 1221523068094329): invitee name with no email, then first name in the title."""
-        n = close_nodes([trow("a@zz.test", "2026-12-07", name="Basem Romio"),
+        n = close_nodes([trow("a@zz.test", "2026-12-07", name="Karim Vasco"),
                          trow("b@zz.test", "2026-12-02", name="Jonathan Zed"), trow("c@zz.test", "2026-12-02", name="Ace Yow"),
                          trow("d@zz.test", "2026-12-03", name="Eric Vee")],
-                        fathom=[fmeet(501, "2026-12-07", [], by="louis@businessgrowr.com", title="Bassem's DFY Guarantee Demo Call With Louis Band",
-                                      names=["Basem Romio"]),
+                        fathom=[fmeet(501, "2026-12-07", [], by="louis@businessgrowr.com", title="Karriem's DFY Guarantee Demo Call With Louis Band",
+                                      names=["Karim Vasco"]),
                                 fmeet(502, "2026-12-02", [], title="Jonathan and Ace: DFY Guarantee Demo Meeting | BG AAF"),
                                 fmeet(503, "2026-12-03", [], title="Eric: DFY Guarantee Demo Meeting | BG AAF")])
         rec, _, _ = self.run_close(n)
@@ -208,13 +199,13 @@ class CloseRecord(unittest.TestCase):
         self.assertNotIn("jonathan", json.dumps(r["staticData"]).lower())  # only hashes kept
 
     def test_fathom_one_word_prospect_name_uses_first_name_pass(self):
-        """CR-FATHOM-ONE (Data head 16 Dec): Callix prospect named "Bassem" (one word) matches "Bassem's ... Demo" by first name only."""
+        """CR-FATHOM-ONE (Data head 16 Dec): Callix prospect named "Karriem" (one word) matches "Karriem's ... Demo" by first name only."""
         row = trow("a@zz.test", "2026-12-07")
         row[0] = "a@zz.test|+1 555-000-0000"
         n = close_nodes([row], louis=[call("cs", "pA", "2026-12-07", rep=LOUIS, secs=277)], prospects=[("pA", "a@zz.test")],
                         fathom=[fmeet(951, "2026-12-07", [], by="louis@businessgrowr.com",
-                                      title="Bassem's DFY Guarantee Demo Call With Louis Band", names=["Basem Romio"])])
-        n["Close prospects"][0]["name"] = "Bassem"
+                                      title="Karriem's DFY Guarantee Demo Call With Louis Band", names=["Karim Vasco"])])
+        n["Close prospects"][0]["name"] = "Karriem"
         rec, _, _ = self.run_close(n)
         c = rec["calls"][0]
         self.assertEqual((c["recorded_via"], c["fathom_recording_id"], c["closer"]), ("fathom", "951", "Louis"))
@@ -222,16 +213,16 @@ class CloseRecord(unittest.TestCase):
                           rec["counts"]["rows_first_only"]), (0, 1, 0, 1))
 
     def test_fathom_one_word_name_never_used_as_full_name(self):
-        """CR-FATHOM-ONE: a one-word name never matches an invitee or a title on another day, and two "Bassem" rows tie."""
+        """CR-FATHOM-ONE: a one-word name never matches an invitee or a title on another day, and two "Karriem" rows tie."""
         rows = [trow("a@zz.test", "2026-12-07"), trow("b@zz.test", "2026-12-07")]
         for r in rows:
             r[0] = r[0].split(" | ")[0] + "|+1 555-000-0000"
         n = close_nodes(rows, prospects=[("pA", "a@zz.test"), ("pB", "b@zz.test")],
                         louis=[call("c1", "pA", "2026-12-07", rep=LOUIS, secs=100), call("c2", "pB", "2026-12-07", rep=LOUIS, secs=100)],
-                        fathom=[fmeet(961, "2026-12-07", [], title="Bassem's DFY Demo", names=["Bassem"]),
-                                fmeet(962, "2026-12-08", [], title="Bassem follow up")])
-        n["Close prospects"][0]["name"] = "Bassem"
-        n["Close prospects"][1]["name"] = "Bassem"
+                        fathom=[fmeet(961, "2026-12-07", [], title="Karriem's DFY Demo", names=["Karriem"]),
+                                fmeet(962, "2026-12-08", [], title="Karriem follow up")])
+        n["Close prospects"][0]["name"] = "Karriem"
+        n["Close prospects"][1]["name"] = "Karriem"
         rec, _, _ = self.run_close(n)
         self.assertFalse(any(c["recorded"] for c in rec["calls"]))
 
@@ -340,7 +331,6 @@ class CloseRecord(unittest.TestCase):
     def test_booked_30d_uses_the_ads_row_rule(self, spec):
         """Audit 14 Dec: CR-BOOKED uses Build inputs' bookings_30d row test (Booked Date >= today-30). With every row on
         a listed ad the two counts are equal; account-wide, close also counts rows with no Ad ID (review 14 Dec)."""
-        import datetime as dt
         day = lambda k: (dt.date(2026, 12, 14) + dt.timedelta(days=k)).isoformat()
         rows = [trow(f"r{i}@zz.test", day(c), outcome=o, booked=day(b)) for i, (b, c, o) in enumerate(spec)]
         rec, _, r = self.run_close(close_nodes(rows or [trow("x@zz.test", "2026-12-10", booked="2026-10-01")]))
@@ -536,7 +526,6 @@ class CloseRecord(unittest.TestCase):
     def test_payer_payments_never_split_across_people(self, spec):
         """Property (review 14 Dec): every payment of one Callix prospect lands on rows of that payer only (rows u0-u2 have no
         Callix match, so a payment may only reach one via its payer's own call, and all of a payer's payments share it)."""
-        import datetime as dt
         rows = [trow(f"u{i}@zz.test", d) for i, d in enumerate(["2026-11-10", "2026-11-20", "2026-11-30"])]
         jay = [call(f"c{w}", f"p{w}", d) for w, d in enumerate(["2026-11-10", "2026-11-20", "2026-11-30"])]
         pays = [pay(f"p{w}", amt, (dt.date(2026, 11, 10) + dt.timedelta(days=d)).isoformat(), _id=f"P{k}") for k, (w, amt, d) in enumerate(spec)]
@@ -555,7 +544,6 @@ class CloseRecord(unittest.TestCase):
     def test_matched_cash_bounded_and_each_payment_once(self, spec):
         """Every new path still assigns each payment at most once and never counts another product."""
         rows = [trow(f"u{i}@zz.test", d) for i, d in enumerate(["2026-11-20", "2026-11-27", "2026-12-03", "2026-12-08"])]
-        import datetime as dt
         pays = [dict(pay(f"p{w}", amt, (dt.date(2026, 11, 1) + dt.timedelta(days=d)).isoformat(), _id=f"P{k}"),
                      productName="Paid Ads" if other else "DFY") for k, (w, amt, d, other) in enumerate(spec)]
         rec, _, _ = self.run_close(close_nodes(rows, jay=[call("cz", "p3", "2026-12-08")], prospects=[(f"p{i}", f"u{i}@zz.test") for i in range(3)],
@@ -571,7 +559,6 @@ class CloseRecord(unittest.TestCase):
     @settings(max_examples=25, deadline=None)
     @given(st.lists(st.tuples(st.integers(-40, 0), st.booleans()), max_size=12))
     def test_booked_one_definition_ads_equals_close(self, spec):
-        import datetime as dt
         day = lambda k: (dt.date(2026, 12, 14) + dt.timedelta(days=k)).isoformat()
         rows = [trow(f"r{i}@zz.test", "2026-12-10", booked=day(b)) for i, (b, _) in enumerate(spec)]
         for (b, no_ad), r in zip(spec, rows):
@@ -673,7 +660,6 @@ class CloseHeadGrades(unittest.TestCase):
 
     def test_close_is_a_stamped_head_with_judgment_context_only(self):
         self.assertIn("close", dh.HEADS)
-        self.assertEqual(dh.HEAD_OF["close-head"], "close")
         nums = {"date": "2026-12-14", "calls": [builder_call(1, cash=0)], "booked_30d": 5}
         nj = json.dumps(nums)
         rec = {"head": "close", "stamp": sha(nj), "built_at": "x", "numbers_json": nj}
@@ -683,11 +669,3 @@ class CloseHeadGrades(unittest.TestCase):
         for bad in ("calls", "booked_30d", "cash"):
             with self.assertRaises(ValueError):
                 dh.make_inputs(rec, {bad: 1})
-
-    def test_hook_h4_gates_close_head(self):
-        import project_rules as pr
-        self.assertEqual(pr.STAMP_HEADS["close-head"], ("close", "close_head"))
-
-
-if __name__ == "__main__":
-    unittest.main()

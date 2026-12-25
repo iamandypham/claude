@@ -10,17 +10,12 @@ import unittest
 
 from hypothesis import assume, given, settings, strategies as st
 
-HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROOT = os.path.dirname(HERE)
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
-sys.path.insert(0, HERE)
+from property import ROOT  # noqa: E402
 import n8n_node  # noqa: E402
 import sentinel  # noqa: E402
 import swarm  # noqa: E402
 import truth_gate  # noqa: E402
 
-needs_luxon = unittest.skipUnless(n8n_node.node_available() and n8n_node.luxon_available(),
-                                  "luxon missing: npm install --prefix tests")
 NOW = dt.datetime(2026, 12, 15, 17, 20, tzinfo=dt.timezone.utc)  # 12:20 PM ET Tue
 NOW_MS = int(NOW.timestamp() * 1000)
 TODAY_ET = "2026-12-15"
@@ -59,7 +54,6 @@ class ProjectTriggers(unittest.TestCase):
         self.assertEqual(json.loads(out.stdout), sentinel.PROJECT_HEAD_TRIGGERS["bg-marketing"])
 
     def test_hook_knows_every_project_head_task(self):  # H5 must accept either project's event tasks
-        sys.path.insert(0, os.path.join(ROOT, ".claude", "hooks"))
         import project_rules
         ids = {t for m in sentinel.PROJECT_HEAD_TRIGGERS.values() for t in m.values()}
         self.assertEqual(project_rules.HEAD_EVENT_TRIGGERS, ids)
@@ -183,7 +177,7 @@ class Rerun(unittest.TestCase):
     @given(st.sampled_from(HEADS))
     def test_on_goal_and_nothing_blocked_never_reruns(self, head):
         good = {"account": {"cpbc_7d": 240}, "roas": {"behind": False}, "showed_7d": swarm.SHOWED_GOAL_7D,
-                "cash_30d": swarm.CASH_GOAL, "health": 95, "held": [], "fixes": []}
+                "cash_30d": swarm.CASH_GOAL, "volume": {"cash_7d": swarm.CASH_GOAL_7D}, "health": 95, "held": [], "fixes": []}
         self.assertIsNone(sentinel.rerun_check(head, good, self.AT))
 
     @given(st.floats(0.61, 1.0), st.floats(0.21, 1.0))
@@ -228,12 +222,15 @@ class Rerun(unittest.TestCase):
         import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
             json.dump({"health": 90, "fixes": [{"owner": "data-head"}]}, f)
+        def key(*extra):
+            out = subprocess.run([sys.executable, sentinel.__file__, "rerun-check", "data-head", f.name, "2026-12-16T13:08:00Z", *extra],
+                                 capture_output=True, text=True)
+            return json.loads(out.stdout)
         try:
-            for extra in (["--prev", "1 data fix(es) open"], ["2026-12-16T13:08:00Z", "--prev", "x"]):
-                out = subprocess.run([sys.executable, sentinel.__file__, "rerun-check", "data-head", f.name, *extra],
-                                     capture_output=True, text=True)
-                self.assertNotIn("Traceback", out.stderr)
-                self.assertIn(out.returncode, (0, 1))
+            first = key()
+            blocked = json.loads(first["payload"])["blocked"] if isinstance(first["payload"], str) else first["payload"]["blocked"]
+            self.assertEqual(key("--prev", "x")["event_key"], first["event_key"])
+            self.assertNotEqual(key("--prev", blocked)["event_key"], first["event_key"])  # same blocks again: backs off
         finally:
             os.unlink(f.name)
 
@@ -244,27 +241,30 @@ class Rerun(unittest.TestCase):
 
 
 BG = {"account_id": sentinel.ACCOUNT, "status": "ACTIVE", "effective_status": "ACTIVE", "daily_budget": 30000}
-BREACH = {"sync_h": 2, "unknown_matches": 0, "windows": [{"spend": 900, "bookings": 0, "callix_bookings": 0}]}
+IDS = ["120252596988510295"]
+RECORD = {"date": TODAY_ET, "health": 90, "unknown_traced": True, "sets": [{"bookings_14d": 9, "callix_bookings_14d": 10}]}
+BREACH = {"sync_h": 2, "unknown_matches": 0, "record": RECORD, "windows": [{"spend": 900, "bookings": 0, "callix_bookings": 0}]}
 
 
 class ExecCheck(unittest.TestCase):
     @given(st.integers(500, 10_000_00), st.floats(0.5, 2.0))
     def test_raise_cap_30(self, old, mult):
-        req = {"action": "budget", "head": "ads-head", "approval": "card:x", "daily_budget_usd": round(old * mult) / 100}
+        req = {"action": "budget", "head": "ads-head", "approval": "card:x", "ids": IDS, "dry_run": True,
+               "daily_budget_usd": round(old * mult) / 100}
         ok, _ = sentinel.exec_check(req, {**BG, "daily_budget": old}, TODAY_ET)
         self.assertEqual(ok, round(old * mult) <= int(old * 1.30) and round(old * mult) >= 500)
 
     @given(st.sampled_from(["pause", "resume", "budget", "draft"]), st.text("0123456789", min_size=1, max_size=16))
     def test_other_accounts_always_refused(self, action, acct):
         assume(acct != sentinel.ACCOUNT)
-        req = {"action": action, "head": "h", "approval": "andy:yes", "daily_budget_usd": 300, "adset_id": "1",
-               "creative_id": "2"}
+        req = {"action": action, "head": "h", "approval": "andy:yes", "daily_budget_usd": 300, "ids": IDS, "dry_run": True,
+               "adset_id": "120252486473730295", "creative_id": "5071194169775098", "name": "n"}
         self.assertFalse(sentinel.exec_check(req, {**BG, "account_id": acct}, TODAY_ET, reads=BREACH)[0])
 
     @given(st.sampled_from(["resume", "budget", "draft"]), st.text(max_size=8))
     def test_spend_actions_need_approval(self, action, junk):
         assume(not junk.startswith(sentinel.APPROVAL_PREFIX))
-        req = {"action": action, "head": "h", "approval": junk, "daily_budget_usd": 300, "rule": "AH-AUTO-700",
+        req = {"action": action, "head": "h", "approval": junk, "daily_budget_usd": 300, "ids": IDS, "dry_run": True, "rule": "AH-AUTO-700",
                "verdict_date": TODAY_ET}
         self.assertFalse(sentinel.exec_check(req, BG, TODAY_ET, reads=BREACH)[0])
 
@@ -272,23 +272,23 @@ class ExecCheck(unittest.TestCase):
            st.sampled_from([None, 0, 1, 9]), st.sampled_from([None, 0, 1]))
     def test_auto_pause_only_on_own_verified_breach(self, spend, bk, sync, status, cx, unk):
         """AH-TRUTH: tracker 0 is not proof; Callix must also read 0 and no unknown booking may trace to the id."""
-        req = {"action": "pause", "head": "ads-head", "rule": "AH-AUTO-700", "verdict_date": TODAY_ET}
+        req = {"action": "pause", "head": "ads-head", "ids": IDS, "rule": "AH-AUTO-700", "verdict_date": TODAY_ET}
         w = {"spend": spend, "bookings": bk}
         if cx is not None:
             w["callix_bookings"] = cx
-        reads = {"sync_h": sync, "windows": [w]}
+        reads = {"sync_h": sync, "windows": [w], "record": RECORD}
         if unk is not None:
             reads["unknown_matches"] = unk
         ok, _ = sentinel.exec_check(req, {**BG, "status": status, "effective_status": status}, TODAY_ET, reads=reads)
         self.assertEqual(ok, spend >= 700 and bk == 0 and sync < 26 and status == "ACTIVE" and cx == 0 and unk == 0)
 
     def test_dec14_ca10_tracker_zero_callix_nine_refused(self):
-        req = {"action": "pause", "head": "ads-head", "rule": "AH-AUTO-700", "verdict_date": TODAY_ET}
-        reads = {"sync_h": 1, "unknown_matches": 0, "windows": [{"spend": 1562, "bookings": 0, "callix_bookings": 9}]}
+        req = {"action": "pause", "head": "ads-head", "ids": IDS, "rule": "AH-AUTO-700", "verdict_date": TODAY_ET}
+        reads = {"sync_h": 1, "unknown_matches": 0, "record": RECORD, "windows": [{"spend": 1562, "bookings": 0, "callix_bookings": 9}]}
         self.assertFalse(sentinel.exec_check(req, BG, TODAY_ET, reads=reads)[0])
 
     def test_auto_pause_needs_todays_verdict_and_kill_switch(self):
-        req = {"action": "pause", "head": "ads-head", "rule": "AH-AUTO-700", "verdict_date": "2026-12-14"}
+        req = {"action": "pause", "head": "ads-head", "ids": IDS, "rule": "AH-AUTO-700", "verdict_date": "2026-12-14"}
         self.assertFalse(sentinel.exec_check(req, BG, TODAY_ET, reads=BREACH)[0])
         req["verdict_date"] = TODAY_ET
         self.assertTrue(sentinel.exec_check(req, BG, TODAY_ET, reads=BREACH)[0])
@@ -327,7 +327,7 @@ def guard(v, before, spend=None, trk=None, rec=None):
     return n8n_node.run(n8n_node.code(EXE, "Guard"), nodes, now_ms=NOW_MS, execution={"id": "1", "mode": "production"})
 
 
-@needs_luxon
+@n8n_node.needs_luxon
 class ExecutorNodes(unittest.TestCase):
     def test_validate_refusals(self):
         base = {"action": "pause", "head": "ads-head", "ids": ["120252596988510295"], "approval": "card:1"}
@@ -418,7 +418,7 @@ SEN = "BeiqAgsXeOCRoDZN"
 
 
 def record(ads=(), fresh="verified", cpbc=291.47, cash=18000, spend=19921.72, age_min=6, tamper=False, leads=None,
-           health=None, bookings_7d=None, unknown_7d=None, sets=()):
+           health=100, bookings_7d=None, unknown_7d=None, sets=()):
     import hashlib
     nums = {"ads": list(ads), "sets": list(sets), "account": {"cpbc_7d": cpbc}, "leads_today": leads,
             "tracker": {"synced_hours_ago": 1, "cash_mtd": cash, "spend_mtd": spend},
@@ -446,7 +446,7 @@ AD = {"id": "120252596988510295", "name": "NOFILM-T2 | K3b", "meta_status": "ACT
       "bookings_14d": 0, "spend_life": 820, "bookings_life": 0, "callix_bookings_14d": 0}
 
 
-@needs_luxon
+@n8n_node.needs_luxon
 class SentinelDecide(unittest.TestCase):
     def test_kill_line_from_verified_record_once(self):
         evs, st_ = decide(record([AD], leads=5))
@@ -529,10 +529,11 @@ class SentinelDecide(unittest.TestCase):
         """Sentinel data_block fires exactly when truth_gate.py would block on health / unknown / coverage."""
         unk = min(unk, bk)
         sets = [{"id": "1", "bookings_14d": tr, "callix_bookings_14d": cx}]
-        evs, _ = decide(record(leads=8, health=health, bookings_7d=bk, unknown_7d=unk, sets=sets))
+        rec = record(leads=8, health=health, bookings_7d=bk, unknown_7d=unk, sets=sets)
+        evs, _ = decide(rec)
         fired = bool([e for e in evs if e["signal"] == "data_block"])
-        expect = health < truth_gate.HEALTH_MIN or unk / bk > truth_gate.UNKNOWN_MAX or (cx > 0 and tr / cx < truth_gate.COVER_MIN)
-        self.assertEqual(fired, expect)
+        self.assertEqual(fired, bool(truth_gate.account_reasons(dict(json.loads(rec["numbers_json"]), _stamp=rec["stamp"]),
+                                                                checks=("health", "fresh", "unknown", "cover"))))
 
     def test_dispatcher_fires_only_on_real_head_events(self):  # sentinel -> dispatcher API fire (14 Dec 03:40Z)
         def fire(items, mode="production"):
@@ -547,7 +548,7 @@ class SentinelDecide(unittest.TestCase):
     def test_real_event_marks_claim_hour(self):
         out = n8n_node.run(n8n_node.code(SEN, "Real event?"), {"Decide": [{"event_key": "kill:1:14d", "owner": "ads-head", "test": False}]},
                            now_ms=NOW_MS, execution={"id": "1", "mode": "production"}, full=True)
-        self.assertTrue(out["staticData"].get("lastFireHourET"))
+        self.assertEqual(out["staticData"].get("lastFireAt"), NOW_MS)  # what the 5-min poller reads
 
     @given(st.sampled_from(["data-head", "ads-head", "show-head", "close-head", "none"]), st.booleans(), st.booleans(),
            st.integers(0, 30 * 60))
@@ -593,7 +594,7 @@ class SentinelDecide(unittest.TestCase):
         at = "2026-12-15T12:49:00Z"
         rows = [{"event_key": k, "owner": "data-head", "outcome": "woke", "at": at} for k in ("hq:1", "hq:2")]
         ev = [{"event_key": "hq:3", "owner": "data-head", "created_at": "2026-12-15T13:02:00Z", "test": False}]
-        out = sentinel.dispatch(ev, rows, [{"key": "swarm", "mode": "on"}], now=dt.datetime(2026, 12, 15, 13, 5, tzinfo=dt.timezone.utc),
+        out = sentinel.dispatch(ev, rows, [{"key": "swarm", "mode": "on", "cap_data_head": 2}], now=dt.datetime(2026, 12, 15, 13, 5, tzinfo=dt.timezone.utc),
                                 project="bg-clone")
         self.assertEqual([w["head"] for w in out["wakes"]], ["data-head"])
 
@@ -612,7 +613,3 @@ class SentinelDecide(unittest.TestCase):
         self.assertEqual(b(two), [("builder_stale", "data-head")])
         fresh, _ = decide(record(leads=8))
         self.assertFalse([e for e in fresh if e["signal"].startswith("builder")])
-
-
-if __name__ == "__main__":
-    unittest.main()

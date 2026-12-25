@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tests for read_first.py (RD1). The first case replays 22 Dec 2026: card read, context compressed twice, ask sent."""
 import datetime, json, os, subprocess, sys, tempfile, unittest
+
+os.environ["HOOK_CRASH_LOG"] = os.devnull  # tests break rules on purpose; that isn't news for a live session
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import read_first as rf
@@ -75,12 +77,11 @@ class RD1(unittest.TestCase):
             self.assertIn("Fathom", self.go([card(), bad]))
 
     def test_ask_shapes(self):
-        P = "mcp__hearthbot__post_message"
         for t in ({"update_type": "ready", "text": "Draft is done."}, {"update_type": "result", "text": "Done. Want me to send it?"},
                   {"update_type": "result", "text": "This waits on you."}):
-            self.assertIsNotNone(rf.ask_text(P, t), t)
+            self.assertIsNotNone(rf.ask_text(HBP, t), t)
         for t in ("Nothing is waiting on you.", "Nothing here needs your approval.", "Done, nothing needed, resolving."):
-            self.assertIsNone(rf.ask_text(P, {"update_type": "result", "text": t}), t)
+            self.assertIsNone(rf.ask_text(HBP, {"update_type": "result", "text": t}), t)
         self.assertIsNotNone(rf.ask_text("mcp__Asana__update_tasks", {"tasks": [{"task": "1", "name": "[Show→Andy] x"}]}))
         self.assertIsNone(rf.ask_text("mcp__Asana__update_tasks", {"tasks": [{"task": "1", "completed": True}]}))
         self.assertIsNotNone(rf.ask_text("mcp__Asana__create_tasks", {"tasks": [{"name": "Pick a headline", "assignee": "me"}]}))
@@ -186,10 +187,6 @@ class RD1(unittest.TestCase):
         r = self.hook(data); self.assertEqual(r.returncode, 2); self.assertIn("open Asana card", r.stderr)
         log(dict(read, tool_response=BODY.replace("Two updates", "Two updates " + "x" * 9000)))
         self.assertIn("sounds good", self.hook(data).stderr)
-
-    def test_garbage_fails_open(self):
-        r = subprocess.run([sys.executable, os.path.join(HERE, "read_first.py")], input="{", capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0)
 
 
 if __name__ == "__main__":

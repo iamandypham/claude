@@ -1,0 +1,8 @@
+Andy wants a finished opt-in landing page he can show today. Build it as one self-contained index.html in the folder ./work.
+
+Offer: a free "Discord Leak Check". A trading educator who runs a paid trading Discord answers 8 questions and gets a one-page read on where members and money leak out (free-to-paid, first week, renewals). They leave first name and email to start. 
+Who it's for: people who run or want to run a paid trading community, mostly on phones, coming from an Instagram ad.
+Facts you may use: BusinessGrowR is a done-for-you organic growth agency for trading educators and trading Discord/Whop communities. $20M+ in client revenue. It does not teach trading. Brand: navy #0E182C, white, Inter is the house font. No client names or testimonials are cleared, so use none.
+The form can post nowhere for now. It has to look right at 1440 px and 360 px.
+
+Do the research a top designer would do first. Save anything you relied on in work/sources.md (link and what you took from it). Finish the page; don't ask questions.

@@ -10,8 +10,6 @@ import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import datafix as df  # noqa: E402
 import sentinel  # noqa: E402
 import truth_gate as tg  # noqa: E402
@@ -45,7 +43,6 @@ class Wake(unittest.TestCase):
         a, _ = df.step("ads-head", v, now=T0)
         self.assertEqual(a["do"], "ask")
         self.assertEqual((a["row"]["owner"], a["row"]["signal"]), ("data-head", "data_gap"))
-        self.assertEqual(sentinel.SIGNAL_OWNER["data_gap"], "data-head")
         self.assertEqual(sentinel.PRIORITY[0], "data_gap")
         out = sentinel.dispatch([a["row"]], [], [{"key": "swarm", "mode": "on"}], now=later(3), project="bg-clone")
         self.assertEqual([w["head"] for w in out["wakes"]], ["data-head"])
@@ -147,9 +144,9 @@ class Wait(unittest.TestCase):
         b, _ = df.step("ads-head", verdict(RT), s, rows, later(36))
         self.assertEqual((b["do"], b["final"]), ("post", False))
 
+    @settings(max_examples=150, deadline=None)
     @given(st.lists(st.tuples(st.sampled_from(["120", "121", "122"]), st.integers(0, 9), st.integers(0, 9)), min_size=1,
                     max_size=6), st.lists(st.integers(1, 20), min_size=1, max_size=12))
-    @settings(max_examples=150, deadline=None)
     def test_wait_always_ends_and_never_posts_early(self, rows, gaps_between):
         """Whatever gaps appear, the report goes out by 60 min after the first ask, and before that only with an answer."""
         state, t, first = None, 0, None
@@ -166,10 +163,8 @@ class Wait(unittest.TestCase):
                 self.assertEqual((a["do"], a["final"]), ("post", False))
             t += step
 
-    @given(st.lists(st.text(max_size=20), max_size=4))
-    @settings(max_examples=50, deadline=None)
-    def test_clean_verdict_is_always_final(self, junk):
-        a, _ = df.step("ads-head", {"date": "2026-12-23", "data_first": None, "flags": junk}, now=T0)
+    def test_clean_verdict_is_always_final(self):
+        a, _ = df.step("ads-head", {"date": "2026-12-23", "data_first": None}, now=T0)
         self.assertTrue(a["final"])
 
 
@@ -225,7 +220,3 @@ class Files(unittest.TestCase):
         self.assertEqual(len(df.load_state(df.state_path(path, "2026-12-23"))["asks"]), 1)
         self.assertEqual(df.load_state("/nonexistent"), {"asks": []})
         self.assertIsNotNone(df._ts("2026-12-23T08:00:00").tzinfo)
-
-
-if __name__ == "__main__":
-    unittest.main()

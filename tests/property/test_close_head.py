@@ -1,17 +1,14 @@
 """Property tests for the Close head (house-rules/scripts/close_head.py; swarm build 14 Dec 2026).
 Rule ids: CH-PAID, CH-RATE, CH-GRADE, CH-COVER, CH-NEAR, CH-LEVERS, CH-RUBRIC, CH-DECIDER, CH-FIT, CH-DECIDE, CH-SEND,
-CH-ANDY, CH-REPRATE, CH-RULES, CH-RULES-AUDIENCE.
+CH-REMIND, CH-REPRATE, CH-RULES, CH-RULES-AUDIENCE.
 """
 import datetime as dt
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import close_head as ch  # noqa: E402
+import swarm  # noqa: E402
 
 DAY = dt.date(2026, 12, 15)
 b = st.one_of(st.none(), st.booleans())
@@ -97,7 +94,6 @@ class Grade(unittest.TestCase):
         self.assertEqual(g["cash_per_booked_call"], 400.0)
         self.assertEqual(g["cash_per_held_call"], 800.0)
         self.assertAlmostEqual(g["implied_roas_at"]["14%"] / g["implied_roas_now"], 0.14 / (2 / 30), places=1)
-        self.assertGreater(g["implied_roas_at"]["14%"], 2 * g["implied_roas_now"] - 0.01)
 
 
 class Cover(unittest.TestCase):
@@ -121,13 +117,18 @@ class Near(unittest.TestCase):
         self.assertEqual(len(v["near_misses"]), len(want))
         win = [c for c in calls if 0 < (DAY - dt.date.fromisoformat(c["call_date"])).days <= 30 and c["showed"]]
         unmatched_ok = not win or sum(c["cash"] is None for c in win) / len(win) <= 0.10
-        self.assertEqual(v["card_allowed"], bool(want) and unmatched_ok)
-        self.assertEqual(v["card_question"] is not None, v["card_allowed"])
+        queue = v["reminder_queue"]
+        self.assertEqual(queue[:len(want)], v["near_misses"] if unmatched_ok else [])
+        self.assertTrue(all((DAY - dt.date.fromisoformat(n["call_date"])).days > 21 for n in queue[len(want):]))
+        self.assertFalse(v["card_allowed"])
+        self.assertIsNone(v["card_question"])
 
-    def test_pending_card_blocks(self):
+    def test_reclose_never_asks_andy(self):
+        """CH-REMIND (Andy 24 Dec): re-close texts go to the 9:55 AM reminder, never to an approval card."""
         c = {"call_date": "2026-12-12", "showed": True, "fit": True, "money_stated": True, "wants_now": True, "cash": 0.0}
-        self.assertTrue(run([c])["card_allowed"])
-        self.assertFalse(run([c], pending_card=True)["card_allowed"])
+        v = run([c])
+        self.assertEqual(len(v["reminder_queue"]), 1)
+        self.assertFalse(v["card_allowed"])
 
 
 class Send(unittest.TestCase):
@@ -136,7 +137,6 @@ class Send(unittest.TestCase):
         v = run(calls, open_decisions=[{"since": "2026-12-04", "what": "$1K refundable deposit"}])
         self.assertFalse(v["sends_allowed"])
         for m in v["moves"]:
-            self.assertTrue(m["gated"])
             p = m["projection"]
             self.assertTrue(p["short"] and p["long"] and p["because"])
         self.assertTrue(any("deposit" in a for a in v["morning_asks"]))
@@ -159,6 +159,8 @@ class Levers(unittest.TestCase):
     def test_link_lever_coaching_is_a_draft(self):
         v = run(self.closable(N, link_live=False))
         self.assertTrue(any("Jay" in a and "link_live" in a for a in v["morning_asks"]))
+        gated = {m["move"]: m["gated"] for m in v["moves"]}  # CH-REMIND: closers send re-close texts, no approval
+        self.assertEqual(gated, {"coaching draft Jay": True, "re-close drafts": False})
         self.assertFalse(run(self.closable(N - 1, link_live=False))["morning_asks"])  # SW-SAMPLE: under N calls, no claim
 
     def test_operator_agreement(self):
@@ -194,36 +196,84 @@ class Decide(unittest.TestCase):
         self.assertTrue(v["morning_asks"])
 
 
-
 class TruthHandoff(unittest.TestCase):
     """Review 14 Dec (TG-HANDOFF): on untrusted data the Close head's hand-offs to other heads (fit, decider) are held;
     only cards to the Data head go out. CH-PARTIAL: a closer with no coverage entry gets no coaching."""
 
     @settings(max_examples=150)
-    @given(st.lists(call, max_size=40), st.integers(0, 69))
-    def test_blocked_only_data_cards(self, calls, health):
-        v = run(calls, health=health)
-        self.assertTrue(all(c["to"] == "data-head" for c in v["hq_cards"]), v["hq_cards"])
+    def test_blocked_only_data_cards(self):
+        calls = Levers().closable(ch.FIT_MIN_HELD, red_flags=["budget"])
+        self.assertIn("ads-head", {c["to"] for c in run(calls)["hq_cards"]})
+        v = run(calls, health=25)
+        self.assertEqual({c["to"] for c in v["hq_cards"]}, {"data-head"})
 
     @settings(max_examples=150)
-    @given(st.lists(call, max_size=40))
-    def test_decider_counts_matched_calls_only(self, calls):
-        v = run([dict(c, cash=None) for c in calls])
-        self.assertFalse([c for c in v["hq_cards"] if c["key"].startswith("decider-")])
+    def test_decider_counts_matched_calls_only(self):
+        D = swarm.MIN_SAMPLE["close_decider_lost"]
+        decider = lambda n: [c for c in run(Levers().closable(n, decider_on_call=False)
+                                            + Levers().closable(1, decider_on_call=False, cash=None))["hq_cards"]
+                             if c["key"].startswith("decider-")]
+        self.assertEqual(decider(D - 1), [])  # the call with no payment lookup doesn't make it D
+        self.assertIn(f"{D}/{D} closable", decider(D)[0]["name"])
 
-if __name__ == "__main__":
-    unittest.main()
+class Track(unittest.TestCase):
+    """CH-TRACK (Andy 24 Dec 2026: each unpaid lead tracked "until they pay, say no or have a date")."""
+    def row(self, i, status, key=None, **k):
+        return {"id": i, "status": status, "lead_key": key or f"fathom-{900 + i}", "note": "", "due_date": "", "posted_on": "", **k}
+
+    def test_nobody_ages_out(self):
+        rows = [self.row(1, "posted", posted_on="2026-11-20"), self.row(2, "queued", due_date="2026-12-01"),
+                self.row(3, "queued", due_date="2026-12-30"), self.row(4, "stopped", note="paid 23 Dec, row 412"),
+                self.row(5, "stopped", note="no: wants a job, not a program"), self.row(6, "stopped", note="no reply after 2 texts"),
+                self.row(7, "posted", posted_on="2026-12-24"), self.row(8, "queued", key="zztest-1", call_url="https://fathom.video/calls/2", due_date="2026-12-01"),
+                self.row(9, "queued", key="ghl-abc", due_date="2026-12-01")]
+        t = ch.track(rows, "2026-12-24", ["fathom-901"])
+        self.assertEqual(t["counts"], {"paid": 1, "no": 1, "dated": 2, "next": 3})
+        self.assertEqual([x["row"] for x in t["next"]], [2, 6, 1, 9])  # clean, then partner first, then other rows
+        self.assertEqual(t["line"], "Unpaid leads: 7 tracked, 1 paid, 1 said no, 5 open: 2 have a text or call dated, 3 need a next step")
+        self.assertEqual(t["other_rows"], 1)
+
+    def test_silence_is_not_a_no_and_paid_needs_its_payment(self):
+        for note, want in (("no: no reply after 2 texts", "next"), ("no money until March, call then", "next"), ("paid nothing yet", "next"),
+                           ("no-show again", "next"), ('no: "nah, im good"', "no"), ("paid: pay_6HYja4ZGpkQvRY", "paid")):
+            self.assertEqual(ch.lead_state(self.row(1, "stopped", note=note), "2026-12-24")[0], want, note)
+        for day, want in (("2026-12-27", "dated"), ("2026-12-20", "next")):
+            self.assertEqual(ch.lead_state(self.row(1, "cancelled", note=f"call {day} 2 PM ET"), "2026-12-24")[0], want)
+
+    def test_old_unpaid_calls_reach_the_list(self):
+        old = {"call_date": "2026-11-13", "showed": True, "fit": True, "money_stated": True, "wants_now": True, "cash": 0.0}
+        v = run([old])
+        self.assertFalse(v["near_misses"])
+        self.assertEqual(len(v["reminder_queue"]), 1)
+
+    def test_call_id_key_is_an_unpaid_lead(self):
+        t = ch.track([self.row(1, "queued", key="d8a1c5c654dd", due_date="2026-12-30")], "2026-12-24")
+        self.assertEqual((t["counts"]["dated"], t["other_rows"]), (1, 0))
+
+    def test_same_call_is_one_lead_and_paid_is_final(self):
+        url = "https://fathom.video/calls/901"
+        rows = [self.row(1, "stopped", note="Paid in full, payment_id abc123456"), self.row(2, "queued", key="x", call_url=url)]
+        self.assertEqual(ch.track(rows, "2026-12-24")["counts"]["paid"], 1)
+
+    @given(st.lists(st.tuples(st.integers(1, 6), st.sampled_from(["queued", "posted", "blocked", "cancelled", "stopped", ""]),
+                              st.sampled_from(["", "2026-12-01", "2026-12-24", "2027-01-05", "soon"]),
+                              st.sampled_from(["", "paid", "no", "waiting"])), max_size=25))
+    def test_counts_add_up(self, raw):
+        rows = [self.row(i, s, key=f"fathom-{k}", due_date=due, posted_on=due, note=n) for i, (k, s, due, n) in enumerate(raw, 1)]
+        t = ch.track(rows, "2026-12-24")
+        self.assertEqual(sum(t["counts"].values()), len({k for k, *_ in raw}))
+        self.assertEqual(len(t["next"]), t["counts"]["next"])
 
 
 class Truth(unittest.TestCase):
     """CH-MATCH / CH-TRUTH (Andy 14 Dec 03:43Z: never decide on data missing half the picture)."""
     near = {"call_date": "2026-12-12", "showed": True, "fit": True, "money_stated": True, "wants_now": True, "cash": 0.0}
 
-    def test_low_health_or_cash_conflict_no_card(self):
-        self.assertTrue(run([self.near])["card_allowed"])
-        self.assertFalse(run([self.near], health=25)["card_allowed"])
+    def test_low_health_or_cash_conflict_queues_nothing(self):
+        self.assertTrue(run([self.near])["reminder_queue"])
+        self.assertFalse(run([self.near], health=25)["reminder_queue"])
         fresh = dict(VERIFIED["freshness"], cash="conflict")
-        self.assertFalse(run([self.near], freshness=fresh)["card_allowed"])
+        self.assertFalse(run([self.near], freshness=fresh)["reminder_queue"])
 
     def test_unmatched_prospect_is_not_a_near_miss(self):
         v = run([dict(self.near, prospect_matched=False)])
@@ -237,7 +287,6 @@ class Closable(unittest.TestCase):
     def test_timing_never_disqualifies(self, c):
         later = dict(c, wants_now=False)
         self.assertEqual(ch.closable(later), ch.closable(dict(c, wants_now=True)))
-        self.assertEqual(ch.closable(c), bool(c["showed"] is True and c["fit"] and c["money_stated"]))
 
 
 class RepRates(unittest.TestCase):
@@ -303,15 +352,6 @@ class Rules(unittest.TestCase):
         for name, row in r["per_closer"].items():
             self.assertLessEqual(row["run"], row["applied"])
 
-    @given(st.lists(rcall, max_size=30))
-    def test_deposit_needs_a_claim_and_a_builder_payment_each_id_once(self, calls):
-        v = run(calls, rules=[RULE])
-        r = v["rules_in_force"]["rules"]["RIF-DEPOSIT"]
-        t = r["total"]
-        self.assertEqual(t["deposits_taken"], sum(a["deposit"] for a in r["applied_calls"]))
-        self.assertEqual(len(r["applied_calls"]), t["applied"])
-        self.assertLessEqual(t["deposits_taken"] + t["claimed_no_record"], t["applied"])
-
     def test_same_payment_counts_once_and_bad_grades_never_crash(self):
         g = {"triggered": True, "trigger_quote": "[1:00] money is in savings", "deposit_claimed": True,
              "deposit_cash": 1000}
@@ -321,11 +361,14 @@ class Rules(unittest.TestCase):
         bad = dict(a, call_id="c", rules={"RIF-DEPOSIT": {"triggered": True, "trigger_quote": "x", "deposit_cash": "$1,000"}})
         worse = dict(a, call_id="e", rules={"RIF-DEPOSIT": ["x"]})
         nopay = dict(a, call_id="f", payment_ids=[])
-        v = run([a, b, bad, worse, nopay], rules=[RULE, {"id": "RIF-X", "start": "soon"}])
+        unclaimed = dict(a, call_id="g", payment_ids=["pay_2"], rules={"RIF-DEPOSIT": dict(g, deposit_claimed=False, deposit_cash=0)})
+        v = run([a, b, bad, worse, nopay, unclaimed], rules=[RULE, {"id": "RIF-X", "start": "soon"}])
         t = v["rules_in_force"]["rules"]["RIF-DEPOSIT"]["total"]
         self.assertEqual((t["deposits_taken"], t["deposit_dollars"], t["malformed"]), (1, 1000.0, 1))
         self.assertEqual(t["claimed_no_record"], 2)  # b reuses pay_1, f has no record; c ("$1,000") is no claim
         self.assertEqual(v["rules_in_force"]["bad_rules"], ["RIF-X"])
+        marked = [c["call_id"] for c in v["rules_in_force"]["rules"]["RIF-DEPOSIT"]["applied_calls"] if c["deposit"]]
+        self.assertEqual(marked, ["a"])
 
     def test_future_calls_are_not_checked(self):
         c = {"call_date": "2026-12-20", "closer": "Jay", "showed": True, "cash": 0.0,

@@ -21,31 +21,63 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import crash  # noqa: E402
+
 SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts")
 N8N = r"^mcp__n8n(-[0-9a-f]+)?__"
 
 # --- MR1
 NODE_SPLIT = re.compile(r"node\(\{|\"parameters\"\s*:")
-AD_CREATE_EDGE = re.compile(r"(?:/|\bedge[\"']?\s*:\s*[\"'])(?:ads|adcreatives|copies)(?=[\"'`\s\\]|$|\?(?!fields|limit|effective_status|filtering))")
+AD_CREATE_EDGE = re.compile(r"(?:/|\bedge[\"']?\s*:\s*[\"'])(?:ads|adcreatives|copies)/?(?=[\"'`\s\\]|$|\?(?!fields|limit|effective_status|filtering))")
+AD_EDGE_QUERY = re.compile(r"/(?:ads|adcreatives|copies)/?\?")  # any query: only for a part that is one POST call
 META_CTX = re.compile(r"graph\.facebook|facebookGraphApi|httpRequestMethod|\bact_")
 POST = re.compile(r"method[\"']?\s*:\s*[\"']POST", re.I)
 DYNAMIC = re.compile(r"\b(?:url|edge|node)[\"']?\s*:\s*[\"'`]?=?[^\n,]{0,120}?(?:\{\{|\$\{|[\"'`]\s*\+)")
 AD_BODY = re.compile(r"\badcreatives\b|/copies\b|\bcreative_id\b|\bobject_story_spec\b")
-CURL_POST = re.compile(r"-X\s*[\"']?POST|\s-F\s|--data|--json|\s-d\s|\.post\(|method=[\"']POST")
+CURL_POST = re.compile(r"\s-\w*X\s*[\"']?POST|--(?:request|method)[=\s]+[\"']?POST|\s-[dF](?:\s|[\"']?(?:[\w\[\]]+=|[@{]))|--(?:data|json|form\b|post-)|\.post\(|request\(\s*[\"']POST"
+                       r"|\bmethod[\"']?\s*[:=]\s*[\"'`]POST|Request\([^)]{0,300}\bdata=")
+CURL_GET = re.compile(r"\s(?:-\w*G|--get)\b")
+HEREDOC = re.compile(r"^(?P<line>[^\n]*?(?<!<)<<-?\s*[\"']?(?P<tag>\w+)[\"']?(?P<rest>[^\n]*))\n.*?^\s*(?P=tag)\s*$", re.M | re.S)
+INTERPRETER = r"(?:^|[\s;|&(])(?:\S*/)?(?:python[\d.]*|node|bash|sh|zsh|deno|bun|ruby|perl|php|source|uv run)(?=\s|$)"
 N8N_WRITE = re.compile(N8N + r"(create_workflow_from_code|update_workflow)$")
 N8N_START = re.compile(N8N + r"(test_workflow|execute_workflow|publish_workflow)$")
 N8N_READ = re.compile(N8N + r"(get_workflow_details|get_workflow_version)$")
 HIGGS_AD = re.compile(r"\b(create|launch|upload|duplicate|publish)", re.I)
 STATUS_ONLY = re.compile(r"PAUSED|daily_budget|lifetime_budget")
 TIDY_OPS = {"removenode", "removeconnection", "renamenode", "setnodeposition", "setworkflowmetadata", "updatenotes"}
+PARTIAL = re.compile(r"\.\.\.\[cut\]|persisted-output|saved to|exceeds maximum", re.I)  # a flow too long to be shown whole
 REJECT_CMD = re.compile(r"meta_reject\.py[\"']?\s+(log|status)\b")
+
+
+def runnable(cmd):
+    """The command without heredoc text that nothing runs: a file it only writes, a commit message."""
+    def keep(m):
+        fed = re.split(r"&&|\|\||;", m.group("line")[:m.start("rest") - m.start()])[-1] + re.split(r"&&|\|\||;", m.group("rest"))[0]
+        files = re.findall(r">\s*[\"']?([^\s\"'<>|;&]+)|\btee\s+(?:-a\s+)?[\"']?([^\s\"'<>|;&]+)", fed)
+        names = "|".join(re.escape(os.path.basename(a or b)) for a, b in files)
+        later = m.group("rest") + cmd[m.end():]
+        ran = names and re.search(INTERPRETER + r"\s+(?:-\w+\s+)*[\"']?(?:\S*/)?(?:%s)\b|(?:^|[;&|])\s*\S*/(?:%s)\b" % (names, names), later, re.M)
+        return m.group(0) if ran or re.search(INTERPRETER, fed) else m.group("line")
+    return HEREDOC.sub(keep, cmd)
+
+
+def shell_ad(cmd):
+    """The shell command POSTs to an ads / adcreatives / copies edge. curl -G sends its -d fields as a read."""
+    if "graph.facebook" not in cmd:
+        return False
+    parts = [re.sub(r"\s(?:-d|--data[\w-]*)(?=[\s=\"'])", " ", p) if p.startswith("curl") and CURL_GET.search(p) else p
+             for p in re.split(r"(?=\bcurl\s)", runnable(cmd))]
+    whole = "".join(parts)
+    return bool(AD_CREATE_EDGE.search(whole) and CURL_POST.search(whole)) or any(
+        p.startswith("curl") and AD_EDGE_QUERY.search(p) and CURL_POST.search(p) for p in parts)
 
 
 def ad_code(blob):
     """The code makes a Meta ad: one node POSTs to an ads / adcreatives / copies edge, or a POST node takes its address from
     another node while the flow carries an ad's content. GET readers and pauses don't count."""
     parts = NODE_SPLIT.split(blob)
-    return any(AD_CREATE_EDGE.search(c) and POST.search(c) and META_CTX.search(c) for c in parts) or (
+    return any((AD_CREATE_EDGE.search(c) or ("jsCode" not in c and AD_EDGE_QUERY.search(c))) and POST.search(c) and META_CTX.search(c) for c in parts) or (
         bool(AD_BODY.search(blob)) and any(
             POST.search(c) and META_CTX.search(c) and DYNAMIC.search(c)
             and not (STATUS_ONLY.search(c) and not re.search(r"creative|adset_id|object_story", c)) for c in parts))
@@ -67,8 +99,7 @@ def ad_create_blob(tool, inp, known=None):
     blob = unquote(json.dumps(inp, ensure_ascii=False))
     if tool == "Bash":
         cmd = inp.get("command") or ""
-        writes_file = "<<" in cmd and not re.search(r"\bpython3?\b[^\n|;&]*<<", cmd)
-        return cmd if not writes_file and "graph.facebook" in cmd and AD_CREATE_EDGE.search(cmd) and CURL_POST.search(cmd) else None
+        return cmd if shell_ad(cmd) else None
     if tool == "mcp__Higgsfield__meta_ads_write":
         card, action = str(inp.get("card") or ""), str(inp.get("action") or "")
         return blob if re.search(r"(^|_)(ads?|(ad)?creatives?)$", card, re.I) and HIGGS_AD.search(action) else None
@@ -81,21 +112,39 @@ def ad_create_blob(tool, inp, known=None):
     return None
 
 
+def unlogged(uses, text):
+    """The session read a DISAPPROVED ad after its last meta_reject.py log or status."""
+    if "DISAPPROVED" not in text:
+        return False
+    if not any(n == "Bash" and REJECT_CMD.search(i.get("command") or "") for n, i in uses):
+        return True
+    read = done = -1
+    for n, row in enumerate(text.split("\n")):
+        if '"tool_use"' in row:
+            done = n if REJECT_CMD.search(row) else done
+        elif '"tool_result"' in row and "DISAPPROVED" in row and "MR1:" not in row:
+            read = n
+    return -1 < done < read
+
+
 def mr1(tool, inp, uses, text="", known=None, store=None):
     blob = ad_create_blob(tool, inp, known)
     if blob is None:
         return None
-    if "DISAPPROVED" in (text or "") and not any(n == "Bash" and REJECT_CMD.search(i.get("command") or "") for n, i in uses):
+    if unlogged(uses, text or ""):
         return ("MR1: this session read a DISAPPROVED ad. Before making another ad, record each new rejection with "
                 "`python3 .claude/skills/house-rules/scripts/meta_reject.py log act_<id> <ad id> <policy or unknown>`, or run "
                 "`meta_reject.py status` if it is already recorded.")
     sys.path.insert(0, SCRIPTS)
     import meta_reject
-    open_ = meta_reject.open_rejections(store)
+    try:
+        open_ = meta_reject.open_rejections(store)
+    except OSError as e:
+        return f"MR1: the Meta rejection log can't be read ({e}), so nobody knows if this account has an unchecked rejection. Get it readable, then repeat the call."
     hit = [a for a in open_ if a in blob]
-    if not hit and open_ and not re.search(r"act_\d{6,}", blob) and tool != "mcp__Higgsfield__meta_ads_write":
+    if not hit and open_ and not re.search(r"act_\d{6,}", blob):
         return ("MR1: this makes a Meta ad but doesn't name the ad account, and these accounts have a rejection with no policy "
-                f"check: {', '.join('act_' + a for a in open_)}. Put the account id (act_...) in the code or a note and try again.")
+                f"check: {', '.join('act_' + a for a in open_)}. Put the account id (act_...) in the code or a note (Higgsfield: in \"context\") and try again.")
     if not hit:
         return None
     r = open_[hit[0]]
@@ -117,13 +166,15 @@ EX1_COPY = re.compile(TURN_ON[:-3] + r"|send|use|load)\b[^?]{0,80}?" + AD_COPY, 
 EX1_MAIL = re.compile(TURN_ON + r"[^?]{0,80}?(" + MAIL_SET + "|" + MAIL_ONE + r")|\bsend\b[^?]{0,60}?(" + MAIL_SET + "|" + MAIL_ONE
                       + r"[^?]{0,40}\bto (all|the \d|\d|our (list|leads)|the (list|leads)|leads))|\bturn\b[^?]{0,60}?" + MAIL_SET
                       + r"[^?]{0,20}\bon\b|" + MAIL_SET + r"[^?]{0,40}\b(go live|go out|be sent)\b", re.I)
-EX1_NOT = re.compile(r"\bcopy of\b|\brepl(y|ies)\b|\bturn(ing)? off\b|\bpause\b|\bstop\b|\b(by|via|per) e-?mail\b|\binbox test\b"
+EX1_NOT = re.compile(r"\bcopy of\b|\brepl(y|ies)\b|\b(by|via|per) e-?mail\b|\binbox test\b"
                      r"|\bsend (me|us|you)\b|\btool for\b|\band e-?mail\b", re.I)
-EXAMPLES = re.compile(r"\bexamples?\b[^:\n]{0,30}:\s*(.+)", re.I | re.S)
+EX1_OFF = re.compile(r"\bturn(ing)? off\b|\bpause\b|\bstop\b", re.I)
+EXAMPLES = re.compile(r"\bexamples?\b[^:\n]{0,30}:\s*", re.I)
 NOT_DONE = re.compile(r"\b(none|not done|skipped|n/?a|tbd|pending|not yet|to do)\b", re.I)
 JEREMY = re.compile(r"\bJeremy\b[^.\n?]{0,60}?(approv|reject|pass|fail|scored?|said|says|verdict:|\bno\b|\byes\b|\d+ ?(/|of|out of) ?10)"
                     r"|\bapproved by Jeremy\b", re.I)
-JEREMY_NOT = re.compile(r"\bJeremy\b[^.\n?]{0,30}\b(not|hasn't|hasn\u2019t|pending|waiting|no answer|no reply|unasked|skipped|tbd)\b(?! approv)", re.I)
+JEREMY_NOT = re.compile(r"\bJeremy\b[^.\n?]{0,30}\b(not(?! approv)|has not|hasn't|hasn\u2019t|not approved yet|pending|waiting|no answer|no reply|unasked|skipped|tbd)\b", re.I)
+JEREMY_DID = re.compile(r"Jeremy\b[^.\n]{0,20}((?<!not )(?<!not yet )(?<!n't )(?<!n\u2019t )(approved|rejected)|\d(\.\d+)? ?(/|of|out of) ?10)", re.I)
 PRIMARY = re.compile(r"(?<!not )(?<!not in )\bPrimary\b[^.,;\n\d]{0,25}(\d+)\s*(?:of|/|out of)\s*(\d+)"
                      r"|(\d+)\s*(?:of|/|out of)\s*(\d+)\s+(?:landed |went |are |were )?(?:in|into|to) (?:the )?Primary\b", re.I)
 OLD_TEST = re.compile(r"\b(before|old(er)?|first (version|test)|earlier|previous(ly)?)\b", re.I)
@@ -150,23 +201,35 @@ def option_parts(o):
     return [o.get("label"), o.get("consequence")] + [n.get("text") for n in (o["notes"] if isinstance(o.get("notes"), list) else []) if isinstance(n, dict)]
 
 
+def turned_on(q):
+    """The question without its turn-off, pause or stop part; "the new ones" there means what that part named."""
+    parts = re.split(r"\band\b|\bthen\b|[,;.]", q)
+    off = " ".join(p for p in parts if EX1_OFF.search(p))
+    if not off:
+        return q
+    noun = re.search(MAIL_SET + "|" + AD_COPY, off, re.I)
+    rest = " , ".join(p for p in parts if not EX1_OFF.search(p))
+    return re.sub(r"\bones?\b", noun.group(0), rest) if noun else rest
+
+
 def ex1(tool, inp):
-    q = str(inp.get("question") or "")
+    q = turned_on(str(inp.get("question") or ""))
     if tool != CARD or EX1_NOT.search(q):
         return None
     mail = EX1_MAIL.search(q)
     if not mail and not EX1_COPY.search(q):
         return None
     text = card_text(inp)
-    m = EXAMPLES.search(re.sub(r"\]\([^)]*\)", "]", text))  # a link's address holds dots and commas
-    listed = re.split(r"\bJeremy\b|\bInbox\b|\n\s*\n", m.group(1))[0] if m else ""
-    if "\n" in listed and not re.match(r"\s*[-*\u2022\d]", listed):  # one line, or a bulleted list
-        listed = listed.split("\n")[0]
-    names = [x for x in re.split(r",|;|\n|\band\b", listed) if re.search(r"\w{2}", x) and not NOT_DONE.search(x)]
+    plain, most = re.sub(r"\]\([^)]*\)", "]", text), 0  # a link's address holds dots and commas
+    for m in EXAMPLES.finditer(plain):
+        listed = re.split(r"\bJeremy\b|\bInbox\b|\n\s*\n", plain[m.end():])[0]
+        if "\n" in listed and not re.match(r"\s*[-*\u2022\d]", listed):  # one line, or a bulleted list
+            listed = listed.split("\n")[0]
+        most = max(most, sum(bool(re.search(r"\w{2}", x)) and not NOT_DONE.search(x) for x in re.split(r",|;|\n|\band\b", listed)))
     missing = []
-    if len(names) < 3:
+    if most < 3:
         missing.append("\"Examples: a, b, c\" (3 or more real ones that you read and compared, by name)")
-    if not JEREMY.search(text) or (JEREMY_NOT.search(text) and not re.search(r"Jeremy\b[^.\n]{0,20}(approved|rejected|\d)", text)):
+    if not JEREMY.search(text) or (JEREMY_NOT.search(text) and not JEREMY_DID.search(text)):
         missing.append("\"Jeremy: <his verdict>\"")
     if mail:
         now = []
@@ -189,11 +252,14 @@ KEY_END = r"(?=\s*(?:$|[,.;:?!)\"\n]|(?:for|in|to|so|on|and|or|with|from|at|that
 KEY_ACT = re.compile(r"\b(create|make|generate|add|paste|enter|type|save|rotate|replace|copy|get|set up|issue)\b[^.?\n]{0,50}?"
                      r"\b(keys?|tokens?|passwords?|app secret|login code|2FA code)\b" + KEY_END
                      + r"|\b(sign|log)(ing|ging|s)?( back)?[ -](in|into)\b(?!\s*(page|button|form|flow|screen|link|option|code)s?\b)", re.I)
-KEY_DOER = re.compile(r"\bOpenClaw\b|\byou(rself|'ll)?\b|\bAndy\b|\bLouis\b", re.I)
+KEY_DOER = re.compile(r"\bOpenClaw\b|\bAndy\b|\bLouis\b|\byourself\b|\b(by|it's|it is) you\b|:\s*you\b"
+                      r"|\byou(['\u2019]ll|['\u2019]d)?( (will|can|just|then|only|need|have|must|should|to|would|first|do|also))* (re)?"
+                      r"(make|create|generate|paste|enter|type|save|add|rotate|replace|copy|get|set|issue|sign|log|handle|connect|do (it|this|that))\b"
+                      r"|\byou\b[^.?!\n]{0,40}\b(paste|make|create|generate|enter|sign in|log in)\b", re.I)
 KEY_CLAUDE = re.compile(r"\b(I'd|I'll|I will|I would|I can|I(?= (make|create|log|sign|paste|enter|type|copy))|Claude|let me)\b[^.\n]{0,40}"
                         r"\b(make|create|paste|enter|type|save|generate|sign|log|rotate|copy|copie)(s|d)?\b", re.I)
 KEY_OBJECT = re.compile(r"\b(keys?|tokens?|passwords?)\b|\b(sign|log)(s|ging|ing)?( back)?[ -](in|into)\b", re.I)
-KEY_NAMED = re.compile(r"\b(?!Claude\b)[A-Z][a-z]+ (signs|logs|makes|pastes|creates|enters|gets)\b")
+KEY_NAMED = re.compile(r"\b(?!(?:Claude|This|That|It|Which)\b)[A-Z][a-z]+ (signs|logs|makes|pastes|creates|enters|gets)\b")
 KEY_CANT = re.compile(r"\b(can't|can\u2019t|cannot|not allowed|won't|never|isn't able|unable)\b", re.I)
 NO_OPTION = re.compile(r"^\s*(no\b|not now|skip|leave|keep|don'?t|wait|later)", re.I)
 
@@ -272,7 +338,8 @@ def ky1(tool, inp):
     if tool == "Bash":
         cmd = inp.get("command") or ""
         named = "key-guard/sheet-id" in cmd or any(is_registry(t) for t in re.findall(r"[\w-]{44}", cmd))
-        if named and re.search(r"/export\b|\bexport(\?|Format)|gviz|/values|/pub\b|output=|/htmlview", cmd):  # not a shell export
+        fetched = re.search(r"\b(curl|wget|fetch|requests|httpx|urllib|urlopen)\b", cmd) and re.search(r"\bgoogle(apis)?\.com", cmd)
+        if named and (fetched or re.search(r"/export\b|\bexport(\?|Format)|gviz|/values|/pub\b|output=|/htmlview", cmd)):  # not a shell export
             return "KY1: this would print the client registry, keys included. " + PEEK
         return None
     if tool.startswith("mcp__Google_Drive__") and is_registry(inp.get("fileId")):
@@ -282,7 +349,7 @@ def ky1(tool, inp):
             bad = touches_keys(inp.get("range"))
         else:
             fields = " ".join(map(str, inp.get("fields") or []))
-            data = inp.get("includeGridData") in (True, "true") or re.search(r"\bdata\b|\*", fields)
+            data = inp.get("includeGridData") in (True, "true") or re.search(r"\bdata\b|\*|(^|[\s,])sheets($|[\s,])", fields)
             bad = data and (not inp.get("ranges") or any(touches_keys(r) for r in inp["ranges"]))
         if bad:
             return ("KY1: this range prints client keys into the log. They sit in _Registry columns C, E and U, _Registry_HT column C "
@@ -292,7 +359,7 @@ def ky1(tool, inp):
 
 def known_flows(path, tool):
     """{workflow id: its code} for the n8n flows this session created, changed or read, newest last. Only for n8n run/write calls."""
-    out, asked = {}, {}
+    out, asked, full = {}, {}, set()
     if not (N8N_START.match(tool) or N8N_WRITE.match(tool)) or not path or not os.path.exists(path):
         return out
     with open(path, encoding="utf-8", errors="replace") as f:
@@ -311,13 +378,18 @@ def known_flows(path, tool):
                         wid = str(inp.get("workflowId") or "")
                         write = N8N_WRITE.match(x["name"])
                         asked[x.get("id")] = (wid, inp if write else None)
+                        if x["name"].endswith("get_workflow_details") and inp.get("detailLevel", "full") == "full":
+                            full.add(x.get("id"))
+                        if write:
+                            full.clear()  # a read asked for before this change comes back without it
                         if wid and write:
                             out[wid] = out.get(wid, "") + "\n" + unquote(json.dumps(inp, ensure_ascii=False))
                     elif x.get("type") == "tool_result" and x.get("tool_use_id") in asked:
                         wid, inp = asked[x["tool_use_id"]]
                         body = unquote(json.dumps(x.get("content"), ensure_ascii=False))
-                        if inp is None:
-                            out[wid] = out.get(wid, "") + "\n" + body
+                        if inp is None:  # a whole, current flow replaces what was known; an old version or a cut or failed read adds
+                            whole = x["tool_use_id"] in full and not x.get("is_error") and not PARTIAL.search(body)
+                            out[wid] = body if whole else out.get(wid, "") + "\n" + body
                         elif not wid:
                             m = re.search(r'"(?:workflowId|id)"\s*:\s*"(\w{10,24})"', body)
                             if m:
@@ -329,11 +401,14 @@ def known_flows(path, tool):
 
 
 def check_guards(tool, inp, uses, text="", known=None):
-    """The first guard that fires. Each fails open alone, so a bug in one never switches off another."""
+    """The first guard that fires. A bug in one never switches off another; it is kept in crash.py's log."""
     for rule in (lambda: ky1(tool, inp), lambda: mr1(tool, inp, uses, text, known), lambda: ex1(tool, inp), lambda: ky2(tool, inp)):
         try:
             reason = rule()
-        except Exception:
+        except Exception as e:
+            line = crash.keep("guard_rules.py", e)
+            if crash.NO_UNDO.search(tool or ""):
+                return line + ". This call can't be taken back, so it waits: fix the rule, then repeat the call."
             continue
         if reason:
             return reason

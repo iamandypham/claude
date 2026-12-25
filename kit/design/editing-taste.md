@@ -1,11 +1,9 @@
 # Editing taste rules (read before cutting or reviewing any BG video edit)
 
 How to use:
-1. Edit first. Then run the review pass one pass at a time: story (sound on), muted, pause and joke, music only, SFX only, cut by cut, launch.
-2. After each pass leave timeline notes (marker, what is wrong, rule id, fix) before changing anything you are unsure of. Then fix and run the next pass.
-3. In the cut-by-cut pass, look at the last frame of A and first frame of B for every cut and name what pulls the eye into the next shot (motion, shape, eye-line, sound leading). Nothing named = mark it.
-4. To study a new reference the same way: claude-editor/scripts/taste_fetch.sh NN VIDEOID CITE_SEC (yt-dlp, run on the Mac; cloud YouTube is bot-blocked), then taste_analyze.py WORKDIR CITE_SEC (cuts, frames both sides of each cut, loudness, onsets, beats, transcript), taste_strip.py for a frame strip of one moment. Needs ffmpeg, yt-dlp, librosa, numpy, pillow.
-5. When giving Andy notes, cite rule ids (e.g. 3.1 sound leads picture).
+1. Edit first, then do the Review pass at the end of this file.
+2. To study a new reference the same way: claude-editor/scripts/taste_fetch.sh NN VIDEOID CITE_SEC (yt-dlp, run on the Mac; cloud YouTube is bot-blocked), then taste_analyze.py WORKDIR CITE_SEC (cuts, frames both sides of each cut, loudness, onsets, beats, transcript), taste_strip.py for a frame strip of one moment. Needs ffmpeg, yt-dlp, librosa, numpy, pillow.
+3. When giving Andy notes, cite rule ids (e.g. 3.1 sound leads picture).
 
 
 
@@ -24,6 +22,8 @@ These rules came from outside tutorials. Where they clash with BG rules, BG wins
 - **No floating titles after the hook** (Andy 22 Dec 2026, on a chip at the top of a plain talking shot: "why would this hook title at the top be here, dogshit"). A label that repeats the spoken line comes off. Fill a dull shot by cropping in until no empty wall shows, or cut to real proof.
 - **No blank strips** (Andy 22 Dec 2026: "this frame sucks, random blank space"). Proof fills the frame: the speaker cut out in front of a full-screen chart, not a panel with dead space around it. Look at one still per layout before sending.
 - **Cuts at audio dips, 30 ms fades, -14 LUFS, 0.3 s end hold** (claude-editor R-103/R-104/R-105) still apply. Rule 1.3 decides *whether* to keep a pause; R-103 decides *where* the cut goes.
+- **No dead air in a short ad** (Andy 10 + 24 Dec 2026: "there's silences, not paced well"). Under 90 s: no pause over 0.3 s, 0.5 s at most held at the end, pauses 10% of the runtime at most. Close them on the voice track first (keep about 0.1 s at each join), then cut the picture to it. `check_render.py` R-106 fails the master; one planned beat = `--beat`.
+- **Whole head, centred, true skin colour** (Andy 24 Dec 2026: "the crop of his video kinda sucks", "fix the color grading", "keep stuff centered to hold attention"). Track the head and set the crop per clip: hair and chin in frame, face on the centre line, the same head size across takes, wide and close about 15% apart. Whatever he points at on a chart sits on the centre line too. iPhone HLG goes through a proper HLG to Rec.709 conversion before any grade; match every take to one still. No mirrored or smeared edges.
 - **Launch-video rules (4.1-4.4, 4.7) are for client launch videos and longer brand pieces.** Our 20-45 s talking-head ads follow the talking-head-hook style first.
 - Numbers below are starting points from what was measured on the Mac, not laws, and were not re-measured in the cloud.
 
@@ -118,5 +118,3 @@ One pass at a time. After each, leave timeline notes (marker + what is wrong, wh
 5. SFX-only pass: 3.6, 3.2, 3.7, 3.3.
 6. Cut-by-cut pass: last frame of A vs first frame of B for every cut; what pulls us into the next shot (motion, shape, eye-line, sound leading 3.1)? Nothing, mark it.
 7. Launch pass: 4.5, 4.4, 4.2, 4.7, 4.8, 4.11.
-
-Automatable for a render-check script (not yet wired into `claude-editor/scripts/check_render.py`): scene-detect cut list (threshold ~0.28); nearest sound onset and beat per cut; loudness every 0.1 s for dips before hits, music drops and hard stops (30 dB+ fall in under 0.1 s); hit intervals in rhythmic sections (flag 1 frame+ off); frames 2 either side of each cut for overlay; muted first-3-seconds contact sheet; how long the last on-screen number stays static.

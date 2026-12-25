@@ -6,20 +6,14 @@ sure all decisions are being made on correct inputs").
 """
 import hashlib
 import json
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
-sys.path.insert(0, os.path.join(ROOT, "tests"))
 import data_head as dh  # noqa: E402
 import n8n_node  # noqa: E402
 
 WF = "SZo0v2n9LVC5BxlH"
-needs_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
 num = st.one_of(st.integers(-10**6, 10**6), st.floats(min_value=-1e6, max_value=1e6, allow_nan=False))
 numbers = st.dictionaries(st.text("abcdefghij_", min_size=1, max_size=8).filter(lambda k: not k.startswith("_")),
                           num, min_size=1, max_size=8)
@@ -88,10 +82,10 @@ class Route(unittest.TestCase):
         v = self.go([{"rule": "DH-CASH", "severity": "high", "text": "Callix 7d cash $11500 vs tracker $0."},
                      {"rule": "DH-UNLINK", "severity": "high", "text": "1 Callix payment(s) with no prospect."},
                      {"rule": "DH-PENDING", "severity": "medium", "text": "2 past call(s) with no outcome."}],
-                    callix_health=["Notetaker turned away from Jay's last 83 meetings",
+                    callix_health=["Notetaker turned away from Louis's last 83 meetings",
                                    "Calendly event type 1on1 unmapped", "GHL Showed, not closed. stopped 23 days ago"])
         owners = {(t["rule"], t["owner"]) for t in v["tasks"]}
-        self.assertIn(("DH-HEALTH", "jay"), owners)
+        self.assertIn(("DH-HEALTH", "louis"), owners)
         self.assertIn(("DH-HEALTH", "andy"), owners)
         self.assertIn(("DH-PENDING", "jay"), owners)
         fixes = {f["rule"] for f in v["fixes"]}
@@ -177,10 +171,14 @@ def nodes(pay_names=("ZZTEST Payer",), cash7="$0", cash_mtd="$18,000", sync=None
     }
 
 
-@needs_node
+@n8n_node.needs_node
 class Builder(unittest.TestCase):
     def run_build(self, static=None, now=NOW, **kw):
         return n8n_node.run(n8n_node.code(WF, "Build inputs"), nodes(**kw), now_ms=now, static=static or {}, full=True)
+
+    def build(self, nd, static=None):
+        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static=static or {}, full=True)
+        return res, {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
 
     def heads(self, **kw):
         return {o["head"]: json.loads(o["numbers_json"]) for o in self.run_build(**kw)["out"]}
@@ -211,7 +209,6 @@ class Builder(unittest.TestCase):
     def test_book_uniq_counts_unique_bookers_per_last_ad(self):
         """DH-BOOK-UNIQ (Data head catch-up 14 Dec 9:41 AM ET): Callix booked_calls per ad counts booking EVENTS, so a
         re-book counts twice (14d per-set sum 107 > every tracker booking). Unique booked prospects per last ad instead."""
-        import hashlib
         h = lambda e: hashlib.sha256(e.encode()).hexdigest()
         nd = nodes(cx14=5, rows=[["zztest-a@example.com|1", "2026-12-10", "Meta direct", "", "1", "", "2026-12-10", "2026-12-11", "", "showed"],
                                  ["zztest-b@example.com|2", "2026-12-10", "Meta direct", "", "", "", "2026-12-10", "2026-12-11", "", "showed"]])
@@ -221,8 +218,7 @@ class Builder(unittest.TestCase):
         nd["Booker prospects"] = [{"data": {"_id": "pA", "email": "ZZTEST-A@example.com", "lastAdId": "1", "lastAdIdSource": "click"}},
                                   {"_id": "pB", "email": "zztest-b@example.com", "lastAdId": "1"},
                                   {"_id": "pC", "email": "zztest-c@example.com", "aliasEmails": [{"email": "x@example.com"}], "lastAdId": "1"}]
-        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)
-        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        res, out = self.build(nd)
         s, ad = out["ads"]["sets"][0], out["ads"]["ads"][0]
         self.assertEqual((s["callix_bookings_14d"], s["callix_booking_events_14d"]), (3, 5))
         self.assertEqual(ad["callix_bookings_14d"], 3)
@@ -242,10 +238,10 @@ class Builder(unittest.TestCase):
         nd = nodes(cx14=5)
         nd["Callix booked 14d"] = [{"data": [{"eventType": "call_booked", "prospectId": f"p{i}", "occurredAt": NOW - 3600000} for i in range(10)]}]
         nd["Booker prospects"] = [{"_id": f"p{i}", "email": f"zztest{i}@example.com", "lastAdId": "1"} for i in range(8)]
-        out = {o["head"]: json.loads(o["numbers_json"]) for o in n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)["out"]}
+        out = self.build(nd)[1]
         self.assertEqual(out["ads"]["sets"][0]["callix_bookings_14d"], 5)
         nd["Booker prospects"] += [{"_id": "p8", "email": "zztest8@example.com", "lastAdId": "1"}]
-        out = {o["head"]: json.loads(o["numbers_json"]) for o in n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)["out"]}
+        out = self.build(nd)[1]
         self.assertEqual(out["ads"]["sets"][0]["callix_bookings_14d"], 9)
 
     def test_book_uniq_stops_at_tracker_sync(self):
@@ -255,12 +251,12 @@ class Builder(unittest.TestCase):
         ev = lambda pid, ms: {"eventType": "call_booked", "prospectId": pid, "occurredAt": ms}
         nd["Callix booked 14d"] = [{"data": [ev("pA", NOW - 2 * 86400000), ev("pB", NOW - 3600000), ev("pC", NOW - 60000), ev("pD", NOW - 30 * 60000)]}]
         nd["Booker prospects"] = [{"_id": p, "email": f"zztest-{p}@example.com", "lastAdId": "1"} for p in ("pA", "pB", "pC", "pD")]
-        out = {o["head"]: json.loads(o["numbers_json"]) for o in n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)["out"]}
+        out = self.build(nd)[1]
         self.assertEqual(out["ads"]["sets"][0]["callix_bookings_14d"], 2)
         self.assertEqual(out["data"]["booker_match"]["bookers"], 2)
         nd2 = nodes(cx14=5, sync="no sync text")
         nd2["Callix booked 14d"], nd2["Booker prospects"] = nd["Callix booked 14d"], nd["Booker prospects"]
-        out = {o["head"]: json.loads(o["numbers_json"]) for o in n8n_node.run(n8n_node.code(WF, "Build inputs"), nd2, now_ms=NOW, static={}, full=True)["out"]}
+        out = self.build(nd2)[1]
         self.assertEqual(out["ads"]["sets"][0]["callix_bookings_14d"], 4)  # unknown sync time: no cut
 
     def test_book_after_click_not_credited(self):
@@ -277,8 +273,7 @@ class Builder(unittest.TestCase):
         # pA same campaign, ad older than booking -> credited; pB ad created after booking -> not; pC campaign changed -> not;
         # pD no paid touch at booking, paid now -> not; pE credited.
         nd["Booker prospects"] = [px("pA", "1", "C1"), px("pB", "2", "C1"), px("pC", "1", "C1"), px("pD", "1", "C1"), px("pE", "1", "C1")]
-        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)
-        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        res, out = self.build(nd)
         ads = {str(a["id"]): a for a in out["ads"]["ads"]}
         self.assertEqual(ads["1"]["callix_bookings_14d"], 2)
         self.assertEqual(out["data"]["booker_match"]["after_booking"], 3)
@@ -298,8 +293,7 @@ class Builder(unittest.TestCase):
         # pA: last ad 2 after booking, first ad 1 before it -> ad 1. pB campaign changed -> none. pC no paid touch at booking
         # -> none. pD first ad 3 also created after booking -> none. pE no first ad -> none.
         nd["Booker prospects"] = [px("pA", "2", "1"), px("pB", "2", "1"), px("pC", "2", "1"), px("pD", "2", "3"), px("pE", "2", "")]
-        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)
-        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        res, out = self.build(nd)
         ads = {str(a["id"]): a for a in out["ads"]["ads"]}
         self.assertEqual((ads["1"]["callix_bookings_14d"], ads["1"]["callix_bookings_30d"]), (1, 1))
         self.assertEqual((ads["2"]["callix_bookings_14d"], ads["3"]["callix_bookings_14d"]), (0, 0))
@@ -326,8 +320,7 @@ class Builder(unittest.TestCase):
                                        {"prospectId": "pB", "hasMore": False, "data": [v(t - 5e6, "{{ad.id}}")]},
                                        {"error": "rate limited"}, {"prospectId": "pD", "hasMore": True, "data": [v(t - 5e6, a1)]},
                                        {"prospectId": "pE", "hasMore": False, "data": [v(t, a1)]}]
-        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)
-        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        res, out = self.build(nd)
         ads = {str(a["id"]): a for a in out["ads"]["ads"]}
         self.assertEqual([ads[a]["callix_bookings_14d"] for a in (a1, a2, a3)], [2, 0, 0])
         bm = out["data"]["booker_match"]
@@ -337,8 +330,7 @@ class Builder(unittest.TestCase):
         # a later re-booking makes the cached click stale: the older rule applies until the new booking is read
         nd["Callix booked 14d"][0]["data"].append({"eventType": "call_booked", "prospectId": "pA", "occurredAt": t + 9e6, "lastUtmCampaign": "C0"})
         nd["Booker ids"], nd["Booker prospects"] = [{"id": "none"}], px
-        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static=res["staticData"], full=True)
-        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        out = self.build(nd, res["staticData"])[1]
         self.assertEqual({str(a["id"]): a["callix_bookings_14d"] for a in out["ads"]["ads"]}[a1], 1)
 
     def test_book_manual_ad_is_not_a_later_click(self):
@@ -354,8 +346,7 @@ class Builder(unittest.TestCase):
         # pA set by hand -> ad 1. pB tracked click after the booking -> none. pC set by hand to an ad created after the booking
         # -> none. pD set by hand over another first ad -> none.
         nd["Booker prospects"] = [px("pA", "1", "1", "manual"), px("pB", "1", "1", "click"), px("pC", "2", "2", "manual"), px("pD", "1", "3", "manual")]
-        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)
-        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        out = self.build(nd)[1]
         self.assertEqual({str(a["id"]): a["callix_bookings_14d"] for a in out["ads"]["ads"]}, {"1": 1, "2": 0})
         self.assertEqual(out["data"]["booker_match"]["after_booking"], 3)
 
@@ -386,8 +377,7 @@ class Builder(unittest.TestCase):
         px = lambda pid, ad: {"_id": pid, "email": f"zztest-{pid}@example.com", "lastAdId": ad, "lastUtmCampaign": "C1"}
         nd["Booker prospects"] = [px("pA", "1"), px("pB", "1"), px("pC", "1"), px("pD", "2")]
         nd["Callix ads life"] = [{"data": [{"adId": "1", "metrics": {"booked_calls": 9}}, {"adId": "2", "metrics": {"booked_calls": 7}}]}]
-        res = n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)
-        out = {o["head"]: json.loads(o["numbers_json"]) for o in res["out"]}
+        out = self.build(nd)[1]
         ads = {str(a["id"]): a for a in out["ads"]["ads"]}
         self.assertEqual((ads["1"]["callix_bookings_14d"], ads["1"]["callix_bookings_30d"]), (1, 2))
         self.assertEqual((ads["1"]["callix_bookings_life"], ads["1"]["callix_life_basis"]), (2, "unique_30d"))
@@ -470,8 +460,7 @@ class Builder(unittest.TestCase):
         for k in ("Meta insights 7d", "Meta insights 14d"):
             nd[k] = [{"data": []}]
         nd["Callix ads 14d"] = [{"data": [], "metaThrottledUntil": NOW + 60000, "note": "Meta is limiting reads"}]
-        out = {o["head"]: json.loads(o["numbers_json"]) for o in
-               n8n_node.run(n8n_node.code(WF, "Build inputs"), nd, now_ms=NOW, static={}, full=True)["out"]}
+        out = self.build(nd)[1]
         self.assertEqual(out["ads"]["freshness"]["meta_status"], "missing")
         self.assertIsNone(out["ads"]["sets"][0]["callix_bookings_14d"])
         self.assertEqual(out["ads"]["sets"][0]["bookings_check"], "missing")
@@ -494,10 +483,11 @@ class Builder(unittest.TestCase):
         day (8 days vs the tracker's 7), which faked a DH-SPEND gap ($12,456 vs $11,076) and a 7d DH-CASH gap."""
         today = [{"_id": "t", "amount": 6000, "prospectId": "x", "occurredAt": NOW - 3600e3, "status": "succeeded", "productName": "DFY Setup"}]
         yday = [{"_id": "y", "amount": 6000, "prospectId": "x", "occurredAt": NOW - 86400e3, "status": "succeeded", "productName": "DFY Setup"}]
-        self.assertEqual(self.heads(pays=today)["ads"]["callix"]["cash_7d"], 0)
-        self.assertEqual(self.heads(pays=today)["ads"]["callix"]["cash_mtd"], 0)
-        self.assertEqual(self.heads(pays=yday)["ads"]["callix"]["cash_7d"], 6000)
-        self.assertEqual(self.heads(pays=yday)["data"]["tracker"]["window"], ["2026-12-07", "2026-12-13"])
+        t = self.heads(pays=today)["ads"]["callix"]
+        self.assertEqual((t["cash_7d"], t["cash_mtd"]), (0, 0))
+        y = self.heads(pays=yday)
+        self.assertEqual(y["ads"]["callix"]["cash_7d"], 6000)
+        self.assertEqual(y["data"]["tracker"]["window"], ["2026-12-07", "2026-12-13"])
 
     def test_three_records_and_first_queue(self):
         r = self.run_build()
@@ -531,18 +521,14 @@ class Builder(unittest.TestCase):
         for k in range(35):
             items = [{"head": "ads", "stamp": f"s{k}", "built_at": str(k), "et_date": "2026-12-14", "numbers_json": "{}"}]
             r = n8n_node.run(n8n_node.code(WF, "Keep latest"), input_items=items, now_ms=NOW, static=static, full=True,
-                             execution={"id": "t", "mode": "trigger"})
+                             execution={"id": "t", "mode": "production"})
             static = r["staticData"]
         self.assertEqual([x["stamp"] for x in static["latest"]["ads"]], ["s34", "s33", "s32"])
-        self.assertFalse(r["out"][0]["archive"])  # 12:11 ET trigger run: not archived
+        self.assertFalse(r["out"][0]["archive"])  # 12:11 ET scheduled run: not archived
         served = n8n_node.run(n8n_node.code(WF, "Serve record"), input_items=[{"query": {"head": "ads"}}],
                               static=static)
         self.assertEqual(served[0]["stamp"], "s34")
         self.assertEqual(served[0]["recent"], [f"s{k}" for k in range(34, 4, -1)])
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 # ---------- DH-5K: tracker col Q fill (fixture copy of live Code node) ----------
@@ -555,7 +541,7 @@ def tf_item(email, band, at):
                                             {"type": "choice", "choice": {"label": band}, "field": {"id": "q38RpQuP1ia2"}}]}
 
 
-@needs_node
+@n8n_node.needs_node
 class ColQFill(unittest.TestCase):
     def plan(self, tf, rows):
         return n8n_node.run(n8n_node.code(QWF, "Plan Q writes"),
@@ -593,12 +579,10 @@ def tf_typed_item(emails, amount, at):
     return {"submitted_at": at, "answers": ans}
 
 
-@needs_node
+@n8n_node.needs_node
 class ColQFillTyped(unittest.TestCase):
     """FORM-FRICTION-1217: the DFY money question became a typed number on 17 Dec."""
-    def plan(self, tf, rows):
-        return n8n_node.run(n8n_node.code(QWF, "Plan Q writes"),
-                            {"Typeform responses": [{"items": tf}], "Tracker rows": [{"values": rows}]})
+    plan = ColQFill.plan
 
     def test_typed_amount_boundary(self):
         tf = [tf_typed_item(["a@x.test"], 4999, "2026-12-17T00:00:00Z"), tf_typed_item(["b@x.test"], 5000, "2026-12-17T00:00:00Z")]
