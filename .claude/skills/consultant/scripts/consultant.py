@@ -16,7 +16,6 @@ usage:
         Prints brief 2 with the work. Send it to the same helper. One round per piece; the research is reused for
         every piece of the same ask for 14 days.
   consultant.py check JOB [--round N]     Checks the verdict and prints it. Exit 1 if it isn't usable.
-  consultant.py topics            Lists the topics.
 
 Jobs live in /mnt/project-files/meta/consultant (CONSULTANT_DIR overrides). "Opened" and "who wrote it" are read from
 this machine's session transcripts; where there are none, the result says unchecked instead of guessing.
@@ -24,7 +23,7 @@ this machine's session transcripts; where there are none, the result says unchec
 import argparse
 import datetime
 import glob
-import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -33,16 +32,27 @@ from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOPICS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "..", "kit", "consultant", "topics.md"))
-SOCIAL = re.compile(r"(^|\.)(reddit\.com|x\.com|twitter\.com|tiktok\.com|instagram\.com|youtube\.com|youtu\.be|threads\.net"
-                    r"|threads\.com|linkedin\.com|facebook\.com|bsky\.app|news\.ycombinator\.com|hn\.algolia\.com|quora\.com"
-                    r"|producthunt\.com|trustpilot\.com|g2\.com|discord\.com|stackoverflow\.com|github\.com|dribbble\.com"
-                    r"|behance\.net|medium\.com|substack\.com)$", re.I)
+
+
+def _skill(folder, name):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, "..", "..", folder, "scripts", name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+research = _skill("research", "research")
+critic = _skill("taste-critic", "taste_critic")
+sha, load, write = critic.fingerprint, critic.load, critic.write  # sha: pixels for images, bytes otherwise
 LEAST = {"sources": 10, "hosts": 5, "social": 3, "examples": 5, "bar": 6}
 FRESH_DAYS = 14
 RUBRIC = ("real", "faithful", "legible", "one_idea", "authority", "original")
 VERDICTS = ("ship", "fix", "redo")
 SEARCH_TOOL = re.compile(r"websearch|tool_?search|(^|_)search|find_", re.I)
 SOCIAL_TOOL = re.compile(r"^mcp__(Virlo|.*apify)", re.I)
+# What a refusing site answers instead of its page. Only looked for in short answers.
+REFUSED = re.compile(r"(?:\bhttp(?:/[\d.]+|_?code)?[=:]?|\bstatus(?: code)?:?|\berror:?|<title>|<h1>)\s*(?:40[134]|410|429|50[0-4])\b|\b40[134] (?:forbidden|not found|unauthorized)"
+                     r"|\b429 too many|access denied|just a moment\.\.\.|are you a robot|verify(?:ing)? you are human", re.I)
 
 BRIEF1 = """You are an independent consultant. {persona}
 
@@ -118,33 +128,6 @@ def base():
     return os.environ.get("CONSULTANT_DIR", "/mnt/project-files/meta/consultant")
 
 
-def load(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
-
-
-def write(path, obj):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(obj, f, indent=2)
-        f.write("\n")
-
-
-def sha(path):
-    """Same as taste_critic.fingerprint: pixels for images (the project folder stamps image files), bytes otherwise."""
-    if path.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif")):
-        try:
-            from PIL import Image
-            with Image.open(path) as im:
-                im = im.convert("RGBA")
-                h = hashlib.sha256(f"{im.width}x{im.height}".encode())
-                h.update(im.tobytes())
-                return "px:" + h.hexdigest()
-        except Exception:
-            pass
-    with open(path, "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()
-
-
 def topics():
     with open(TOPICS, encoding="utf-8") as f:
         text = f.read()
@@ -155,13 +138,14 @@ def topics():
 
 # ---- what the transcripts say ----------------------------------------------------------------------------------------
 def _norm(link):
+    link = re.sub(r"\byoutu\.be/([\w-]+)\??", r"youtube.com/watch?v=\1&", link)
     u = urlsplit(link if "://" in link else "https://" + link)
-    host = re.sub(r"^(www|m|old)\.", "", (u.hostname or "").lower())
+    host = re.sub(r"^(www|m|old|uk|us)\.", "", (u.hostname or "").lower())
     return host, u.path.rstrip("/").lower(), u.query
 
 
 def _calls(since, root=None):
-    """(is_builder_session_line, tool name, input text, result text) for tool calls in transcripts touched since the job."""
+    """Who, tool, input and result of the tool calls in transcripts touched since the job."""
     root = root or os.environ.get("CONSULTANT_TRANSCRIPTS") or os.path.expanduser("~/.claude/projects")
     uses, out = {}, []
     for p in glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True):
@@ -186,7 +170,7 @@ def _calls(since, root=None):
                         continue
                     if b.get("type") == "tool_use":
                         call = {"who": who, "tool": b.get("name") or "", "in": json.dumps(b.get("input") or {}, ensure_ascii=False),
-                                "out": "", "bad": False}
+                                "args": b.get("input") or {}, "out": "", "bad": False}
                         uses[b.get("id")] = call
                         out.append(call)
                     elif b.get("type") == "tool_result" and b.get("tool_use_id") in uses:
@@ -195,33 +179,85 @@ def _calls(since, root=None):
     return out
 
 
+def _writes(call, name, filename):
+    """Did this call write the job's file? Only what it writes to counts: reading or naming the file is no write."""
+    def ours(x):
+        return any(not re.match(r"/[^/]+/", m[0]) or f"/{name}/" in m[0]
+                   for m in re.finditer(r"(?<![\w./-])(?:[^\s\"'`(),=]*/)?%s(?![\w-]|\.\w)" % re.escape(filename), x))
+    if call["tool"] in ("Write", "Edit"):
+        return ours(str(call["args"].get("file_path"))) and name in call["in"]
+    cmd = str(call["args"].get("command"))
+    if call["tool"] != "Bash" or name not in cmd or filename not in cmd:
+        return False
+    # the path can be split, as in J=.../job; cat > $J/research.json (first live run)
+    for var, value in re.findall(r"(?m)(?:^|[;&|]|\bexport)\s*(\w+)=[\"']?([^\s\"';&|]+)", cmd):
+        cmd = re.sub(r"\$(?:%s\b|\{%s\})" % (var, var), lambda m: value, cmd)
+
+    def held(x, deep=True):
+        """x is what gets written to: the path itself, or a variable that holds it. An unknown variable counts."""
+        if ours(x) or "argv" in x:
+            return True
+        names = re.findall(r"[A-Za-z_]\w*", re.sub(r"\"[^\"]*\"|'[^']*'", "", x))
+        values = [v for n in names for v in re.findall(r"\b%s\s*(?:=|\bin\b)\s*([^\n;]+)" % n, cmd)]
+        return any(held(v, False) for v in values) if values and deep else deep and x.strip().isidentifier()
+
+    bare = re.sub(r"[\"']", "", cmd)  # "$J"/file is $J/file
+    shell = re.findall(r"(?:(?<![-=])>\|?|\bcurl\s[^\n;&|]{0,300}?\s-o)\s*([^\s;&|<>()]+)", bare)
+    shell += re.findall(r"\b(?:tee|(?:sed|perl)\s+(?:-\S+\s+)*-\w*i)\b([^\n;&|]*)", bare)
+    for args in re.findall(r"\b(?:cp|mv|install|ln|rsync)\s([^\n;&|]*)", bare):
+        *src, to = re.sub(r"\d?>.*", "", args).split() or [""]
+        into = re.search(re.escape(name) + r"/?$", to) and filename in " ".join(src)  # copied into the job folder
+        shell.append(filename if into else to)
+    code = re.findall(r"open\(((?:(?!open\().){0,300}?),\s*(?:mode\s*=\s*)?\\?[\"'][rbt]*[wax]", cmd)
+    code += re.findall(r"([^\n;]{0,300})\.write_(?:text|bytes)\(", cmd) + re.findall(r"writeFile(?:Sync)?\(([^,\n]*)", cmd)
+    code += re.findall(r"\b(?:shutil\.\w+|os\.(?:rename|replace))\([^,\n]*,([^\n]*)", cmd)
+    return any(map(ours, shell)) or any(map(held, code))
+
+
+def _shown(call, links):
+    """The part of a call that proves a page was opened: the addresses it was given, less the ones that refused."""
+    asked, out = call["in"].replace("\\n", " "), call["out"]
+    here = [n for n, link in links.items() if _asked(link, asked)]
+    refused = REFUSED.findall(out) if len(out) < 1000 or "<title>Just a moment" in out[:1000] else []
+    if here and len(refused) >= max(len(here), asked.count("://")):
+        return set()
+    lost = " ".join(re.findall(r"NOT OPENED (http\S+?):?(?=\s|\\n)", out) + re.findall(r"## \d+\. (http\S+?)\\nNOT OPENED", out))
+    return {n for n in here if not _asked(links[n], lost)}
+
+
+def _asked(link, given):
+    """Is this address in the text? /p is not /pricing. Host and path may stand apart (a loop over paths)."""
+    given = given.lower().replace("youtu.be/", "youtube.com/watch?v=")
+    host, path, query = _norm(link)
+    ident = (re.search(r"[?&]?(?:v|id)=([\w-]+)", query) or [None, ""])[1].lower()
+    end = r"(?![\w%-]|(?!/?\.(?:json|rss|md)\b)[./]+\w)"  # page.json is the same page
+    return bool(re.search(r"(?:^|[^\w.-]|\b(?:www|m|old|uk|us)\.)" + re.escape(host) + ("" if path else end), given)
+                and (not path or re.search(re.escape(path) + end, given))
+                and (not ident or re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(ident), given)))
+
+
 def evidence(job, filename, links, root=None):
     """({n: opened?}, author) from the transcripts. author: helper | builder | unchecked."""
     made = datetime.datetime.fromisoformat(load(os.path.join(job, "job.json"))["made"]).timestamp()
     calls, name = _calls(made - 60, root), os.path.basename(job)
     if not calls:
         return None, "unchecked"
-    # the path can be split, as in J=.../job; cat > $J/research.json (first live run)
-    # a command that only looks at the file is no write, even with json.dumps beside it (24 Dec, blocked a real verdict)
-    look_only = re.compile(r'(?:^|(?<=[;&|\n"]))\s*(?:ls|cat|head|tail|wc|stat)\b[^;&|\n>]*(?=$|[;&|\n])')
-    writes = [c for c in calls if filename in c["in"] and name in c["in"] and (c["tool"] in ("Write", "Edit")
-              or (c["tool"] == "Bash" and filename in (cmd := look_only.sub("", c["in"].replace("\\n", "\n")))
-                  and re.search(r">\s*\S*%s|write|dump|sed -i|tee" % re.escape(filename), cmd)))]
-    builders = {c["who"] for c in calls if c["tool"] == "Bash" and re.search(r"consultant\.py\S*\s+(new|reveal)\b", c["in"])
-                and name in c["in"] + c["out"]}
-    authors = {c["who"] for c in writes}
+    mine = re.compile(re.escape(name) + r"(?![\w-])")  # -to and -to-2 are two jobs
+    calls_here = [c for c in calls if mine.search(c["in"] + c["out"])]
+    builders = {c["who"] for c in calls_here if c["tool"] == "Bash" and re.search(
+        r"consultant\.py\S*\s+(new|reveal)\b|\snew\s.*--topic\b|\sreveal\s.*--work\b", c["in"])}
+    authors = {c["who"] for c in calls_here if _writes(c, name, filename)}
     author = "builder" if authors & builders else "helper" if authors else "unchecked"
     look = [c for c in calls if c["who"] in authors] if authors else calls
     # A page counts as opened when a tool that fetches or shows pages was given its address, or a social tool returned it.
-    seen = [c["in"].lower() for c in look if not c["bad"] and c["tool"] not in ("Write", "Edit") and filename not in c["in"]
-            and not SEARCH_TOOL.search(c["tool"])]
-    seen += [c["out"].lower() for c in look if SOCIAL_TOOL.search(c["tool"])]
-    opened = {}
-    for n, link in links.items():
-        host, path, query = _norm(link)
-        ident = (re.search(r"[?&]?(?:v|id)=([\w-]+)", query) or [None, ""])[1].lower()
-        opened[n] = any(host in s and (not path or path in s) and (not ident or ident in s) for s in seen)
-    return opened, author
+    seen = set()
+    for c in look:
+        if not c["bad"] and c["tool"] not in ("Write", "Edit") and filename not in c["in"] and not SEARCH_TOOL.search(c["tool"]):
+            seen |= _shown(c, links)
+        told = c["out"] if SOCIAL_TOOL.search(c["tool"]) else " ".join(  # research.py reviews prints the page it read
+            re.findall(r"https://apps\.apple\.com/\S+(?=\s+[\d.]+/5)", c["out"])) if c["tool"] == "Bash" else ""
+        seen |= {n for n, link in links.items() if told and _asked(link, told)}
+    return {n: n in seen for n in links}, author
 
 
 # ---- checks ----------------------------------------------------------------------------------------------------------
@@ -234,20 +270,25 @@ def rows(d, key):
     return [r for r in v if isinstance(r, dict)] if isinstance(v, list) else []
 
 
+def cites(row, known):
+    return type(row.get("source")) is int and row["source"] in known
+
+
 def research_problems(r, design=False):
     out, src = [], rows(r, "sources")
-    good = {s.get("n"): s for s in src if text(s.get("link"), 4) and text(s.get("fact"), 15)}
+    good = {s["n"]: s for s in src if type(s.get("n")) is int and text(s.get("link"), 4) and text(s.get("fact"), 15)
+            and (s["link"].startswith("http") or os.path.isfile(s["link"]))}
     if len(good) < len(src):
-        out.append("CJ-SOURCE: every source needs its own number, a link and the exact fact seen there")
+        out.append("CJ-SOURCE: every source needs its own number, a link (https://... or a file that exists) and the exact fact seen there")
     web = {n: _norm(s["link"])[0] for n, s in good.items() if s["link"].startswith("http")}
     links = {s["link"].rstrip("/").lower() for s in good.values()}
     for what, have in (("sources", len(links)), ("hosts", len(set(web.values()))),
-                       ("social", len({good[n]["link"].rstrip("/") for n, h in web.items() if SOCIAL.search(h)}))):
+                       ("social", len({good[n]["link"].rstrip("/") for n in web if research.social(good[n]["link"])}))):
         if have < LEAST[what]:
             label = {"sources": "different sources", "hosts": "different sites", "social": "social, forum or review sources"}[what]
             out.append(f"CJ-MORE: {have} {label}, needs {LEAST[what]}")
     ex = [e for e in rows(r, "examples") if text(e.get("name")) and text(e.get("proof"), 8) and text(e.get("why"), 15)
-          and e.get("source") in good]
+          and cites(e, good)]
     if len(ex) < LEAST["examples"]:
         out.append(f"CJ-EXAMPLES: {len(ex)} full examples (name, source number, proof, why), needs {LEAST['examples']}")
     if not any(str(e.get("result")).lower().startswith("flop") for e in ex):
@@ -256,7 +297,7 @@ def research_problems(r, design=False):
         shots = [e for e in ex if text(e.get("image")) and os.path.isfile(e["image"])]
         if len(shots) < 3:
             out.append(f"CJ-LOOK: {len(shots)} examples have a screenshot on disk, needs 3 (design is judged by looking)")
-    bar = [b for b in rows(r, "bar") if text(b.get("check"), 15) and b.get("source") in good]
+    bar = [b for b in rows(r, "bar") if text(b.get("check"), 15) and cites(b, good)]
     if not LEAST["bar"] <= len(bar) <= 10 or len(bar) != len(rows(r, "bar")):
         out.append(f"CJ-BAR: {len(bar)} usable checks, needs {LEAST['bar']} to 10, each with a source number")
     if not text(r.get("answer"), 300):
@@ -274,9 +315,11 @@ def verdict_problems(v, research, scored=False):
     if len(bar) != len(want) or any(not isinstance(b.get("pass"), bool) or not text(b.get("evidence"), 10) for b in bar):
         out.append(f"CJ-BAR: answer all {len(want)} bar checks with pass true/false and what you saw")
     fixes = rows(v, "fixes")
+    if not isinstance(v.get("fixes"), list) or len(fixes) < len(v["fixes"]):
+        out.append('CJ-FIX: "fixes" is a list of objects ([] when there are none)')
     for f in fixes:
         if not (isinstance(f.get("must"), bool) and text(f.get("problem"), 8) and text(f.get("evidence"), 8) and text(f.get("fix"), 15)
-                and f.get("source") in n_src):
+                and cites(f, n_src)):
             out.append("CJ-FIX: each fix needs must, problem, evidence, a research source number and a concrete fix")
             break
     if v.get("verdict") not in VERDICTS:
@@ -338,24 +381,35 @@ def new(topic, ask, facts=""):
     return job
 
 
+def web_links(r):
+    return {s["n"]: s["link"] for s in rows(r, "sources") if type(s.get("n")) is int and text(s.get("link"), 4)
+            and s["link"].startswith("http")}
+
+
+def unopened(opened):
+    # numbers only: printing the links here would make them look opened next time
+    shut = sorted(n for n, ok in (opened or {}).items() if not ok)
+    return ["CJ-OPEN: never opened, or the site refused: source " + ", ".join(map(str, shut))
+            + ". Open each one and correct its fact, or drop it"] if shut else []
+
+
 def seal(job, root=None):
     path = os.path.join(job, "research.json")
     if os.path.exists(os.path.join(job, "sealed.json")):
         return ["already sealed"] if load(os.path.join(job, "sealed.json"))["sha256"] != sha(path) else []
-    j, r = load(os.path.join(job, "job.json")), load(path)
+    try:
+        j, r = load(os.path.join(job, "job.json")), load(path)
+    except (OSError, ValueError) as e:
+        return [f"CJ-FILES: {e}"]
     probs = research_problems(r, j["topic"] == "design")
-    links = {s.get("n"): s["link"] for s in rows(r, "sources") if text(s.get("link"), 4)}
-    opened, author = evidence(job, "research.json", {n: u for n, u in links.items() if u.startswith("http")}, root)
+    links = web_links(r)
+    opened, author = evidence(job, "research.json", links, root)
     if author == "builder":
         probs.append("CJ-AUTHOR: the session that asked for the review wrote this research; a fresh helper has to")
-    # numbers only: printing the links here would make them look opened next time
-    shut = sorted(n for n, ok in (opened or {}).items() if not ok)
-    if shut:
-        probs.append("CJ-OPEN: never opened, only seen in a list: source " + ", ".join(map(str, shut))
-                     + ". Open each one and correct its fact, or drop it")
+    probs += unopened(opened)
     if not probs:
         write(os.path.join(job, "sealed.json"), {"sha256": sha(path), "at": now().isoformat(timespec="seconds"), "author": author,
-                                                 "sources": len(links), "opened": "unchecked" if opened is None else sum(opened.values())})
+                                                 "sources": len(rows(r, "sources")), "opened": "unchecked" if opened is None else sum(opened.values())})
     return probs
 
 
@@ -365,7 +419,12 @@ def reveal(job, work, winner=None, root=None):
         raise SystemExit("CJ-SEAL: the helper hasn't sealed its research yet. Showing the work now would shape what it looks for.")
     sealed = load(s)
     if sealed["author"] == "unchecked":  # a file written and sealed in one call isn't in the transcript yet
-        sealed["author"] = evidence(job, "research.json", {}, root)[1]
+        opened, sealed["author"] = evidence(job, "research.json", web_links(load(os.path.join(job, "research.json"))), root)
+        if sealed["author"] == "helper":  # until now pages the maker opened counted too
+            if unopened(opened):
+                os.remove(s)
+                raise SystemExit(unopened(opened)[0] + ". The helper does that, then seals again")
+            sealed["opened"] = sum(opened.values())
         write(s, sealed)
     if sealed["author"] == "builder":
         raise SystemExit("CJ-AUTHOR: the session that asked for the review wrote this research; a fresh helper has to")
@@ -390,9 +449,13 @@ def check(job, n=None, root=None):
     if not os.path.exists(vp):
         return [f"CJ-FILES: no verdict-{n}.json yet"], None
     rnd = load(rp)
-    rnd["checked"] = {"sha256": sha(vp), "author": evidence(job, f"verdict-{n}.json", {}, root)[1]}
+    was, author = rnd.get("checked") or {}, evidence(job, f"verdict-{n}.json", {}, root)[1]
+    if author == "unchecked" and was.get("sha256") == sha(vp):  # another machine doesn't have the transcript
+        author = was["author"]
+    rnd["checked"] = {"sha256": sha(vp), "author": author}
     write(rp, rnd)
-    return round_problems(job, n), load(vp)
+    probs = round_problems(job, n)
+    return probs, None if any(p.startswith("CJ-FILES") for p in probs) else load(vp)
 
 
 def main(argv):
@@ -410,16 +473,13 @@ def main(argv):
     a = sub.add_parser("check")
     a.add_argument("job")
     a.add_argument("--round", type=int)
-    sub.add_parser("topics")
     if len(argv) < 2:
         print(__doc__.strip())
         return 2
     a = ap.parse_args(argv[1:])
     if hasattr(a, "job"):
         a.job = os.path.abspath(a.job)
-    if a.cmd == "topics":
-        print("\n".join(topics()[1]))
-    elif a.cmd == "new":
+    if a.cmd == "new":
         new(a.topic, a.ask, a.facts)
     elif a.cmd == "reveal":
         reveal(a.job, a.work, a.winner)

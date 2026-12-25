@@ -7,7 +7,7 @@ usage:
   taste_critic.py init OURS --kind ad-static|page|graphic|video-graphic --reference WINNER_IMAGE --source WHERE --winner "BIG NAME OR RESULT"
                   --graphics "HIGGSFIELD JOB IDS" (or "none: real photos of the client", only when real material does the job; "none: words only" for
                   an ad or graphic with no picture in it, measured from the pixels, ours and the winner's)
-                  [--mobile SHOT_360PX] [--covers FILE ...] [--target ID_OR_URL ...] [--attempt N]
+                  [--mobile SHOT_360PX] [--covers FILE ...] [--target ID_OR_URL ...] [--attempt N]  (N is raised to the failed tries on file + 1)
       Writes a record to the critic folder with every file's sha256 and empty scores; prints its path.
       OURS is the image the critic looks at (render, page screenshot, video still). --covers adds every file that
       gets shown or published: for a page, index.html AND every image/css it loads (publish_files checks each one);
@@ -21,7 +21,6 @@ usage:
   taste_critic.py check RECORD      Prints every problem (rule id first); exit 1 if any.
   taste_critic.py sheet RECORD      Builds the side-by-side sheet (winner | ours, with scores) Andy sees; it is covered
       by the record, so it attaches once the record passes. Run it last, after the scores are final.
-  taste_critic.py find FILE         Names the passing record that covers FILE, or exits 1.
   taste_critic.py exempt FILE --why "chart / screenshot / evidence ..." [--target SLUG]   FILE is not a design.
 
 The critic folder is /mnt/project-files/design/critic (env TASTE_CRITIC_DIR overrides). Editing a covered file
@@ -31,8 +30,6 @@ import argparse
 import datetime
 import glob
 import hashlib
-import importlib.util
-import io
 import json
 import os
 import re
@@ -47,6 +44,10 @@ MAX_ATTEMPTS = 3
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 NOT_DESIGN = re.compile(r"\b(chart|graph|plot|data|table|screenshot of|evidence|proof|receipt|read-?back|log"
                         r"|frame grab|photo of|report|diagram|transcript)\b", re.I)
+# a reason that opens with the design itself: "Landing page hero for the free report", not "Ad spend table" or "evidence: the landing page"
+NAMES_DESIGN = re.compile(r"\W*(?:(?!(?:of|on|about|from|per|by|vs|for|in|and|to|no|not|with|that|showing|comparing|listing)\b)[\w-]+\s+){0,3}?"
+                          r"(?:ads?|landing pages?|hero|thumbnails?|cover)(?:\s+(?:image|section|creative|design))?"
+                          r"\s*(?:$|[,.;:!(]|(?:for|with|about|to|that|showing|of)\b)", re.I)
 
 
 def judged(rec):
@@ -58,12 +59,9 @@ def rubric(rec):
 
 
 def _consultant():
-    here = os.path.dirname(os.path.abspath(__file__))
-    spec = importlib.util.spec_from_file_location(
-        "consultant", os.path.join(here, "..", "..", "consultant", "scripts", "consultant.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "consultant", "scripts"))
+    import consultant
+    return consultant
 
 
 def overruled(rec):
@@ -87,11 +85,25 @@ def judge_problems(rec):
         out.append("TC-JUDGE: the consultant judged a different version of this image; reveal this one")
     if (rec.get("reference") or {}).get("sha256") != (rnd.get("winner") or {}).get("sha256"):
         out.append("TC-JUDGE: the consultant compared it with a different winner")
+    if rec.get("kind") in ("ad-static", "graphic"):
+        out += [f"TC-JUDGE: the consultant never saw {p}; reveal it too" for p in unjudged(rec, rnd)]
     if any(rec.get(k) != v.get(k) for k in ("scores", "hard_fails", "gaps")):
         out.append("TC-JUDGE: the scores here are not the consultant's; run judge again, don't edit them")
     if v["verdict"] != "ship":
         out.append(f"TC-JUDGE: the consultant says {v['verdict']}; do its must fixes and reveal the new version")
     return out
+
+
+def unjudged(rec, rnd=None):
+    """Pictures this record lets through that weren't in the consultant's round."""
+    j = rec.get("judge") or {}
+    path = os.path.join(str(j.get("job")), f"round-{j.get('round')}.json")
+    if not rnd and not os.path.exists(path):
+        return []
+    rnd = rnd or load(path)
+    seen = {w["sha256"] for w in rnd["work"]}
+    pics = {**(rec.get("covers") or {}), **{e["path"]: e["sha256"] for e in [rec.get("mobile")] if e}}
+    return [p for p, sha in pics.items() if p.lower().endswith(IMAGE_EXT) and sha not in seen]
 
 
 def sha256(path):
@@ -109,9 +121,10 @@ def fingerprint(path):
         try:
             from PIL import Image
             with Image.open(path) as im:
-                im = im.convert("RGBA")
                 h = hashlib.sha256(f"{im.width}x{im.height}".encode())
-                h.update(im.tobytes())
+                for n in range(1 if im.format == "MPO" else getattr(im, "n_frames", 1)):  # MPO: a phone photo, its 2nd frame is a depth map
+                    im.seek(n)
+                    h.update(im.convert("RGBA").tobytes())
                 return "px:" + h.hexdigest()
         except Exception:
             pass
@@ -124,7 +137,7 @@ def text_sha(text):
 
 # Andy, 24 Dec 2026: "notice how their graphics are much better than ours, can we implement higgsfield always?"
 JOB_ID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
-REAL_ART = re.compile(r"none:.*\b(photos?|screenshots?|footage|recording|scans?|logos?)\b", re.I)
+REAL_ART = re.compile(r"none:(?!.*\b(?:drew|(?<!hand.)drawn|css|(?:in|with) code)\b).*(?<!\bno )(?<!\bno real )\b(photos?|screenshots?|footage|recording|scans?|logos?)\b", re.I)
 
 
 WORDS_ONLY = re.compile(r"none: words only\b", re.I)
@@ -223,7 +236,20 @@ def covered(rec):
 
 def totals(rec):
     s = rec.get("scores") or {}
-    return tuple(sum(v for v in (s.get(side) or {}).values() if isinstance(v, int)) for side in ("winner", "ours"))
+    return tuple(sum(v for k, v in (s.get(side) or {}).items() if k in rubric(rec) and isinstance(v, int)) for side in ("winner", "ours"))
+
+
+# a number, a name after the first word, or just a name; "It looks nice" has only its sentence capital
+HIGH_PERFORMER = re.compile(r"\d|[^\s.!?]\s+\W*[A-Z]\w|^\W*(?!(?i:.*\b(?:looks?|nice|clean|modern|good|great|beautiful)\b))[A-Z]\S+(?:\s+\S+)?\W*$")
+
+
+def phone_shot(path):
+    from PIL import Image
+    try:
+        with Image.open(path) as im:
+            return im.width in (360, 720, 1080)  # 360 px at 1x, 2x or 3x
+    except OSError:
+        return False
 
 
 def problems(rec):
@@ -240,7 +266,7 @@ def problems(rec):
             out.append(f"TC-STALE: {path} changed after the critic; re-score it (init again)")
     if kind == "not-design":
         why = rec.get("why") or ""
-        if len(why) < 20 or not NOT_DESIGN.search(why):
+        if len(why) < 20 or not NOT_DESIGN.search(why) or NAMES_DESIGN.match(why):
             out.append("TC-EXEMPT: an exemption needs a why of 20+ chars naming what it is (chart, data table, "
                        "screenshot of a live system, evidence, report, diagram, transcript); a design is never exempt")
         return out
@@ -249,9 +275,9 @@ def problems(rec):
     ref, asset = rec.get("reference") or {}, rec.get("asset") or {}
     if not str(ref.get("source") or "").strip():
         out.append("TC-REF: name where the winner comes from (ad library id/url, live page url, top reel)")
-    if judged(rec) and not re.search(r"\d|[A-Z]\w", str(ref.get("winner") or "")):
+    if judged(rec) and not HIGH_PERFORMER.search(str(ref.get("winner") or "")):
         out.append("TC-WINNER: we only rip from high performers: say why this one is (init --winner: the big name behind it or "
-                   "the result it got). A page that only looks nice doesn't count; Jeremy AI can name some")
+                   "the result it got, like \"Stripe\" or \"392,500 views\"). A page that only looks nice doesn't count; Jeremy AI can name some")
     art = art_problem(rec) if judged(rec) else None
     if art:
         out.append(f"TC-GRAPHICS: {art}")
@@ -261,7 +287,8 @@ def problems(rec):
         out.append("TC-ASSET: ours must be an image (render, page screenshot, video still)")
     if ref.get("sha256") and ref.get("sha256") == asset.get("sha256"):
         out.append("TC-REF: the winner and ours are the same file")
-    if kind == "page" and not (rec.get("mobile") or {}).get("path"):
+    mobile = (rec.get("mobile") or {}).get("path")
+    if kind == "page" and not (mobile and phone_shot(mobile)):
         out.append("TC-MOBILE: a page needs a 360 px wide screenshot (init --mobile) for the Legible score")
     scores = rec.get("scores") or {}
     for side in ("winner", "ours"):
@@ -289,7 +316,7 @@ def problems(rec):
     if not str(rec.get("gaps") or "").strip():
         out.append("TC-GAPS: write what the winner does better (or 'none' with why), for the next prompt")
     attempt = rec.get("attempt")
-    if not isinstance(attempt, int) or not 1 <= attempt <= MAX_ATTEMPTS:
+    if not (judged(rec) and overruled(rec)) and (not isinstance(attempt, int) or not 1 <= attempt <= MAX_ATTEMPTS):
         out.append(f"TC-TRIES: attempt must be 1-{MAX_ATTEMPTS}; after {MAX_ATTEMPTS} drop the concept and say so")
     if not (rec.get("sheet") or {}).get("path"):
         out.append("TC-SHEET: build the side-by-side sheet (taste_critic.py sheet RECORD)")
@@ -341,7 +368,7 @@ def _entry(path):
     return {"path": path, "sha256": fingerprint(path)}
 
 
-def _write(rec, path):
+def write(path, rec):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(rec, f, indent=2)
         f.write("\n")
@@ -353,21 +380,34 @@ def _record_path(ours, critic_dir):
     return os.path.join(critic_dir, f"{stem}-{fingerprint(ours).replace('px:', '')[:8]}.critic.json")
 
 
+def failed_tries(path, winner, critic_dir):
+    """Scored versions of this concept (same file name, same winner) that failed since one last passed."""
+    n, stem = 0, path[:-len("-12345678.critic.json")]
+    for p, r in sorted(records(critic_dir), key=lambda x: str(x[1].get("made"))):
+        if p == path or p[:-len("-12345678.critic.json")] != stem or (r.get("reference") or {}).get("sha256") != winner:
+            continue
+        if any(v is not None for v in ((r.get("scores") or {}).get("ours") or {}).values()):
+            bad = any(q.startswith(("TC-BAR", "TC-HARD", "TC-JUDGE: the consultant says")) for q in problems(r))
+            n = n + 1 if bad else 0
+    return n
+
+
 def init(a, critic_dir):
     rec = {"kind": a.kind, "made": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
            "asset": _entry(a.ours), "reference": dict(_entry(a.reference), source=a.source, winner=a.winner),
            "covers": {e["path"]: e["sha256"] for e in map(_entry, a.covers or [])},
-           "target": a.target or [], "attempt": a.attempt,
+           "target": a.target or [],
            "graphics": a.graphics, "hard_fails": None, "gaps": ""}
     rec["scores"] = {side: {k: None for k in rubric(rec)} for side in ("winner", "ours")}
     if a.mobile:
         rec["mobile"] = _entry(a.mobile)
     path = _record_path(a.ours, critic_dir)
+    rec["attempt"] = max(a.attempt, 1 + failed_tries(path, rec["reference"]["sha256"], critic_dir))
     if os.path.exists(path) and not a.force:
         old = load(path)
         if any(v is not None for side in (old.get("scores") or {}).values() for v in (side or {}).values()):
             raise SystemExit(f"{path} already holds scores for this exact image; edit it, or init --force to start over")
-    _write(rec, path)
+    write(path, rec)
     return path
 
 
@@ -376,42 +416,46 @@ def sheet(path):
     from PIL import Image, ImageDraw, ImageFont
     rec = load(path)
     h = 1000
-    panels = []
-    for side, src in (("winner", rec["reference"]["path"]), ("ours", rec["asset"]["path"])):
-        im = Image.open(src).convert("RGB")
-        im = im.resize((max(1, round(im.width * h / im.height)), h))
-        panels.append((side, im))
-    pad, band = 30, 260
-    width = sum(im.width for _, im in panels) + pad * 3
-    out = Image.new("RGB", (width, h + band + pad * 2), "white")
-    draw = ImageDraw.Draw(out)
     font = ImageFont.load_default(size=30)
     small = ImageFont.load_default(size=24)
-    x = pad
+    panels = []
     w_total, o_total = totals(rec)
-    for side, im in panels:
-        out.paste(im, (x, pad))
+    for side, src in (("winner", rec["reference"]["path"]), ("ours", rec["asset"]["path"])):
+        im = Image.open(src).convert("RGB")
+        if rec.get("kind") == "page":  # the first screens; a whole page is a thin strip
+            im = im.crop((0, 0, im.width, min(im.height, round(im.width * 1.5))))
+        im = im.resize((max(1, round(im.width * h / im.height)), h))
         s = (rec.get("scores") or {}).get(side) or {}
         total = w_total if side == "winner" else o_total
         label = ("WINNER (reference)" if side == "winner" else "OURS") + f"  total {total}/{5 * len(rubric(rec))}"
-        draw.text((x, h + pad + 12), label, fill="black", font=font)
         line = "  ".join(f"{k.replace('_', ' ')} {s.get(k)}" for k in rubric(rec))
+        panels.append((im, label, line, round(max(im.width, font.getlength(label), small.getlength(line)))))
+    pad = 30
+    width = sum(p[3] for p in panels) + pad * 3
+    gaps = [""]
+    for word in ("Gap: " + str(rec.get("gaps") or "")).split():
+        if small.getlength(gaps[-1] + " " + word) > width - pad * 2:
+            gaps.append("")
+        gaps[-1] = (gaps[-1] + " " + word).strip()
+    extra = 30 * (len(gaps) - 1)
+    out = Image.new("RGB", (width, h + 260 + extra + pad * 2), "white")
+    draw = ImageDraw.Draw(out)
+    x = pad
+    for im, label, line, wide in panels:
+        out.paste(im, (x, pad))
+        draw.text((x, h + pad + 12), label, fill="black", font=font)
         draw.text((x, h + pad + 60), line, fill="black", font=small)
-        x += im.width + pad
-    gaps = str(rec.get("gaps") or "")[:160]
-    draw.text((pad, h + pad + 110), "Gap: " + gaps, fill="black", font=small)
+        x += wide + pad
+    for n, line in enumerate(gaps):
+        draw.text((pad, h + pad + 110 + 30 * n), line, fill="black", font=small)
     unsheeted = {k: v for k, v in rec.items() if k != "sheet"}
     verdict = "PASS" if not [q for q in problems(unsheeted) if not q.startswith("TC-SHEET")] else "FAIL"
-    draw.text((pad, h + pad + 160), f"Critic: {verdict}  ({rec.get('kind')}, attempt {rec.get('attempt')})",
+    draw.text((pad, h + pad + 160 + extra), f"Critic: {verdict}  ({rec.get('kind')}, attempt {rec.get('attempt')})",
               fill="black", font=font)
     target = os.path.splitext(path)[0].replace(".critic", "") + ".sheet.png"
-    buf = io.BytesIO()
-    out.save(buf, format="PNG")
-    data = buf.getvalue()
-    with open(target, "wb") as f:
-        f.write(data)
+    out.save(target)
     rec["sheet"] = _entry(target)
-    _write(rec, path)
+    write(path, rec)
     return target
 
 
@@ -424,19 +468,14 @@ def judge(path, job, n=None):
     n = n or max(int(re.search(r"-(\d+)\.json", p)[1]) for p in glob.glob(os.path.join(job, "round-*.json")))
     rec.update({k: v.get(k) for k in ("scores", "hard_fails", "gaps")}, judge={"job": job, "round": n, "verdict": v["verdict"]})
     rec.pop("sheet", None)
-    _write(rec, path)
+    write(path, rec)
     return v["verdict"]
 
 
 def owner_ok(path, quote, message):
     rec = load(path)
     rec["owner_ok"] = {"quote": quote, "message": message}
-    _write(rec, path)
-
-
-def find(path, critic_dir=None):
-    sha = fingerprint(path)
-    return next((p for p, _ in passing(critic_dir, lambda r: sha in covered(r).values())), None)
+    write(path, rec)
 
 
 def exempt(path, why, critic_dir, target=None):
@@ -446,7 +485,7 @@ def exempt(path, why, critic_dir, target=None):
     out = os.path.join(critic_dir, re.sub(r"[^\w.-]+", "-", os.path.basename(path))[:60] + f"-{e['sha256'][:8]}"
                        ".exempt.critic.json")
     os.makedirs(critic_dir, exist_ok=True)
-    _write(rec, out)
+    write(out, rec)
     return out, problems(rec)
 
 
@@ -468,7 +507,7 @@ def main(argv):
     i.add_argument("--target", nargs="*")
     i.add_argument("--attempt", type=int, default=1)
     i.add_argument("--force", action="store_true")
-    for name in ("check", "sheet", "find"):
+    for name in ("check", "sheet"):
         sub.add_parser(name).add_argument("path")
     j = sub.add_parser("judge")
     j.add_argument("path")
@@ -491,23 +530,31 @@ def main(argv):
         return 0
     if a.cmd == "owner-ok":
         owner_ok(a.path, a.quote, a.message)
-        return 0
+        rec = load(a.path)
+        if not overruled(rec):
+            print("doesn't count: --message is the id of his message (cmsg_...), --quote his words")
+        elif not judged(rec):
+            print(f"doesn't count: this record is from before {JUDGED_FROM}; init this version again, then owner-ok that record")
+        else:
+            print("counts")
+            return 0
+        return 1
     if a.cmd == "sheet":
         print(sheet(a.path))
         return 0
-    if a.cmd == "find":
-        p = find(a.path)
-        print(p or "no passing critic record covers this file")
-        return 0 if p else 1
     if a.cmd == "exempt":
         out, probs = exempt(a.path, a.why, CRITIC_DIR, a.target)
         print(out)
         for p in probs:
             print(p)
         return 1 if probs else 0
-    probs = problems(load(a.path))
+    rec = load(a.path)
+    probs = problems(rec)
     for p in probs:
         print(p)
+    if rec.get("kind") in ("page", "video-graphic") and not any(p.startswith("TC-JUDGE") for p in probs):
+        for p in unjudged(rec):
+            print(f"note: the consultant never saw {p}")
     print("pass" if not probs else f"{len(probs)} problem(s)")
     return 1 if probs else 0
 

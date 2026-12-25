@@ -14,14 +14,14 @@ usage:
   research.py note LINK "exact fact, number or quote" --use "what it changed in the work" [--winner "big name or result"] [--flop] [--via virlo|browser|...]
         Keeps a source. --winner: the high performer the work is ripped from, and why it is one. --flop: it failed or did badly. --via: you opened it with another tool (video, browser, connector).
   research.py check [FILE ...] [--small] [--sources 20] [--sites 8] [--social 6] [--places 3] [--flops 1] [--winners 1]
-        Before you deliver, with the finished files: counts sources they link to that were really opened (plus notes), and lists
+        Before you deliver, with the finished files: counts sources they link to that were really opened (plus this job's notes), and lists
         links nobody opened, linked files that are missing, and quotes that aren't in any opened page. Social: at most 3 count per
         site, from 3 different places. Exit 1 lists what is missing; a pass is kept with the files' hashes, and hook HO1 looks for
         it. --small: only the links, files and quotes.
   research.py start HEAD daily|rerun "QUESTION?" --first "the move you would make now"
   research.py done HEAD "what the research changed" --changed yes|no        or:  done HEAD "why" --down|--short
         SW-RESEARCH: the research every swarm head run does. start before opening anything, then search, read and note, then
-        done. It counts only sources noted since start: daily = the full count above, rerun or event = 3 on 2 sites, 1 from
+        done. It counts only sources opened and noted since start: daily = the full count above, rerun or event = 3 on 2 sites, 1 from
         where people talk, none this head used earlier. --down: the web is out (4+ tries failed, nothing opened), so the run ends with
         "No move because research is down". --short: some pages opened but the web failed 4+ times, so the count can't be met; the
         same ending. Hooks H2 and H6 look for the record, for its line in Slite, and for each --via page in this session's own tools.
@@ -61,10 +61,10 @@ RUNS_LOG = "/mnt/project-files/swarm/research-runs.jsonl"  # every head run's qu
 SAME_DAYS = 14  # a head doesn't ask the same question again within this many days
 PER_SITE = 3  # 24 Dec: a test run "found" 31 social sources, 29 of them from one shop
 PASSES = os.path.join(os.path.expanduser("~"), ".claude", "research-checks.jsonl")  # plan_first.py (HO1) reads it
-STORE = re.compile(r"^https?://(?:www\.)?whop\.com/(?:(?:marketplace|discover)/)?(?!blog\b|docs\b|trends\b|network\b|discover\b|marketplace\b|careers\b"
-                   r"|about\b|login\b|pricing\b|sell\b)([\w-]+)(?:/reviews)?/?(?:\?.*)?$", re.I)
+STORE = re.compile(r"^https?://(?:www\.)?whop\.com/(?:(?:marketplace|discover)/)?(?!(?:blog|docs|trends|network|discover|marketplace|careers"
+                   r"|about|login|pricing|sell)(?:[/?#]|$))([\w-]+)(?:/reviews)?/?(?:\?.*)?$", re.I)
 QUOTE = re.compile(r"(?:(?<=[\s(\[*_>:|])|^)[\"\u201c]([^\s\"\u201c\u201d][^\"\u201c\u201d\n]{24,400})[\"\u201d]")
-LINK = re.compile(r"https?://[A-Za-z0-9.-]+\.[a-z]{2,}[^\s\"'<>|`)\]\\]*")
+LINK = re.compile(r"https?://[A-Za-z0-9.-]+\.[a-z]{2,}(?:[^\s\"'<>|`()\]\\*\u201c\u201d\u2019\u2014]|\([^\s\"'<>|`()\]\\*]*\))*")
 BLOCKED = re.compile(r"captcha|verify(ing)? (you are|your|connection)|enable javascript|access denied|are you a robot|just a moment", re.I)
 
 
@@ -89,15 +89,18 @@ def add(row):
 
 
 def host(link):
-    return re.sub(r"^(www|m|old|uk|us)\.", "", (urllib.parse.urlsplit(link).hostname or "").lower())
+    h = re.sub(r"^(www|m|old|uk|us)\.", "", (urllib.parse.urlsplit(link).hostname or "").lower())
+    return {"youtu.be": "youtube.com", "twitter.com": "x.com"}.get(h, h)
 
 
 def key(link):
-    """One source per page: scheme, www, trailing slash and tracking words don't make a new one."""
+    """One source per page: scheme, www, trailing slash, tracking words and a site's second address don't make a new one."""
     if not link.startswith("http"):
         return os.path.abspath(link)
+    link = re.sub(r"^https?://(?:(?:www\.)?youtu\.be/|(?:www\.|m\.)?youtube\.com/(?:shorts|live|embed)/)([\w-]+)/?\??", r"https://youtube.com/watch?v=\1&", link)
     u = urllib.parse.urlsplit(link)
-    q = [(k, v) for k, v in urllib.parse.parse_qsl(u.query) if not re.match(r"utm_|fbclid|gclid|ref$|si$|t$", k)]
+    drop = r"utm_|fbclid|gclid|ref$|si$" + (r"|([st]|feature|pp)$" if host(link) in ("youtube.com", "x.com") else "")  # t is the thread number on older forums
+    q = [(k, v) for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=True) if not re.match(drop, k)]
     return host(link) + u.path.rstrip("/") + ("?" + urllib.parse.urlencode(q) if q else "")
 
 
@@ -110,7 +113,8 @@ def social(link):
 
 def place(link):
     """The site as people name it: ux. and money.stackexchange.com are one place."""
-    return ".".join(host(link).split(".")[-2:])
+    h = host(link)
+    return h if h in ("apps.apple.com", "podcasts.apple.com") else ".".join(h.split(".")[-2:])
 
 
 def fetch(url, tries=2):
@@ -119,7 +123,7 @@ def fetch(url, tries=2):
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=25) as r:
                 raw = r.read(20_000_000)
                 if raw[:5] == b"%PDF-":
-                    return pdf(raw)
+                    return html.escape(pdf(raw))  # its < and > are words, and plain() takes tags out
                 return raw.decode(r.headers.get_content_charset() or "utf-8", "replace")
         except urllib.error.HTTPError as e:
             if e.code not in (429, 500, 502, 503) or i == tries - 1:
@@ -226,7 +230,7 @@ def search(queries, places, n, site):
         found += len(items)
         print(f"\n## {p}: {q}" + (f"  FAILED {err}" if err else f"  {got - len(items)} off topic or seen, hidden" if got > len(items) else "" if items else "  nothing"))
         show(items, 320)
-        add({"kind": "search", "q": q, "in": p, "hits": len(items)})
+        add({"kind": "search", "q": q, "in": p, "hits": len(items), "err": err})
     busy, texts = [], {}
     for (q, p), (items, err) in zip(jobs, res):
         talk = [(int(m.group(1)), i[0]) for i in items if on_topic(q, i) and (m := re.search(r"(\d+) (?:comments|replies)", i[2])) and int(m.group(1)) >= 3]
@@ -247,16 +251,27 @@ def search(queries, places, n, site):
 
 
 def reviews(name):
-    apps = api("https://itunes.apple.com/search", term=name, entity="software", limit=3)["results"]
-    if not apps:
-        print("no app by that name")
+    link = "https://itunes.apple.com/search?" + urllib.parse.urlencode({"term": name, "entity": "software", "limit": 3})
+    got, err = safe(api, link)
+    if not err:
+        if not got["results"]:
+            print("no app by that name")
+            return 2
+        app = got["results"][0]
+        link = app["trackViewUrl"].split("?")[0]
+        got, err = safe(api, f"https://itunes.apple.com/us/rss/customerreviews/id={app['trackId']}/sortBy=mostHelpful/json")
+    if err:
+        print(f"NOT OPENED {link}: {err}")
+        add({"kind": "refused", "link": link, "why": err[:200]})
         return 2
-    app = apps[0]
-    link = app["trackViewUrl"].split("?")[0]
-    feed = api(f"https://itunes.apple.com/us/rss/customerreviews/id={app['trackId']}/sortBy=mostHelpful/json")["feed"].get("entry") or []
+    feed = got["feed"].get("entry") or []
+    feed = [feed] if isinstance(feed, dict) else feed  # one review comes as an object
     text = "\n".join(f"{e['im:rating']['label']}/5 {e['updated']['label'][:10]} {e['title']['label']}: {e['content']['label']}"
                      for e in feed if "im:rating" in e)
     print(f"{app['trackName']}  {link}  {app.get('averageUserRating', 0):.1f}/5 from {app.get('userRatingCount', 0)}\n{text[:6000]}")
+    if not text:
+        print("no review text came back, so this isn't kept as a source")
+        return 2
     save(link, text)
     return 0
 
@@ -275,8 +290,7 @@ def bsky_thread(t, depth=0):
 
 def open_one(link):
     if not link.startswith("http"):
-        with open(link, encoding="utf-8", errors="replace") as f:
-            return plain(f.read()) if link.endswith((".html", ".htm")) else f.read()
+        return plain(text_of(link)) if link.endswith((".html", ".htm")) else text_of(link)
     u, h = urllib.parse.urlsplit(link), host(link)
     if h == "news.ycombinator.com":
         d = api("https://hn.algolia.com/api/v1/items/" + urllib.parse.parse_qs(u.query)["id"][0])
@@ -313,7 +327,7 @@ def read(links, find, chars):
         text, h = text or "", host(link)
         if not err and text and sum(c == "\ufffd" or c < " " and c not in "\n\t\r\f" for c in text[:4000]) > 40:
             err = "not text (an image, a video or a file this can't read)"
-        if not err and (len(text) < 200 and link.startswith("http") and h not in ("bsky.app", "news.ycombinator.com", "lemmy.world") or BLOCKED.search(text[:600]) and len(text) < 3000):
+        if not err and (not text.strip() or len(text) < 200 and link.startswith("http") and h not in ("bsky.app", "news.ycombinator.com", "lemmy.world") or BLOCKED.search(text[:600]) and len(text) < 3000):
             err = "a wall or an empty page, not the content" + (" (video words: Virlo raw_transcript)" if re.search(r"youtu|tiktok|instagram", h) else "")
         if err:
             print(f"\n## NOT OPENED {link}: {err}")
@@ -336,7 +350,8 @@ def read(links, find, chars):
 # ---- keep and count --------------------------------------------------------------------------------------------------
 def note(link, fact, use, flop, via, winner=None):
     opened = {key(r["link"]) for r in rows() if r["kind"] == "open"}
-    if key(link) not in opened and not via:
+    via = (via or "").strip().lower() or "read"
+    if key(link) not in opened and via == "read":
         print("not opened yet: research.py read it first, or say how you opened it with --via")
         return 1
     if len(fact.strip()) < 15 or len(use.strip()) < 8:
@@ -345,12 +360,31 @@ def note(link, fact, use, flop, via, winner=None):
     if winner is not None and (flop or not re.search(r"\d|[A-Z]\w", winner)):
         print("--winner needs the big name behind it or the result it got, and can't be the flop")
         return 1
-    add({"kind": "note", "winner": winner, "link": link, "fact": fact.strip(), "use": use.strip(), "flop": flop, "via": via or "read"})
+    add({"kind": "note", "winner": winner, "link": link, "fact": fact.strip(), "use": use.strip(), "flop": flop, "via": via})
     return 0
 
 
-def kept():
-    return {key(r["link"]): r for r in rows() if r["kind"] == "note"}
+def kept(notes=None):
+    """{key: newest note} of each page. A later note without --winner or --flop leaves that mark as it was."""
+    out = {}
+    for r in rows() if notes is None else notes:
+        if r["kind"] == "note":
+            old = out.get(key(r["link"]))
+            out[key(r["link"])] = {**r, "winner": old.get("winner"), "flop": old["flop"]} if old and not (r.get("winner") or r["flop"]) else r
+    return out
+
+
+def job_notes(files):
+    """The notes this work can count: not those another job's PASSED check already counted, unless these files link to the page."""
+    files, links, notes = {os.path.abspath(f) for f in files}, cited(files), []
+    for r in rows():
+        if r["kind"] == "note":
+            notes.append((r, set()))  # with the files that passed on it
+        elif r["kind"] == "passed":
+            for _, job in notes:
+                if not job or job & set(r["files"]):
+                    job.update(r["files"])
+    return [r for r, job in notes if not job or job & files or key(r["link"]) in links]
 
 
 def cited(files):
@@ -364,14 +398,25 @@ def sha(f):
         return hashlib.sha256(h.read()).hexdigest()
 
 
+def office_part(xml, rels):
+    """The words of one Word or PowerPoint part, a clickable link's address on the line it belongs to. A table row is one line."""
+    xml = re.sub(r"(?s)<([wa]):tr\b.*?</\1:tr>", lambda m: re.sub(r"</?[wa]:(?:p|br|tab)\b[^>]*>", " ", m[0]), xml)
+    to = {i: x for r in re.findall(r"<Relationship\b[^>]*>", rels) for i in re.findall(r'\bId="([^"]+)"', r) for x in re.findall(r'\bTarget="(https?://[^"]+)"', r)}
+    return plain("\n".join(" ".join([re.sub(r"</?[wa]\d*:(?!noBreakHyphen)[^>]*>", "", ln), *(to.get(i, "") for i in re.findall(r'\br:id="([^"]+)"', ln))])
+                           for ln in re.split(r"</?[wa]:(?:p|br|tab)\b[^>]*>", xml)))
+
+
 def text_of(f):
-    """The words and links of a finished file. Word and PDF files are unpacked; one that can't be read raises, never passes."""
-    if f.lower().endswith(".docx"):
+    """The words and links of a finished file. Word, PowerPoint and PDF files are unpacked; one that can't be read raises, never passes."""
+    if f.lower().endswith((".docx", ".pptx")):
         with zipfile.ZipFile(f) as z:
-            links = re.findall(r'Target="(https?://[^"]+)"', "".join(z.read(n).decode("utf-8", "replace") for n in z.namelist() if n.endswith(".rels")))
-            body = z.read("word/document.xml").decode("utf-8", "replace")
-        links = [x for x in links if "schemas." not in x]
-        return plain(re.sub(r"<w:(p|br|tab)\b[^>]*>", "\n", body)) + "\n" + "\n".join(html.unescape(x) for x in links)
+            part = {n: z.read(n).decode("utf-8", "replace") for n in z.namelist() if n.endswith((".xml", ".rels"))}
+        links = re.findall(r'Target="(https?://[^"]+)"', "".join(x for n, x in part.items() if n.endswith(".rels")))
+        names = [n for n in part if re.fullmatch(r"word/(document|footnotes|endnotes)\.xml|ppt/(slides|notesSlides)/[^/]+\.xml", n)]
+        if not names:
+            raise ValueError("no words in this file")
+        return "\n".join([office_part(part[n], part.get(re.sub(r"([^/]+)$", r"_rels/\1.rels", n), "")) for n in names]
+                         + [html.unescape(x) for x in links if "schemas." not in x])
     if f.lower().endswith(".pdf"):
         with open(f, "rb") as h:
             raw = h.read()
@@ -391,13 +436,18 @@ def text_of(f):
     if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif")):
         return ""  # a picture's bytes read as text once "linked" to files that never existed (25 Dec 2026)
     with open(f, encoding="utf-8", errors="replace") as h:
-        return h.read()
+        text = h.read()
+    if "\0" in text:
+        raise ValueError("not a text file")
+    return text
 
 
 def finished(paths):
-    out = []
+    """The files to check. In a folder: every page or document, but not the pages research.py saved there."""
+    out, saved = [], {os.path.join(folder(), r["file"]) for r in rows() if r["kind"] == "open"}
     for p in paths:
-        out += [os.path.join(d, f) for d, _, fs in os.walk(p) for f in fs if f.lower().endswith((".md", ".html", ".txt", ".docx", ".pdf"))] if os.path.isdir(p) else [p]
+        out += [os.path.join(d, f) for d, _, fs in os.walk(p) for f in fs
+                if f.lower().endswith((".md", ".html", ".htm", ".txt", ".docx", ".pptx", ".pdf")) and os.path.abspath(os.path.join(d, f)) not in saved] if os.path.isdir(p) else [p]
     return out
 
 
@@ -407,14 +457,20 @@ def norm(t):
 
 def loose_quotes(files):
     """Quotes on a line that names a source, whose words are in none of the pages opened."""
-    names = {r["file"] for r in rows() if r["kind"] == "open" and r.get("file")}
-    seen = " ".join(norm(text_of(os.path.join(folder(), n))) for n in names if os.path.exists(os.path.join(folder(), n)))
-    seen += " " + " ".join(norm(r["fact"]) for r in rows() if r["kind"] == "note")
+    own = {key(f) for f in files}  # reading the draft itself proves nothing
+    names = {r["file"] for r in rows() if r["kind"] == "open" and r.get("file") and key(r["link"]) not in own}
+    seen = ""
+    for n in names:
+        if os.path.exists(os.path.join(folder(), n)):
+            with open(os.path.join(folder(), n), encoding="utf-8", errors="replace") as h:
+                seen += " " + norm(h.read())
+    seen += " " + " ".join(norm(r["fact"]) for r in rows() if r["kind"] == "note" and r["via"] != "read")  # a page opened with another tool has no saved text
     out = []
     for f in files:
         if f.endswith((".html", ".htm")):  # a page's quotes are its own copy
             continue
-        for ln in text_of(f).split("\n"):
+        text = text_of(f)  # a PDF breaks its lines anywhere and keeps its links apart, so it is read as one line
+        for ln in [" ".join(text.split())] if f.lower().endswith(".pdf") else text.split("\n"):
             for q in QUOTE.findall(ln) if LINK.search(ln) else []:
                 parts = [norm(x) for x in re.split(r"\.\.\.|\u2026|\[[^\]]*\]", q)]
                 if len(norm(q).split()) >= 5 and not all(x in seen for x in parts if len(x.split()) > 2):
@@ -427,23 +483,30 @@ def missing_files(files):
     out = []
     for f in files:
         for x in re.findall(r"\]\(([^)\s]+)\)|(?:href|src)=[\"']([^\"']+)[\"']", text_of(f)):
-            x = urllib.parse.unquote((x[0] or x[1]).split("#")[0].split("?")[0])
+            x = urllib.parse.unquote(html.unescape(x[0] or x[1]).split("#")[0].split("?")[0])
+            if x.startswith("/") and f.lower().endswith((".html", ".htm")):  # from the root of the site the page goes on
+                continue
             if x and not re.match(r"[a-z][a-z0-9+.-]*:|//|[{$]", x, re.I) and not os.path.exists(os.path.join(os.path.dirname(f), x)):
                 out.append(x)
     return out
 
 
 def count(files=()):
-    links = {k: r["link"] for k, r in kept().items()}
+    notes = kept(job_notes(files))
+    links = {k: r["link"] for k, r in notes.items()}
     opened = {key(r["link"]) for r in rows() if r["kind"] == "open"}
     links.update({k: x for k, x in cited(files).items() if k in opened})
     talk = collections.Counter(place(x) for x in links.values() if social(x))
     return {"sources": len(links), "sites": len({host(x) or "our own files" for x in links.values()}),
-            "social": sum(min(n, PER_SITE) for n in talk.values()), "places": len(talk), "all_social": sum(talk.values()), "flops": sum(bool(r["flop"]) for r in kept().values()),
-            "winners": sum(bool(r.get("winner")) for r in kept().values())}
+            "social": sum(min(n, PER_SITE) for n in talk.values()), "places": len(talk), "all_social": sum(talk.values()), "flops": sum(bool(r["flop"]) for r in notes.values()),
+            "winners": sum(bool(r.get("winner")) for r in notes.values())}
 
 
 def check(want, files=()):
+    for p in files:
+        if not finished([p]):
+            print(f"NOTHING TO CHECK in {p}: no page or document in that folder")
+            return 1
     files = finished(files)
     for f in files:
         try:
@@ -458,6 +521,8 @@ def check(want, files=()):
     bad = [f"{k}: {have[k]} of {v}" for k, v in want.items() if have[k] < v]
     if bad:
         print("SHORT " + "; ".join(bad) + ". Look in a new kind of place rather than for more of the same.")
+        if len(kept(job_notes(files))) < len(kept()):
+            print("Notes an earlier job here already passed with don't count. Same job: check its files together, or note again what this work takes from them.")
         if have["winners"] < want.get("winners", 0):
             print("NO WINNER: everything we make is ripped from a high performer. Which big name or proven result is this built on? "
                   "note it with --winner (ask Jeremy AI if you have none).")
@@ -476,16 +541,24 @@ def check(want, files=()):
     os.makedirs(os.path.dirname(where), exist_ok=True)
     with open(where, "a", encoding="utf-8") as h:
         h.write(json.dumps({os.path.abspath(f): sha(f) for f in files}) + "\n")
+    if want and files:
+        add({"kind": "passed", "files": [os.path.abspath(f) for f in files]})
     print("PASSED")
     return 0
 
 
 def jsonl(path):
+    out = []
     try:
-        with open(path, encoding="utf-8") as f:
-            return [json.loads(x) for x in f if x.strip()]
-    except (OSError, ValueError):
-        return []
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for x in f:
+                try:
+                    out += [json.loads(x)] if x.strip() else []
+                except ValueError:
+                    print(f"(skipped a broken line in {path}: {x[:80].strip()})")
+    except OSError:
+        pass
+    return out
 
 
 def run_passes():
@@ -503,8 +576,9 @@ def build_id():
     h = hashlib.sha256()
     for p in ("kit/swarm/head-rules.md", ".claude/hooks/project_rules.py", ".claude/skills/research/scripts/research.py",
               *(f".claude/skills/house-rules/scripts/{n}.py" for n in ("swarm", "close_head", "head_review", "sentinel"))):
-        with open(os.path.join(root, p), "rb") as f:
-            h.update(f.read())
+        if os.path.exists(os.path.join(root, p)):  # a project with only the rules kit has some of them
+            with open(os.path.join(root, p), "rb") as f:
+                h.update(f.read())
     return h.hexdigest()[:8]
 
 
@@ -538,15 +612,16 @@ def done(head, what, changed, down, short=False):
         return 1
     row = {"head": head, "run": s["run"], "question": s["question"], "first": s["first"], "what": what.strip()}
     if down or short:
-        tries = [x for x in new if x["kind"] == "refused" or x["kind"] == "search" and not x["hits"]]
+        tries = {key(x["link"]) for x in new if x["kind"] == "refused" and x["link"].startswith("http")} | {(x["q"], x["in"]) for x in new if x["kind"] == "search" and x.get("err")}
         if len(tries) < 4 or down and any(x["kind"] == "open" for x in new):
-            print(f"not down: {len(tries)} failed tries of 4 needed, {sum(x['kind'] == 'open' for x in new)} pages opened. Try WebSearch, finish the research, or --short when pages opened but 4+ tries failed.")
+            print(f"not down: {len(tries)} failed tries of 4 needed (different links or searches that gave an error), {sum(x['kind'] == 'open' for x in new)} pages opened. Try WebSearch, finish the research, or --short when pages opened but 4+ tries failed.")
             return 1
         row.update(changed=False, down=True, sources=sorted({key(x["link"]) for x in new if x["kind"] == "note"}))
     else:
-        used = {k for x in jsonl(runs_log()) if x.get("head") == head and x.get("question") != s["question"]
+        used = {k for x in jsonl(runs_log()) if x.get("head") == head and (x.get("question") != s["question"] or x.get("at", "") < s["at"])
                 for k in x.get("sources", [])}
-        links = {key(x["link"]): x for x in new if x["kind"] == "note" and key(x["link"]) not in used}
+        opened = {key(x["link"]) for x in new if x["kind"] == "open"}
+        links = {k: x for k, x in kept(new).items() if k not in used and (k in opened or x.get("via") != "read")}
         talk = collections.Counter(place(x["link"]) for x in links.values() if social(x["link"]))
         have = {"sources": len(links), "sites": len({host(x["link"]) for x in links.values()}),
                 "social": sum(min(n, PER_SITE) for n in talk.values()), "places": len(talk),
@@ -572,8 +647,10 @@ def done(head, what, changed, down, short=False):
 
 
 def table():
-    for n, r in enumerate(kept().values(), 1):
-        print(f"{n}. {r['link']}{' (failed)' if r['flop'] else ' (winner: ' + r['winner'] + ')' if r.get('winner') else ''}: {r['fact']} Used for: {r['use']}")
+    notes = [r for r in rows() if r["kind"] == "note"]
+    for n, (k, r) in enumerate(kept().items(), 1):
+        said = dict.fromkeys(f"{x['fact']} Used for: {x['use']}" for x in notes if key(x["link"]) == k)
+        print(f"{n}. {r['link']}{' (failed)' if r['flop'] else ' (winner: ' + r['winner'] + ')' if r.get('winner') else ''}: {' | '.join(said)}")
     return 0
 
 

@@ -4,12 +4,9 @@
 Andy, 21 Dec 2026: "as soon as I give a task, or I want to do something, or I want to look into something, you run
 that. You show me it and run it at the same time. You do this before actually taking actions." / "just show me the
 plan and do it" / "in every single thread and every single run, like in code, in the project, in the repo."
-Andy, 24 Dec 2026: "for the plans, I want it to be super extensive always and go into detail about exactly what it needs
-to research and use as references for the highest quality result" / "come up with ideas on what to look into, how to
-find it ... extensive and creative". So one full format replaced the quick, normal and big sizes. Same day: "improve the
-plan creation to be more extensive, creative, and get higher quality outputs and be able to get an independent judge that
-is a consultant that does its own research topic specific". So a plan compares really different options, looks at what
-people post, and names its judge (.claude/skills/consultant).
+Andy, 24 Dec 2026: every plan is "super extensive" (his words are in SHORT) and creative: "come up with ideas on what to look
+into, how to find it". It compares really different options, looks at what people post, and names an independent judge that
+"does its own research topic specific" (.claude/skills/consultant).
 
   UserPromptSubmit  a new ask (or a scheduled run) puts the short method in front of Claude and opens the gate.
   PreToolUse        reading is always free. The first tool that changes something is blocked until the plan is
@@ -31,7 +28,8 @@ sources, questions, options, angles and references; whether they are the right o
 Self-contained, so other projects can install this one file. Its own bugs don't block, but they are printed, kept and told to Claude at the next message. PLAN_FIRST=off disables it.
 
 Usage: python3 plan_first.py method    print the full method
-       python3 plan_first.py show      check the plan on stdin and print it (the hook sees it)
+       python3 plan_first.py show      check the plan on stdin and print it. It only counts as shown when the plan is typed in the
+                                       command itself (show <<'PLAN' ... PLAN): the hook can't see a file or a pipe
        python3 plan_first.py install   add the hook to ~/.claude/settings.json (skips if already wired)
        (with a hook event on stdin)    run as the hook
 """
@@ -187,18 +185,35 @@ KEEP = re.compile(r"^\W*(yes|yep|yeah|yup|sure|go|ok(ay)?|approved?|do (it|all|t
                   r"|turn (it|that|them) off)\b", re.I)
 TASK = re.compile(r"\b(make|build|fix|change|set|add|remove|delete|publish|update|turn|switch|move|send|launch|raise|cut"
                   r"|create|put|write|draft|run|start|ship|edit|look into|look at|research|study|find|figure out|audit"
-                  r"|check|plan|review|analy[sz]e|compare|test|want|need|let'?s|design|clean|organi[sz]e|do)\b", re.I)
+                  r"|check|plan|review|analy[sz]e|compare|test|want|need|let'?s|design|clean|organi[sz]e|do"
+                  r"|rewrite|redo|generate|schedule|reply|respond|replace|rename|improve|optimi[sz]e|convert|translate|summari[sz]e"
+                  r"|prepare|import|export|upload|install|deploy|merge|implement|investigate|duplicate)\b", re.I)
+# A short reply in front of the real message: "Ok now build X", "Great work on the page. Next: write Y". "Yes" only before a new thing.
+OPENER = re.compile(r"^\W*(?:(?:ok(?:ay)?|go(?! (?:ahead|with|for)\b)|(?:yes|yep|yeah|yup|sure|approved?)(?=\W+(?:and\W+)?(?:now|also|next)\b))\b"
+                    r"|(?:thanks?|thank you|perfect|great|nice|good|cool)\b[^.,;:!\n\u2013\u2014]{0,60}?(?:[.,;:!\n\u2013\u2014]| - |$|(?=\b(?:now|next|also)\b)))\W*", re.I)
+# Task words that ask for nothing new after such a reply: "ok run it", "ok do 1 and 3", "thanks, the plan looks good", "ok I'll check".
+AGREED = re.compile(r"^\W*\w+\W*$|\b\w+ (?:it|everything)\b|\b\w+ (?:them all|them|all|both|that|this|these|those)\b(?! (?!now|please|too|and|then|first|today|to|of)\w)"
+                    r"|\bdo (?:\d|all|option|number|step|the (?:first|second|third|last|rest|other))"
+                    r"|\b(?:the|your|my|our|that|this|a|an) (?:plan|test|review|design|draft|audit|check|study|research|edit|cut|start|run|update|change|reply|schedule)\b"
+                    r"|\b(?:i['\u2019]?ll|let me) \w+", re.I)
+QUESTION = re.compile(r"^\W*(?:(?:and|but|so) )?(?:why(?! don['\u2019]?t you)|what(?!['\u2019]?s? (?:about|if)\b)|who|when(?! you)|where|which|how(?! about)|is|are|was|were|did|does"
+                      r"|(?:do|have|should) (?:you|we|i|they))\b(?!.*[,;] *(?:and )?(?:please|can|could|would|will)\b).*\?\W*$", re.I)
 
 FREE = re.compile(r"^mcp__(hearthbot|memory|Jeremy_AI[^_]*|claude-in-chrome|plugin_browser-use_browser-use|StefanBrain)__"
                   r"|^mcp__remote-devices__(?!device_commit_files|create_artifact|update_artifact)"
                   r"|^mcp__[^_].*__(submit_feedback|feedback_submit|set_user_context|claim_routine_run|send_later)$")
-READ = re.compile(r"^([a-z]+-)?(public_)?(get|list|search|read|find|fetch|query|describe|preview|check|estimate|lookup)(?![a-z])", re.I)
+READ = re.compile(r"^([a-z]+-)?(public_)?(get|list|search|read|find|fetch|query|describe|preview|check|estimate|lookup)(?![a-z])|_get$", re.I)
 VERB = re.compile(r"(^|[-_])(create|update|delete|send|publish|unpublish|edit|modify|append|remove|archive|restore|insert|write"
                   r"|move|merge|reply|forward|trash|upload|deploy|schedule|cancel|refund|pause|resume|activate|deactivate|add"
                   r"|set|duplicate|rename|replace|record|apply|grant|revoke|enroll|generate|operate|commit|start|fire|import"
-                  r"|submit|link|unlink|batch|copy|share|verify|complete)(?=$|[-_])", re.I)
-BASH_WRITE = re.compile(r"\bgit\s+(-C\s+\S+\s+)?(commit|push)\b|\bgh\s+api\b[^\n]*(-X|--method)\s*(POST|PUT|PATCH|DELETE)\b"
-                        r"|\b(netlify|vercel|wrangler|firebase)\s+(deploy|publish|--prod)\b", re.I)
+                  r"|submit|link|unlink|batch|copy|share|verify|complete|updater|upsert|patch(?!$)|mutate|tag|untag|manage)(?=$|[-_])", re.I)
+GHL_READ = re.compile(r"^((fb|google|li)-)?(get|list|search|count|lookup|find|fetch|export|download|preview|check|validate)(?![a-z])", re.I)
+BASH_WRITE = re.compile(r"\bgit\s+(-c\s+\S+\s+|--?[\w-]+(=\S+)?\s+)*(commit|push)\b|\bgh\s+api\b[^\n]*(-X|--method)[\s=]*(POST|PUT|PATCH|DELETE)\b"
+                        # fields make `gh api` a POST, except with -X GET or a graphql query
+                        r"|\bgh\s+api\b(?![^\n]*(-X|--method)[\s=]*GET\b)(?!\s+graphql\b(?![\s\S]*\bmutation\b))[^\n|;&]*\s(-f|--field|--raw-field|--input)\b"
+                        r"|\bgh\s+(pr\s+(create|merge|close|reopen|edit|comment|review|ready)|issue\s+(create|close|reopen|edit|comment|delete|transfer)"
+                        r"|release\s+(create|edit|delete|upload)|repo\s+(create|edit|delete|rename|archive|fork|sync)|workflow\s+(run|enable|disable))\b"
+                        r"|\b(netlify|vercel|wrangler|firebase)\s+(pages\s+)?(deploy|publish|--prod)\b", re.I)
 SCRATCH = re.compile(r"/scratchpad/|^/tmp/|/(progress|checks)\.md$")
 
 WAIT = float(os.environ.get("PLAN_FIRST_WAIT", "3"))
@@ -207,7 +222,7 @@ HEAD = re.compile(START + r"plan\b(?! *first)", re.I | re.M)
 SECTIONS = ["goal", "options", "why", "research", "creative angles", "references", "steps", "judge", "quality checks",
             "could go wrong", "done when"]
 LABEL = re.compile(START + r"(%s)\b[^:\n]{0,90}(?::|$)" % "|".join(SECTIONS), re.I | re.M)
-ITEM = re.compile(r"^([ \t]*)(?:[-*\u2022][ \t]+|\d+[.)][ \t]*|\|(?![\s:|-]*$))[ \t]*\S")
+ITEM = re.compile(r"^([ \t]*)(?:\*\*|__)?(?:[-*\u2022][ \t]+|\d+[.)][ \t]*|\|(?![\s:|-]*$))[ \t]*\S")
 # section: (how many items, what each item needs, how to say it)
 ITEMS = {"options": (3, r"\w", ""),
          "research": (5, r"\?", "the question it answers, ending in \"?\""),
@@ -282,6 +297,8 @@ def plan_gap(text):
 
 def _gap(body):
     found, marks = {}, list(LABEL.finditer(body))
+    indent = [len(m.group()) - len(m.group().lstrip(" \t")) for m in marks]
+    marks = [m for m, n in zip(marks, indent) if n <= indent[0]]  # "   Why it could win:" under an option is not a heading
     for n, m in enumerate(marks):
         end = marks[n + 1].start() if n + 1 < len(marks) else len(body)
         found.setdefault(m.group(1).lower(), body[m.end():end])
@@ -309,6 +326,16 @@ def asks(prompt):
     return found
 
 
+def is_task(text):
+    """False for a yes, a stop or a plain question: those keep the plan already shown."""
+    rest = text
+    while OPENER.match(rest):
+        rest = OPENER.sub("", rest, count=1)
+    if KEEP.match(rest) or all(QUESTION.match(x) for x in re.split(r"(?<=[.?!])\s+|\n+", rest.strip())):
+        return False
+    return bool(TASK.search(rest if rest == text else AGREED.sub(" ", rest)))
+
+
 def on_prompt(session, prompt, once=False):
     """once: the prompt was read back from the transcript, so skip it if the hook already had it."""
     st, mark = load(session), hashlib.sha256(prompt.strip().encode("utf-8", "replace")).hexdigest()[:12]
@@ -321,10 +348,10 @@ def on_prompt(session, prompt, once=False):
     st["thread"] = st.get("thread", False) or (not run and bool(THREAD.search(prompt)))
     first = "need" not in st
     spawned = first and bool(THREAD.search(prompt)) and bool(SPAWN.search(prompt) or RELAY.search(prompt) or OPENED.search(prompt))
-    fresh = [t for _, t in new if first or (TASK.search(t) and not KEEP.match(t))]
+    fresh = [t for _, t in new if first or is_task(t)]
     if run or fresh or spawned:
-        st["need"] = True
-        for k in ("gap", "made", "handed"):
+        st["need"], st["run"] = True, run
+        for k in ("gap", "made", "handed", "plan_call"):
             st.pop(k, None)
     save(session, st)
     if not (run or fresh or spawned):
@@ -374,11 +401,12 @@ def waiting(data):
 def changes_something(tool, inp):
     if tool == "Bash":
         # quoted heredoc bodies are data being written to a file, not commands
-        return bool(BASH_WRITE.search(re.sub(r"<<-?\s*'(\w+)'.*?\n\1\b", "", inp.get("command") or "", flags=re.S)))
+        return bool(BASH_WRITE.search(re.sub(r"<<-?\s*(['\"])(\w+)\1.*?\n\2\b", "", (inp.get("command") or "").replace("\\\n", " "), flags=re.S)))
     if tool in ("Edit", "Write", "NotebookEdit"):
         return not SCRATCH.search(inp.get("file_path") or inp.get("notebook_path") or "")
     if tool == "mcp__GoHighLevel__execute_operation":
-        return bool(re.search(r"create|update|delete|send|publish|upsert|add|remove|\b(post|put|patch)\b", json.dumps(inp), re.I))
+        op = re.sub(r"(?<=[a-z])(?=[A-Z])", "-", str(inp.get("operationId") or "").split(".")[-1])  # ids look like a-b, aB and x.a-b
+        return not GHL_READ.search(op)  # not VERB: void-invoice, disable-group and text2pay-invoice (sends it) change things too
     if not tool.startswith("mcp__") or FREE.search(tool):
         return False
     name = tool.split("__")[-1]
@@ -400,12 +428,14 @@ def said_since_ask(path):
             if not isinstance(m, dict):
                 continue
             seen = True
+            if o.get("isMeta") or o.get("isSidechain") or o.get("isCompactSummary"):  # a loaded skill or a helper, not the owner
+                continue
             c = m.get("content")
             blocks = c if isinstance(c, list) else [{"type": "text", "text": c or ""}]
             text = "\n".join(b.get("text") or "" for b in blocks if isinstance(b, dict) and b.get("type") == "text")
             if o.get("type") == "assistant":
                 out.append(text)
-            elif ROUTINE_MARK in text or any(TASK.search(t) and not KEEP.match(t) for _, t in asks(text)):
+            elif ROUTINE_MARK in text or any(is_task(t) for _, t in asks(text)):
                 out = []
     return "\n".join(out) if seen else None
 
@@ -421,16 +451,34 @@ def plan_in_call(tool, inp, thread):
     return None
 
 
+def never_ran(session, call):
+    """True when session_log.py keeps this session's calls and this one isn't there: another hook refused it, or it failed."""
+    try:
+        from session_log import session_log_path
+        with open(session_log_path(session), "rb") as f:
+            log = f.read()
+    except (ImportError, OSError):
+        return False
+    return call.encode() not in log and b'"id": "log_' not in log  # log_ ids: this Claude Code gives hooks no call ids
+
+
 def on_tool(data):
     session, tool, inp = data.get("session_id"), data.get("tool_name") or "", data.get("tool_input") or {}
     if data.get("agent_id"):
         return None
     st = load(session)
+    if st.get("plan_call") and changes_something(tool, inp):
+        st["need"] = never_ran(session, st["plan_call"])
+        if st["need"]:  # plan_call stays: a plan sent together with this call may land a moment later, and then opens the gate
+            st["gap"] = "the call that held it was refused or failed, so nobody got it; if it did go out, just repeat this call"
+        else:
+            st.pop("plan_call")
+        save(session, st)
     if not st.get("need"):
         return None
     shown = plan_in_call(tool, inp, st.get("thread"))
     if shown is not None and plan_gap(shown) is None:
-        st["need"] = False
+        st["need"], st["plan_call"] = False, data.get("tool_use_id")
         save(session, st)
         return None
     if shown and HEAD.search(shown):  # a plan was tried: say what it lacks when the next change is blocked
@@ -444,7 +492,7 @@ def on_tool(data):
         path = data.get("transcript_path")
         size = os.path.getsize(path) if path and os.path.exists(path) else 0  # before reading, so a later write is seen
         said = said_since_ask(path)
-        if said is None:  # nothing to read, so nothing to judge
+        if said is None and not st.get("run"):  # nothing to read, so nothing to judge; a run can still use the checklist
             return None
         gap = plan_gap(said)
         # The text written just before this call can reach the transcript a moment late (seen live, 21 Dec).
@@ -469,6 +517,7 @@ def on_tool(data):
 MADE = re.compile(r"\.(html?|md|docx|pdf|pptx)$", re.I)
 OURS = re.compile(r"(^|/)(readme|claude|agents|skill|memory|progress|checks|handoff[\w-]*|plan)\.md$|/\.claude/|/(memory|\.notes|handoff)/", re.I)
 INTO = re.compile(r"(?:>|\btee)\s*[\"']?([\w./$~{}-]+\.(?:html?|md))\b", re.I)
+CD = re.compile(r"\s*cd\s+[\"']?([^\"'\n;&|]+?)[\"']?\s*(?:&&|;|\n)")
 PASSES = os.path.join(os.path.expanduser("~"), ".claude", "research-checks.jsonl")  # research.py check writes it: {path: sha256}
 CRASHES = os.path.join(os.path.expanduser("~"), ".claude", "hook-crashes.log")  # crash.py writes it
 
@@ -481,8 +530,10 @@ def note_making(data):
     if data.get("agent_id"):
         return
     tool, inp = data.get("tool_name") or "", data.get("tool_input") or {}
-    path = inp.get("file_path") or "" if tool in ("Write", "Edit") else ""
-    paths = [path] if path else INTO.findall(inp.get("command") or "") if tool == "Bash" else []
+    paths = [inp.get("file_path") or ""] if tool in ("Write", "Edit") else []
+    if tool == "Bash":
+        cd = CD.match(inp.get("command") or "")
+        paths = [os.path.join(cd.group(1) if cd else "", os.path.expanduser(p)) for p in INTO.findall(inp.get("command") or "")]
     made = [p for p in paths if MADE.search(p) and not OURS.search(p) and not re.search(r"(^|/)(research|consult\w*|look|roughs?|critic|tmp)/", p)]
     made = [os.path.normpath(os.path.join(data.get("cwd") or ".", os.path.expanduser(p))) for p in made if "$" not in p]
     if made:
@@ -491,7 +542,7 @@ def note_making(data):
         save(data.get("session_id"), st)
 
 
-def unchecked(paths):
+def unchecked(paths, inline=""):
     """The files whose words, as they are now, have no passed `research.py check`. Running the check and failing it doesn't count."""
     passed = set()
     try:
@@ -506,6 +557,8 @@ def unchecked(paths):
             with open(p, "rb") as f:
                 if hashlib.sha256(f.read()).hexdigest() not in passed:
                     out.append(p)
+    if inline and hashlib.sha256(inline.encode("utf-8", "replace")).hexdigest() not in passed:
+        out.append("PAGE.html (this page, saved as a file)")
     return out
 
 
@@ -515,12 +568,15 @@ def hand_over(data):
     tool, inp = data.get("tool_name") or "", data.get("tool_input") or {}
     st = load(data.get("session_id"))
     refs = [str(a.get("ref", "")) for a in inp.get("attached_outputs") or [] if isinstance(a, dict)] if tool == "mcp__hearthbot__post_message" else []
+    inline = ""
+    if tool in PUBLISH:
+        refs, inline = [str(x.get("path") or "") for x in inp.get("files") or [] if isinstance(x, dict)], inp.get("content") or ""
     refs = [r for r in refs if MADE.search(r) and not OURS.search(r)]
     st["made"] = st.get("made", []) + [r for r in refs if r not in st.get("made", [])]  # a Word or PDF file built by a script is only seen here
     handing = tool in PUBLISH or (data.get("hook_event_name") == "Stop" and not st.get("thread")) or bool(refs)
-    if data.get("agent_id") or not handing or not st.get("made") or not os.path.exists(RESEARCH):
+    if data.get("agent_id") or not handing or not (st["made"] or inline) or not os.path.exists(RESEARCH):
         return None
-    times, left = int(st.get("handed") or 0), unchecked(refs or st["made"])  # a message hands over what it attaches
+    times, left = int(st.get("handed") or 0), unchecked(refs if refs or inline else st["made"], inline)  # only what this call hands over
     if times > 1 or (times and not left):
         return None
     st["handed"] = times + 1

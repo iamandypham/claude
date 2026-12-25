@@ -1,6 +1,7 @@
 #!/bin/sh
 # One command for every enforced rule in this repo. CI runs it; run it before you commit.
 # Needs: pip install -r tests/requirements.txt (Hypothesis) and npm install --prefix tests (luxon, for n8n Code nodes).
+# Playwright with Chromium on NODE_PATH too: without it the page check's browser tests skip.
 set -e
 cd "$(dirname "$0")/.."
 python3 -c "import hypothesis" 2>/dev/null || { echo "FAIL: pip install -r tests/requirements.txt"; exit 1; }

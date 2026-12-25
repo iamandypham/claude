@@ -5,20 +5,15 @@ Rules: a buyer's first paid day = 1 new deal; later days = instalment cash, no d
 stay out; refunds come off; a value a person typed is never replaced; a bad read writes nothing.
 """
 import datetime
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "tests"))
 import n8n_node  # noqa: E402
 
 WF = "lOWBqzOwXKPgIETr"
 UTC = datetime.timezone.utc
 NOW = int(datetime.datetime(2026, 12, 22, 17, tzinfo=UTC).timestamp() * 1000)
-needs_node = unittest.skipUnless(n8n_node.node_available() and n8n_node.luxon_available(), "node.js or luxon missing")
 
 
 def ms(day, hour=20, month=12):
@@ -35,8 +30,8 @@ def commas(oid, email, amount, iso, refunds=()):
             "refunds": [{"amount_gross": r} for r in refunds], "product": {"title": "ATS Program"}}
 
 
-def sheet(cells=None):
-    base = (datetime.date(2026, 12, 1) - datetime.date(1899, 12, 30)).days
+def sheet(cells=None, first=datetime.date(2026, 12, 1)):
+    base = (first - datetime.date(1899, 12, 30)).days
     rows = [[base + i] + [""] * 32 for i in range(31)]
     for (day, ix), v in (cells or {}).items():
         rows[day - 1][ix] = v
@@ -69,7 +64,7 @@ def apply(cells, w):
     return cells
 
 
-@needs_node
+@n8n_node.needs_luxon
 class ClientSales(unittest.TestCase):
     def test_december_shape(self):
         w, out, _ = run(DEC)
@@ -101,10 +96,7 @@ class ClientSales(unittest.TestCase):
     def test_typed_equal_value_is_not_taken_over(self):
         jan = ms(5, month=1) + 365 * 86400000  # 5 Jan 2027
         now = jan + 86400000
-        base = (datetime.date(2027, 1, 1) - datetime.date(1899, 12, 30)).days
-        rows = [[base + i] + [""] * 32 for i in range(31)]
-        rows[4][24] = 875  # a person typed the same cash the job works out
-        over = {"Tracker tabs": [{"tab": "Jan 2027"}], "Tracker read": [{"statusCode": 200, "body": {"values": rows}}]}
+        over = {"Tracker tabs": [{"tab": "Jan 2027"}], "Tracker read": [sheet({(5, 24): 875}, datetime.date(2027, 1, 1))]}  # 875: typed by a person, same as the job
         _, _, static = run([whop("w3", "j@example.com", 875, jan)], now=now, **over)
         self.assertNotIn("Jan 2027!Z10", static.get("owned", {}))
         w, out, _ = run([whop("w3", "j@example.com", 875, jan, refunded=300, status="partial_refund")], now=now,
@@ -143,7 +135,3 @@ class ClientSales(unittest.TestCase):
         w, _, _ = run(pays)
         self.assertEqual(sum(v for k, v in w.items() if k.startswith("Z")), sum(a for _, _, a, r in rows if not r))
         self.assertEqual(sum(v for k, v in w.items() if k.startswith("X")), len({b for b, _, _, r in rows if not r}))
-
-
-if __name__ == "__main__":
-    unittest.main()

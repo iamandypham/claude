@@ -10,7 +10,7 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
   P2b send_later even on a person's ask: this session's own context must be under 150k tokens,
       read with get_session (no session_id) earlier in the session; over 150k (or unread) the
       reminder goes to a fresh-session create_trigger with a self-contained prompt (spend rule:
-      never bind a task to a session over 150k; dreaming 225, Daniel ads thread at 281k).
+      never bind a task to a session over 150k; dreaming 225, client ads thread at 281k).
   P3  create_trigger: fresh session per fire + backup-guard STEP 0 (claim_routine_run) in the
       prompt (spend rules 30 Nov; Slite tEdcH7OLnHU_29). Never bound to a session.
   P4  create_trigger: a schedule that starts Claude more than 4 times a day is blocked unless the
@@ -32,6 +32,8 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
   K2  post_message / edit_message saying something is missing, not created, never ran or at zero
       must name the check it rests on ("checked ...", a read-back, an execution id) or say
       "unchecked" (dreaming 190, Andy 10 Dec; Checked-claims rule; eval F-050).
+  SOR-CHECK-G92  post_message / edit_message can't end by offering a read ("Want me to pull each call?"): do it, then
+      post the result (dreaming 257, Andy 21 Dec; copy_rules.offers_own_check).
   K3  Slite create-note: look first (rulebook F7, Andy 11 Dec: audits "should have just built onto
       that page instead of making its own ... It is the whole point of the database"). The session
       must have read the Canonical page index or run search-notes before it creates a page. The
@@ -74,7 +76,7 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       set_thread_resolved thread_id=<that id>.
 
   S1  Conversion signal before any ad loads (Andy 12 Dec, dreaming 211: "turn 211 into unfailable
-      code"; lessons 26 Nov kit page + 11 Dec Daniel ads "otherwise, we won't be getting signal").
+      code"; lessons 26 Nov kit page + 11 Dec client ads "otherwise, we won't be getting signal").
       Creating, loading, launching, swapping or turning on ads (Higgsfield meta_ads_write; n8n code or
       Bash calling the Graph API ads/adsets/adcreatives edges, and running such a workflow; a Grokbot
       operate/ask job to launch/load/swap ads) needs a signal check earlier in the session: a Callix
@@ -168,7 +170,7 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       its own recheck (send_later, up to 20 min, "datafix recheck") once its wake row is in swarm_events. The Data head
       closes a datafix: event only with a "fixed:" or "unresolved:" row from datafix.py answer.
   H11 Client ads head acts only on its verdict (CA-ASK, client_ads_head.py; Andy 24 Dec 2026: "Can we have an ads head for
-      Dmytrii and Daniel"). In a session that claimed routine_key "client-ads-head", a card must carry the exact question
+      two clients"). In a session that claimed routine_key "client-ads-head", a card must carry the exact question
       of one of today's asks, and a Meta write may only turn off ids in today's asks, after that ask's card was posted.
       Budgets, launches and edits never pass: client accounts have no auto-pause.
   AK1 Confirm before acting on a statement (dreaming 231; lesson 13 Dec booking window: Andy described how the
@@ -194,7 +196,7 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       fails, side-by-side sheet built, and the exact bytes (sha256) or the published id/url covered. Charts and
       evidence screenshots pass with an explicit `exempt` record. A file attached to a message (shown, not published)
       may total up to 2 under the winner if the judge said ship and the message gives both totals (dreaming 274).
-  R1  Meta writes never go through Grokbot (dreaming 215, tightened by 237; lessons 11 Dec Dmytrii swap
+  R1  Meta writes never go through Grokbot (dreaming 215, tightened by 237; lessons 11 Dec client swap
       sat 85 min on a Grokbot job, 15 Dec Grokbot held approved changes for its own card). A Grokbot
       operate/ask job that changes Meta ads, ad sets, creatives or budgets is always blocked: use a guarded
       one-shot n8n workflow (allow-listed ids/values, credential + log table), then read the change back.
@@ -217,6 +219,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -240,8 +243,10 @@ SEND_TOOLS = re.compile(
     r"|Gmail__(send_message|reply|forward))$")
 NEG_CLAIM = re.compile(
     r"\b(not (yet )?(created|recorded|scored|connected|live|sent|running)|never (recorded|scored|ran|sent|created|fired)"
-    r"|(0|zero|no) bookings?\b|(doesn'?t|does not|isn'?t|is not|wasn'?t|was not) (send|sending|sent|live|connected|running|created))",
-    re.I)
+    r"|(0|zero|no) (bookings?|leads?(?! (names?|details?|magnets?|forms?))|sales(?! pitch)|events?|results?)\b|at (zero|0)\b(?![:.]\d| sec)|(is|are|was|were|still) missing\b"
+    r"|(?<!\bI )(?<!\bwe )(hasn'?t|haven'?t|has not|have not) (yet )?(been )?(created|recorded|scored|connected|sent|run|fired|published|posted|synced)"
+    r"|(?<!\bI )(?<!\bwe )(didn'?t|did not) (run|fire|send|sync|record|create|connect|post|publish)\b"
+    r"|(doesn'?t|does not|isn'?t|is not|wasn'?t|was not) (send|sending|sent|live|connected|running|created))", re.I)
 CHECK_NAMED = re.compile(r"checked|read-?back|verified|exec(ution)?\s*(id\s*)?#?\d|\bper (the )?(live|api)", re.I)
 CANON_INDEX = "gwzuXC0mBhvPGA"
 BROWSER_WAIT = re.compile(
@@ -249,7 +254,8 @@ BROWSER_WAIT = re.compile(
     r"|\bbrowser\s*(slot|lane|turn|queue|lock)s?\b"
     r"|\b(chrome|browser)( \d)?\s+(is|was|are|'s)\s+(now\s+)?(busy|free|taken|in use|occupied|available|locked|tied up)"
     r"|\b(wait|waiting|waits|queued?|queuing|blocked|held)\s+(on|for|behind)\s+(the\s+|a\s+|another\s+|a\s+free\s+)?(chrome|browser|mac)"
-    r"|\b(free|open|available)\s+(chrome\s+)?browser\b"
+    r"(?!\s+to\s+(?!free|be\b|become\b|open\b|clear\b)\w)"
+    r"|\b(free|available)\s+(chrome\s+)?browser\b"
     r"|\bwhich\s+browser\s+(is\s+)?(free|open|available)"
     r"|\b(hand|pass|give|release|return)(ing|ed|s)?\s+(back\s+)?(the\s+)?(chrome|browser|mac)(\s+\d)?\s*(back|to|over)?\b(?=.{0,40}(thread|coordinator|back|over))"
     r"|\bbrowser\s+\d\s+(back|free|is\s+free)"
@@ -273,14 +279,17 @@ BUILD_TOOLS = re.compile(
 GHL_BUILD = re.compile(
     r"(funnel|page|website|workflow|form|survey|trigger-?link|calendar)s?\b.{0,40}\b(create|update|publish|add|post|put)"
     r"|\b(create|update|publish|add)\w*[-_. ]{0,3}\w*(funnel|page|website|workflow|form|survey|trigger-?link|calendar)", re.I)
-BASH_DEPLOY = re.compile(r"(^|[;&|(]\s*|\n\s*)(npx\s+)?(netlify\s+deploy|vercel(\s+deploy)?\s+--prod|wrangler\s+(deploy|publish)|firebase\s+deploy)\b")
+BASH_DEPLOY = re.compile(r"(^\s*|[;&|(]\s*|\n\s*)(\w+=(\"[^\"]*\"|'[^']*'|[^\s\"']\S*)?\s+)*(npx\s+(-\S+\s+)*)?(netlify(-cli)?(@\S+)?\s+deploy|vercel\b[^\n;&|]*\s--prod"
+                         r"|wrangler(@\S+)?\s+(pages\s+)?(deploy|publish)|firebase\s+deploy)\b")
 BUILT_SAID = re.compile(
     r"\b(built|build|published|publish|launched|launch|deployed|activated|went live|is live|LIVE)\b"
     r".{0,60}\b(funnel|landing|opt-?in|page|site|form|calendar|checkout|workflow|automation|n8n)", re.I)
 CALLIX_LINE = re.compile(r"Callix\s*:", re.I)
-GHL_SEND = re.compile(r"conversations?.*(send|message)|send.*(sms|email|message)", re.I)
+GHL_SEND = re.compile(r"(?<![a-z])send", re.I)  # on the operation id only: reason and params also name messages in reads
 
 
+CLAIM = re.compile(r"^mcp__(n8n|BG_bridge)__claim_routine_run$")  # BRIDGE-NAMES: both projects run heads
+CLAIMED = re.compile(r'"claimed"\s*:\s*(true|false)')
 CARD_TOOLS = {"mcp__hearthbot__request_decision", "mcp__hearthbot__post_widget"}
 # n8n "BG — Swarm status post (#marketing-team)": posts status text only (Andy 14 Dec card), never touches Meta.
 STATUS_WF = "DbWsLlIWeT1sdSzj"
@@ -320,9 +329,9 @@ def card_ids(path):
     return ids
 
 
-def d1(tool, inp, uses, text, cards):
+def d1(tool, inp, uses, text, cards, marks):
     """D1: every card gets resolved: the thread hands its card ids over, the coordinator resolves them."""
-    thread = THREAD_MARK in text or ROUTINE_MARK in text
+    thread = THREAD_MARK in marks or ROUTINE_MARK in marks
     if thread and tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True \
             and not inp.get("thread_id"):
         sent = " ".join(json.dumps(i) for n, i in uses if n == "mcp__hearthbot__message_coordinator")
@@ -383,11 +392,21 @@ def own_usage(path):
     return last
 
 
+def went_through(name, inp, result):
+    """False when a call was refused or failed, so nothing counts as done. Bash that exited non-zero still ran, a head runs
+    on after a failed claim, and a failed send may have reached the person (OB1 counts it)."""
+    if not (result or {}).get("is_error"):
+        return True
+    said = json.dumps(result.get("content"))
+    return (name == "Bash" and "Exit code" in said[:45]) or bool(CLAIM.match(name or "")) or (
+        is_lead_send(name or "", inp) and "hook error" not in said)
+
+
 def turn_uses(path):
     """Tool uses since the latest wake (a new user turn), or None if unknown."""
     if not path or not os.path.exists(path):
         return None
-    turn = []
+    turn, results = [], {}
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             try:
@@ -398,6 +417,7 @@ def turn_uses(path):
             if obj.get("type") == "user" and isinstance(msg, dict):
                 c = msg.get("content")
                 blocks = c if isinstance(c, list) else [{"type": "text", "text": c}]
+                results.update((b.get("tool_use_id"), b) for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result")
                 if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks) \
                         and "<wake " in json.dumps(c):
                     turn = []
@@ -405,13 +425,13 @@ def turn_uses(path):
             if obj.get("type") == "assistant" and isinstance(msg, dict):
                 for b in msg.get("content") or []:
                     if isinstance(b, dict) and b.get("type") == "tool_use":
-                        turn.append((b.get("name"), b.get("input") or {}))
-    return turn
+                        turn.append((b.get("name"), b.get("input") or {}, b.get("id")))
+    return [(n, i) for n, i, t in turn if went_through(n, i, results.get(t))]
 
 
 def transcript(path):
-    """(tool_uses, raw_text) for this session so far."""
-    uses, raw = [], []
+    """(tool_uses, raw_text) for this session so far. A claim's input also carries its answer ("claimed")."""
+    uses, raw, results = [], [], {}
     if not path or not os.path.exists(path):
         return uses, ""
     with open(path, encoding="utf-8", errors="replace") as f:
@@ -426,12 +446,21 @@ def transcript(path):
                 x = stack.pop()
                 if isinstance(x, dict):
                     if x.get("type") == "tool_use" and "name" in x:
-                        uses.append((x["name"], x.get("input") or {}))
+                        uses.append((x["name"], x.get("input") or {}, x.get("id")))
+                    elif x.get("type") == "tool_result":
+                        results[x.get("tool_use_id")] = x
                     stack.extend(x.values())
                 elif isinstance(x, list):
                     stack.extend(x)
     text = "".join(raw).replace('\\"', '"')
-    return uses, text
+    done = []
+    for n, i, t in uses:
+        if not went_through(n, i, results.get(t)):
+            continue
+        answer = CLAIMED.search(json.dumps(results[t].get("content")).replace("\\", "")) \
+            if CLAIM.match(n) and i.get("action") != "check" and t in results else None
+        done.append((n, dict(i, claimed=answer.group(1) == "true") if answer else i))
+    return done, text
 
 
 def is_build(tool, inp):
@@ -443,7 +472,7 @@ def is_build(tool, inp):
     if tool == "Bash":
         cmd = inp.get("command") or ""
         # a deploy run, not a deploy written into a file or test (heredoc / python -c)
-        return "<<" not in cmd and "python" not in cmd and bool(BASH_DEPLOY.search(cmd))
+        return "<<" not in cmd and not re.search(r"\bpython3?\s+(-\w+\s+)*-c\b", cmd) and bool(BASH_DEPLOY.search(cmd))
     return False
 
 
@@ -453,7 +482,7 @@ def t1(tool, inp, uses):
     if is_build(tool, inp) and not checked:
         return ("T1: no funnel, site, form or automation gets built or published until its Callix "
                 "attribution is checked (Andy 11 Dec). First read Callix for the account it feeds "
-                "(BG Callix, or Dmytrii_Khoma_Callix for Dmytrii): get_tracking_setup, then the URL rule "
+                "(BG Callix, or Dmytrii_Khoma_Callix for that client): get_tracking_setup, then the URL rule "
                 "(list_url_rules) or tracked link that will tag this traffic, and the conversion event "
                 "it should fire. Fix gaps first (create_url_rule / tracked link). Then build, test one "
                 "event and read it back (get_prospect_journey or list_conversion_event_logs).")
@@ -485,6 +514,13 @@ META_WORD = re.compile(r"\b(meta|facebook|fb|instagram|ig|act_\d+|ad ?account|ad
 META_CHANGE = re.compile(r"\b(launch|load|create|duplicate|swap|publish|turn on|turn off|activate|pause|upload"
                          r"|change|edit|update|raise|cut|lower|increase|set)\w*\b.{0,60}\b(ads?|ad ?sets?|creatives?"
                          r"|campaigns?|budgets?|destination|url)\b", re.I)
+META_ADD = re.compile(r"\b(add(ing)?|go(ing)? live with)\b.{0,60}\b(ads?|ad ?sets?|creatives?|campaigns?)\b"
+                      r"(?!\W+(spend|costs?|numbers?|results?|data|stats?|reports?|performance|names?|ids?|comments?)\b)", re.I)
+META_API = re.compile(r"graph\.facebook\.com|facebookGraphApi")
+API_SEND = re.compile(r"-\w*X\s*[\"']?(POST|DELETE)|(?-i:\bcurl\b[^\n;|]*(?<!date)\s-\w*[dF](?=[\s\"'@$]|\w+=))"
+                      r"|--data|--json|--form|[(,]\s*(\\n\s*)?data\s*=|\.(post|delete)\(|[\"'](POST|DELETE)[\"']", re.I)
+SET_ON = re.compile(r"(?:\b|-d)status[\"']?\s*(?:[:=](?!=)|,\s*[\"']?value[\"']?\s*:)\s*[\"']?ACTIVE\b")
+SPEND_FIELD = re.compile(r"\b((daily|lifetime)_(budget|spend_cap|min_spend_target)|spend_cap|bid_\w+)(?=[\"']?\s*[:=](?!=))")
 SIGNAL_TEXT = re.compile(r"validate_pixel|adspixels|test_event|events_received|/events\b|pixel[_ ]?(check|events|read)"
                          r"|conversion[_ ]?events?|capi[_ ]log", re.I)
 # The bridge connector is "n8n" in BG Marketing and "BG bridge" in bg-clone (BRIDGE-NAMES).
@@ -507,22 +543,49 @@ def signal_checked(uses):
     return False
 
 
+def unescaped(blob):
+    return re.sub(r'\\+"', '"', blob)
+
+
+def meta_send(blob):
+    """A call to Meta's API that changes something (curl -G, plain reads and another node's POST don't)."""
+    return any(META_API.search(p) and API_SEND.search(p) and not re.search(r"\s(-G|--get)\s", p)
+               for p in re.split(r"node\(\{|\"parameters\"\s*:", blob))
+
+
+def ad_code(blob):
+    """Code that makes an ad or switches one on."""
+    blob = unescaped(blob)
+    return bool(AD_EDGE.search(blob) or (meta_send(blob) and SET_ON.search(blob)))
+
+
+def higgsfield_change(inp):
+    """'pause', 'delete', 'spend' (budget and bid fields only) or 'other', from the action and fields, never the name or copy."""
+    action = re.match(r"pause|delete|update|", str(inp.get("action") or "").lower()).group(0)
+    if action != "update":
+        return action or "other"
+    args = {k: v for k, v in (inp.get("args") or {}).items() if k != "id"}
+    if args and args.pop("status", "PAUSED") == "PAUSED" and all(SPEND_FIELD.match(k + "=") for k in args):
+        return "spend" if args else "pause"
+    return "other"
+
+
 def ad_write(tool, inp, uses):
     blob = json.dumps(inp)
     if tool == "mcp__Higgsfield__meta_ads_write":
-        return not (AD_PAUSE_ONLY.search(blob) and not AD_ASK.search(blob))
+        return higgsfield_change(inp) == "other"
     if tool in GROKBOT_JOB:
         return bool(AD_ASK.search(blob) and META_WORD.search(blob)) and not (
             AD_PAUSE_ONLY.search(blob) and not re.search(r"\b(launch|load|create|duplicate|swap|publish|activate)", blob, re.I))
     if tool == "Bash":
         cmd = inp.get("command") or ""
-        return "<<" not in cmd and bool(AD_EDGE.search(cmd)) and bool(re.search(r"-X\s*POST|-F\s|--data|-d\s", cmd))
+        return "<<" not in cmd and ad_code(cmd) and bool(re.search(r"-X\s*POST|-F\s|--data|-d\s", cmd) or meta_send(cmd))
     if N8N_RUN.match(tool):
-        if AD_EDGE.search(blob):
+        if ad_code(blob):
             return True
         wid = inp.get("workflowId") or inp.get("id")
         if wid and tool.endswith(("test_workflow", "execute_workflow", "publish_workflow")):
-            return any(N8N_RUN.match(n) and AD_EDGE.search(json.dumps(i)) and str(wid) in json.dumps(i)
+            return any(N8N_RUN.match(n) and ad_code(json.dumps(i)) and str(wid) in json.dumps(i)
                        for n, i in uses)
     return False
 
@@ -544,7 +607,7 @@ def r1(tool, inp, uses):
     if tool not in GROKBOT_JOB:
         return None
     blob = json.dumps(inp)
-    if not (META_WORD.search(blob) and META_CHANGE.search(blob)):
+    if not (META_WORD.search(blob) and (META_CHANGE.search(blob) or META_ADD.search(blob))):
         return None
     return ("R1: Meta ad changes never go through Grokbot (dreaming 237; Andy 15 Dec: \"Do the changes yourself. "
             "Don't do it through Grokbot.\"). Make them in a guarded one-shot n8n workflow that allow-lists the "
@@ -554,11 +617,12 @@ def r1(tool, inp, uses):
 
 # W1-W3: wrap-up, promised checks, ban wording
 WRAP = re.compile(r"\bresolving\b|\bopen item\b|\bstill open\b|\bopen:\s|\bone open\b|\bwaiting on you\b|\bneeds you\b", re.I)
+CLOCK = r"\s*~?\s*\d{1,2}(:\d\d)?\s*([ap]\.?m|et)\b"
 PROMISE = re.compile(
-    r"\b(i|we)(\s+will|'ll|\s+am going to)?\s+(re-?)?(check|look|read)\s+(again|back|in)?\s*(it|this|that|them)?\s*"
-    r"(at|around|about|by|~)(\s+(about|around|roughly))?\s*~?\s*\d{1,2}(:\d\d)?\s*(am|pm|et)\b"
-    r"|\bnext check\b.{0,20}\b\d{1,2}(:\d\d)?\s*(am|pm|et)\b"
-    r"|\bcheck(ing)?[- ]in (at|around|about|~)\s*~?\s*\d{1,2}(:\d\d)?\s*(am|pm|et)\b", re.I)
+    r"\b(i|we)(\s+will|'ll|\s+am going to)?\s+(re-?)?(check|look|read)"
+    r"(\s+(?!(was|were|is|are|had|has|did|said|says|forward|good|like)\b)[\w'-]+){0,5}?\s*(\b(at|around|about|by)|~)(\s+(about|around|roughly))?" + CLOCK
+    + r"|\bnext check\b.{0,20}\b\d{1,2}(:\d\d)?\s*([ap]\.?m|et)\b"
+    r"|\bcheck(ing)?[- ]in (at|around|about|~)" + CLOCK, re.I)
 BAN_WRITE = re.compile(r"\b(do not|don'?t|never)\s+(say|write|mention|use (the|that|this) (line|phrase|word|wording))\b"
                        r"|\bbanned\b|superseded,?\s*do not", re.I)
 BAN_SAID = re.compile(r"\b(ban|banned|never say|don'?t say|do not say|stop saying|never mention|don'?t mention"
@@ -570,6 +634,7 @@ BAN_SAID = re.compile(r"\b(ban|banned|never say|don'?t say|do not say|stop sayin
 PRINCIPAL_MSG = re.compile(r'<message(?![^>]*\bfrom="system")[^>]*\btrust="principal"[^>]*>(.*?)</message>'
                            r'|<cited\b[^>]*\bauthor="user"[^>]*>(.*?)</cited>', re.S)
 CITED_BAN = re.compile(r"(Andy|Louis)[^.\n]{0,40}\b(\d{1,2} \w{3}|said|typed|banned)\b[^.\n]{0,40}[\"\u201c']", re.I)
+W3_RULES = re.compile(r"/\.claude/|/kit/|CLAUDE\.md$")  # the files that hold rules
 W3_EXEMPT = ("/.claude/hooks/", "/tests/", "lessons.md", "/evals/", "lessons-archive")
 
 
@@ -588,9 +653,9 @@ def w1(tool, inp, uses, text):
 
 
 GO_WORD = re.compile(r"^\W*(yes|yep|yeah|go|go ahead|approved?|apply( it| them)?( all)?|do it|do all|send( it| all)?|ship it"
-                     r"|looks good|lgtm|perfect|good|great|ok(ay)?|confirmed?|all good|both|build it)\b", re.I)
+                     r"|looks good|lgtm|perfect|good(?! (morning|afternoon|evening))|great|ok(ay)?|confirmed?|all good|both|build it)\b", re.I)
 LATER_READ = re.compile(
-    r"\b(after|once|when)\s+(the\s+|its\s+|tomorrow'?s\s+)?(first\s+)?(live\s+)?(run|it runs|it fires|it sends|it lands)\b"
+    r"\b(after|once|when)\s+(((the|its|tomorrow'?s)(\s+first)?|first)\s+(live\s+)?run|it runs|it fires|it sends|it lands)\b"
     r"|\bi'?ll\s+(read|check|report|post|look)\b[^.\n]{0,60}\b(tomorrow|later|tonight|after|once|when)\b"
     r"|\b(read|check|watch)\s+(the\s+)?first\s+(live\s+)?run\b", re.I)
 W1C_HANDOFF = {"mcp__hearthbot__message_coordinator", "mcp__claude-code-remote__create_trigger",
@@ -628,6 +693,31 @@ def principal_info(path):
                     for a, bb in PRINCIPAL_MSG.findall(b["text"]):
                         said = (a or bb or "").strip()
     return said, thread
+
+
+def session_marks(path):
+    """The text where ROUTINE_MARK and THREAD_MARK are real: user turns and the prompt snapshot, never tool calls, tool
+    output, a compaction summary or a background task's result."""
+    found = []
+    if not path or not os.path.exists(path):
+        return ""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if ROUTINE_MARK not in line and THREAD_MARK not in line:
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            att, msg = obj.get("attachment"), obj.get("message")
+            if isinstance(att, dict) and att.get("type") == "prompt_snapshot":
+                found.append(json.dumps(att.get("systemPrompt")))
+            elif obj.get("type") == "user" and isinstance(msg, dict) and not obj.get("isCompactSummary"):
+                c = msg.get("content")
+                for b in c if isinstance(c, list) else [{"type": "text", "text": c}]:
+                    if isinstance(b, dict) and b.get("type") == "text" and not (b.get("text") or "").startswith("<task-notification"):
+                        found.append(b.get("text") or "")
+    return "\n".join(found)
 
 
 PICK_ASK = re.compile(r"\bwhich(?: \w{1,20}){1,5} should (?:i|we) apply\b([^\n?]{0,80})\?", re.I)
@@ -697,7 +787,7 @@ def w1b(tool, inp, turn, said, thread):
     if tool != "mcp__hearthbot__post_message" or not inp.get("last_message") or not thread:
         return None
     msg = inp.get("text") or ""
-    if said is not None and GO_WORD.match(said) and len(said) < 200 and not WRAP.search(msg):
+    if said is not None and "?" not in said and GO_WORD.match(said) and len(said) < 200 and not WRAP.search(msg):
         return ("W1b: Andy's last message was a go (\"" + said[:60] + "\"). End this reply with the wrap-up: "
                 "\"Nothing needed, resolving.\" (then resolve) or name the one open item. Don't make him ask "
                 "\"good to resolve?\".")
@@ -713,18 +803,22 @@ ASK = re.compile(r"\?|\b(please|pls|can (you|we|u)|could (you|we)|would you|let'
                  r"|cut|create|put|use|try|run|start|stop|ship|approved?|revert|roll ?back|undo|restore|enable|disable"
                  r"|need (you|it|this|that) to|want (you|it) to|go ahead|proceed|confirm(ed)?|lower|increase|decrease|edit)\b",
                  re.I)
+# a plain no isn't an ask: "don't publish that", "do not change it yet", "stop, leave it as is"
+REFUSED = re.compile(r"(\bstop\W+)?((?<!why )\b(don'?t|do not|never)\s+((actually|ever|even|just|please|yet)\s+)?(want|touch|publish|change|make|build|fix|set|add|remove|delete|update|turn|switch|move|send"
+                     r"|launch|pause|raise|cut|create|put|use|run|start|ship|do|go|apply|enable|edit)\b|\bleave (it|this|that|them)\b|\bnot yet\b)"
+                     r"((?!\b(but|just|only|instead|and|then)\b)[^.,;!?\n])*", re.I)
 LIVE_WRITE = re.compile(r"^mcp__n8n(-[0-9a-f]+)?__(update_workflow|publish_workflow|restore_workflow_version)$")
 
 
 def ak1(tool, inp, said, picked=False):
     live = LIVE_WRITE.match(tool) or (tool == "mcp__GoHighLevel__execute_operation"
-                                      and re.search(r"workflow", json.dumps(inp), re.I)
-                                      and re.search(r"create|update|publish|put|post|patch", json.dumps(inp), re.I))
+                                      and re.search(r"workflow", _op(inp), re.I)
+                                      and re.search(r"\b(create|update|publish|put|post|patch)", _op(inp), re.I))
     if not live:
         return None
-    if said is None or picked or ASK.search(said):
+    if said is None or picked or ASK.search(REFUSED.sub(" ", said.replace("\u2019", "'"))):
         return None
-    return ("AK1: Andy's last message (\"" + said[:80] + "\") reads as a statement, not an ask. Confirm in one line "
+    return ("AK1: Andy's last message (\"" + said[:80] + "\") reads as a statement or a no, not an ask. Confirm in one line "
             "what you'd change and wait for his yes before changing a live system (read-ask-literally).")
 
 
@@ -747,19 +841,33 @@ def sc1(tool, inp, uses):
 DISCORD_POST = re.compile(r"discord(?:app)?\.com/api(?:/v\d+)?/channels/[^\s\"']*/messages", re.I)
 CHUNKING = re.compile(r"\bchunks?\b|\bsplitInBatches\b|\bsplitOut\b|\.match\(\s*/[^/]{0,12}\{1,\s*\d{3,4}\}"
                       r"|\.slice\(\s*\w+\s*,\s*\w+\s*\+\s*(1[5-9]\d\d|2000|\w+)\s*\)|\bfor\s*\(.{0,60}(1900|2000)\b", re.I)
-LONG_CONTENT = re.compile(r'"content"\s*:\s*"((?:[^"\\]|\\.){1900,})"')
+LONG_CONTENT = re.compile(r"\bcontent[\"']?\s*:\s*([\"'`])((?:(?!\1)[^\\]|\\.){1900,})", re.S)
+HEREDOC = re.compile(r"(?m)^([^\n]*<<-?\s*[\"']?(\w+)[\"']?[^\n]*)\n(.*?\n)[ \t]*\2[ \t]*$", re.S)
 DC1_TOOLS = re.compile(r"^mcp__n8n(-[0-9a-f]+)?__(create_workflow_from_code|update_workflow)$")
+
+
+def run_text(cmd):
+    """The command without text it only writes to a file."""
+    for m in reversed(list(HEREDOC.finditer(cmd))):
+        name = re.search(r"(?<![<>&\d])>>?\s*([^\s<>&|;]+)", m.group(1))
+        if name and not re.search(r"(?<![./\w])(curl|python3?|node|bash|sh)\s", m.group(1)) and os.path.basename(name.group(1).strip("\"'")) not in cmd[m.end():]:
+            cmd = cmd[:m.start(3)] + cmd[m.end():]
+    return cmd
+
+
+def long_content(text):
+    return any("role" not in text[max(0, m.start() - 60):m.start()] for m in LONG_CONTENT.finditer(text))  # not a prompt
 
 
 def dc1(tool, inp):
     if not (DC1_TOOLS.match(tool) or tool == "Bash"):
         return None
-    blob = (inp.get("command") or "") if tool == "Bash" else json.dumps(inp)
+    blob = run_text(inp.get("command") or "") if tool == "Bash" else json.dumps(inp)
     raw = blob if tool == "Bash" else blob.replace('\\"', '"').replace("\\n", "\n")
-    if not DISCORD_POST.search(raw):
+    if not DISCORD_POST.search(raw) or (tool == "Bash" and not API_SEND.search(raw)):
         return None
     many = len(DISCORD_POST.findall(raw)) > 1 or CHUNKING.search(raw)
-    if many or LONG_CONTENT.search(blob):
+    if many or any(long_content(t) for t in (blob, raw, re.sub(r"\\+([\"'`])", r"\1", raw))):
         return ("DC1: one Discord message per post (Andy 13 Dec: \"Please send it as one message with a Google Doc "
                 "link.\"). Put the long text in a Google Doc and post ONE short note with the link; no chunking.")
     return None
@@ -768,10 +876,10 @@ def dc1(tool, inp):
 def w2(tool, inp, prior, turn):
     if tool not in TURN_END or turn is None:
         return None
-    p = posts(prior)
+    last = (posts(prior) or [""])[-1].replace("\u2019", "'")
     worked = any(not n.startswith("mcp__hearthbot__") for n, _ in turn)  # the check ran this turn
-    if p and PROMISE.search(p[-1]) and worked and not posts(turn):
-        return ("W2: your last post promised a check at a set time (\"" + PROMISE.search(p[-1]).group(0) + "\"). "
+    if PROMISE.search(last) and worked and not posts(turn):
+        return ("W2: your last post promised a check at a set time (\"" + PROMISE.search(last).group(0) + "\"). "
                 "Post the result now in one line, even if nothing changed, then end the turn.")
     return None
 
@@ -779,13 +887,14 @@ def w2(tool, inp, prior, turn):
 def w3(tool, inp, text):
     if tool in ("Edit", "Write"):
         path = inp.get("file_path") or ""
-        if any(x in path for x in W3_EXEMPT):
+        if any(x in path for x in W3_EXEMPT) or not W3_RULES.search(path):
             return None
         new = (inp.get("new_string") or "") + (inp.get("content") or "")
     elif tool.startswith("mcp__memory__memory_"):
         new = (inp.get("new_str") or "") + (inp.get("content") or "")
     elif tool in SLITE_WRITES:
-        new = inp.get("sliteml") or ""
+        cells = [c.get("value") for c in inp.get("setCells") or []] + [v for r in inp.get("addRows") or [] for v in (r.get("fields") or {}).values()]
+        new = "\n".join(str(t or "") for t in [inp.get("sliteml")] + [e.get("sliteml") for e in inp.get("edits") or []] + cells)
     else:
         return None
     m = BAN_WRITE.search(new)
@@ -806,8 +915,17 @@ CARD_TOOLS = {"mcp__hearthbot__request_decision", "mcp__hearthbot__post_widget"}
 
 
 def ads_head_session(uses):
-    return any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") in ("ads-head", "ads-head-event")
+    return any(CLAIM.match(n) and i.get("routine_key") in ("ads-head", "ads-head-event")
                for n, i in uses)
+
+
+def only_pauses(tool, inp, blob):
+    """The call says it pauses, and sets no budget, bid or ACTIVE."""
+    if tool == "mcp__Higgsfield__meta_ads_write":
+        return higgsfield_change(inp) == "pause"
+    raw = unescaped(blob)
+    says = r"\bPAUSED\b" if meta_send(raw) else r"(?i)\b(paused?|turn off|switch off)\b"
+    return bool(re.search(says, raw)) and not (SPEND_FIELD.search(raw) or SET_ON.search(raw))
 
 
 def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
@@ -817,11 +935,14 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
     blob = json.dumps(inp)
     if tool.endswith(("__execute_workflow", "__test_workflow")) and inp.get("workflowId") == STATUS_WF:
         return None
-    if EXEC_HOOK in blob and not EXEC_PAUSE.search(blob):
+    if (EXEC_HOOK in blob or (N8N_RUN.match(tool) and inp.get("workflowId") == EXEC_WF)) and not EXEC_PAUSE.search(blob):
         return ("H1 (SW-EXEC): the Ads head calls the swarm executor only to pause. Budgets, resumes and new ads "
                 "need Andy's tap and go to the change day.")
     meta = (N8N_RUN.match(tool) or tool in GROKBOT_JOB or tool == "mcp__Higgsfield__meta_ads_write"
             or (tool == "Bash" and "graph.facebook.com" in blob) or EXEC_HOOK in blob)
+    direct = tool == "mcp__Higgsfield__meta_ads_write" or ((N8N_RUN.match(tool) or tool == "Bash") and meta_send(unescaped(blob)))
+    if direct and not AD_ID.search(blob):
+        return "H1: the Ads head only pauses ads its verdict names. This Meta change names no ad id."
     if tool not in CARD_TOOLS and not (meta and (AD_ID.search(blob) or AD_PAUSE_ONLY.search(blob))):
         return None
     if today is None:
@@ -839,10 +960,12 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
     if tool in CARD_TOOLS and alarm.get("question") and alarm["question"] in blob:
         return None  # AH-ALARM-LEADS: a question for Andy, allowed on any day and under any hold
     auto_ids = {str(a["id"]) for a in verdict.get("auto_pause", [])}
+    read = not direct and (tool == "Bash" or META_API.search(blob)) and EXEC_HOOK not in blob
+    pauses = read or only_pauses(tool, inp, blob)
     if tool not in CARD_TOOLS and auto_ids and AD_ID.search(blob):
         extra = sorted(set(AD_ID.findall(blob)) - auto_ids - set(map(str, card.get("targets", []))))
         if not extra and not (AD_EDGE.search(blob) and not AD_PAUSE_ONLY.search(blob)):
-            if set(AD_ID.findall(blob)) <= auto_ids:
+            if pauses and set(AD_ID.findall(blob)) <= auto_ids:
                 return None  # AH-AUTO-700 standing rule (Andy 14 Dec): verified $700/0 pauses need no card
     if verdict.get("change_day"):
         return "H1 (AH-MONTHU): change day. Write the hand-off to watchlist.md instead of a card or a change."
@@ -857,7 +980,7 @@ def h1(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
     extra = sorted(set(AD_ID.findall(blob)) - set(map(str, card.get("targets", []))))
     if extra:
         return f"H1: pause only the verdict's targets {card.get('targets')}; not in the verdict: {extra}."
-    if AD_EDGE.search(blob) and not AD_PAUSE_ONLY.search(blob):
+    if not pauses or (AD_EDGE.search(blob) and not AD_PAUSE_ONLY.search(blob)):
         return "H1: the Ads head only pauses; budget, launch and creative changes are change-day hand-offs."
     return None
 
@@ -872,7 +995,7 @@ OTHER_AD_CHANGE = re.compile(r"\b(daily_budget|lifetime_budget|budget|bid|launch
 
 def h11(tool, inp, uses, verdict_dir=CLIENT_VERDICT_DIR, today=None):
     """H11 (CA-ASK): in a client ads head run, cards and Meta writes must match today's client_ads_head.py asks."""
-    if not any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") == "client-ads-head" for n, i in uses):
+    if not any(CLAIM.match(n) and i.get("routine_key") == "client-ads-head" for n, i in uses):
         return None
     blob = json.dumps(inp)
     if tool.endswith("__execute_workflow") and inp.get("workflowId") in (STATUS_WF, CLIENT_META_READ):
@@ -889,7 +1012,8 @@ def h11(tool, inp, uses, verdict_dir=CLIENT_VERDICT_DIR, today=None):
     path = os.path.join(verdict_dir, today, "verdict.json")
     try:
         with open(path) as f:
-            asks = json.load(f)["asks"]
+            verdict = json.load(f)
+        asks = verdict["asks"]
     except (OSError, ValueError, KeyError):
         return f"H11: no verdict for {today}. Run client_ads_head.py check into {path} first and act only on its output."
     if tool in CARD_TOOLS:
@@ -898,6 +1022,14 @@ def h11(tool, inp, uses, verdict_dir=CLIENT_VERDICT_DIR, today=None):
         return f"H11: a card must use one of today's asks word for word: {[a['question'] for a in asks]}."
     posted = {i.get("question") for n, i in uses if n in CARD_TOOLS}
     ids = {i for a in asks if a["rule"] in ("CA-STOP", "CA-COST") and a["question"] in posted for i in a["ids"]}
+    waiting = {i for c in verdict.get("clients", {}).values() for k in c["known"]
+               if k["status"] == "asked" and k["rule"] in ("CA-STOP", "CA-COST") for i in k["ids"]}
+    for old in glob.glob(os.path.join(verdict_dir, "*", "verdict.json")) if waiting else ():  # an earlier day's card still waits
+        try:
+            with open(old) as f:
+                ids |= {i for a in json.load(f)["asks"] if a["question"] in posted for i in a["ids"]} & waiting
+        except (OSError, ValueError, KeyError):
+            continue
     named = set(CLIENT_AD_ID.findall(blob))
     if not named or not named <= ids:
         return ("H11 (CA-ASK): on a client account only ads in today's asks can be turned off, after Andy's tap on their card. "
@@ -909,7 +1041,7 @@ def h11(tool, inp, uses, verdict_dir=CLIENT_VERDICT_DIR, today=None):
 
 # H1c: change-day task follows the Ads verdict's truth gate (audit 14 Dec)
 def change_day_session(uses):
-    return any(n == "mcp__n8n__claim_routine_run" and i.get("routine_key") == "ad-change-day" for n, i in uses)
+    return any(CLAIM.match(n) and i.get("routine_key") == "ad-change-day" for n, i in uses)
 
 
 def h1c(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
@@ -933,13 +1065,11 @@ def h1c(tool, inp, uses, verdict_dir=VERDICT_DIR, today=None):
         if "held" not in verdict or "truth_gate" not in verdict:
             raise ValueError("verdict predates AH-TRUTH")
         held = {str(h.get("id")) for h in verdict.get("held") or [] if h.get("id")}
-        try:  # an ad whose ad set is held is held too (review 14 Dec)
+        if held:  # an ad whose ad set is held is held too (review 14 Dec)
             with open(os.path.join(verdict_dir, today, "inputs.json")) as f:
                 held |= {str(a.get("id")) for a in json.load(f).get("ads") or [] if str(a.get("set_id")) in held}
-        except (OSError, ValueError, AttributeError, TypeError):
-            pass
     except (OSError, ValueError, AttributeError, TypeError):
-        return (f"H1c: no Ads verdict for {today} at {path}. Run data_head.py fetch ads + inputs + ads_head.py check "
+        return (f"H1c: no Ads verdict with readable inputs.json for {today} at {path}. Run data_head.py fetch ads + inputs + ads_head.py check "
                 "first; moves on ids it holds wait for the Data head.")
     if meta and (verdict.get("truth_gate") or {}).get("blocked"):
         return ("H1c (AH-TRUTH): today's Ads verdict has the truth gate blocked ("
@@ -963,6 +1093,7 @@ HEAD_DIRS = {"ads-head": VERDICT_DIR, "show-head": "/mnt/project-files/swarm/sho
 SEND_TOOLS = re.compile(r"^mcp__(Project_Blue__(send_message|send_group_message|enroll_contact_in_flow|start_facetime_call)"
                         r"|Gmail__(send_message|reply|forward)|Slack__slack_(send_message|schedule_message)"
                         r"|Whop__(create_message|send_notification)|Tony_Kajabi__send_dm)$")
+GHL_READ = re.compile(r"^(\w+\.)?(get|list|search|lookup|export|download|estimate|validate)", re.I)  # operation ids
 REA_CMD = re.compile(r"setup_rea\.sh|\brea-video\b|\bvideomd\b|\bcapsule-cinema\b|\brea-agents\b")
 MOVE_LINE = re.compile(r"projection:(?=.*\bshort\b)(?=.*\blong\b).*\d.*\bbecause\b.{8,}|\b(data fix|fix data):\s*\S.{8,}"
                        r"|\bhold\s+\S+.{0,40}\(truth gate\)|\bno move because\b\s*\S.{11,}", re.I | re.S)  # = swarm.MOVE_LINE
@@ -970,17 +1101,23 @@ RESEARCH_LINE = re.compile(r"\bresearch:\s*\S.{14,}", re.I | re.S)
 RESEARCH_HOURS = 12  # a head session's research counts for this long
 NOT_CLAIMED = re.compile(r'"claimed"\s*:\s*false')
 RESEARCH_TOOLS = re.compile(r"^(WebSearch|WebFetch|mcp__(Virlo_AI__(raw_transcript|analyze_video|raw_creator_videos"
-                            r"|find_videos|raw_search)|n8n__research|n8n__scout_hooks))$")
+                            r"|find_videos|raw_search)|(n8n|BG_bridge)__(research|scout_hooks)))$")
 
 
 def head_of(uses):
     return claim_of(uses, HEAD_DIRS)[0]
 
 
+def lost_claim(uses, key, text):
+    """True when the other project owns this run: this session's own claims decide, not the same words read elsewhere."""
+    answers = [i["claimed"] for n, i in uses if CLAIM.match(n) and i.get("routine_key") == key and "claimed" in i]
+    return not any(answers) if answers else bool(NOT_CLAIMED.search(text or ""))
+
+
 def claim_of(uses, keys):
     """(routine_key, run_key) of this session's claim, if it claimed one of keys."""
     for n, i in uses:
-        if n == "mcp__n8n__claim_routine_run" and i.get("routine_key") in keys:
+        if CLAIM.match(n) and i.get("routine_key") in keys:
             return i["routine_key"], str(i.get("run_key") or "")
     return None, ""
 
@@ -1069,11 +1206,11 @@ def card_text(tool_input, run_card):
 def h2(tool, inp, uses, dirs=None, today=None, text=""):
     """H2: a swarm head run can't finish without its duties; Show head cards follow its verdict."""
     head, run_key = claim_of(uses, HEAD_DIRS)
-    if not head or NOT_CLAIMED.search(text or ""):
+    if not head or lost_claim(uses, head, text):
         return None
     if today is None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", run_key):
         today = run_key
-    if head == "close-head" and (SEND_TOOLS.match(tool) or (tool == "mcp__GoHighLevel__execute_operation"
+    if head == "close-head" and (SEND_TOOLS.match(tool) or (tool == "mcp__GoHighLevel__execute_operation" and not GHL_READ.match(str(inp.get("operationId") or ""))
                                                           and re.search(r"message|email|sms", json.dumps(inp), re.I))):
         return ("H2 (CH-SEND): the Close head never messages leads, clients or closers. Write the draft into the run "
                 "card's MORNING ASK; Andy or Louis sends it.")
@@ -1126,7 +1263,7 @@ def h2(tool, inp, uses, dirs=None, today=None, text=""):
     if unanswered:
         missing.append(f"comment an answer on HQ cards {unanswered}")
     if v.get("research_required"):
-        if not any(n.startswith("mcp__Jeremy_AI__send_message") for n, _ in uses) or \
+        if not any(re.match(r"mcp__Jeremy_AI(-[0-9a-f]+)?__send_message", n) for n, _ in uses) or \
                 not any(RESEARCH_TOOLS.match(n) or (n == "Bash" and (REA_CMD.search(b) or re.search(r"research\.py\W+(read|reviews)\b", b))) for n, b in blobs):
             missing.append("research (stuck: " + "; ".join(v["research_required"]) + "): ask Jeremy AI and study an outside "
                            "source on our business type (Hormozi, Ravi Abuvala, Jeremy Haynes, Cole Gordon or similar)")
@@ -1199,7 +1336,7 @@ TRUTH_HEADS = ("ads", "show", "close")  # truth_gate.HEAD_CHECKS (Data head is t
 def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
     """H4: a head's card, Meta write or wrap-up needs its verdict built from the builder's stamped record."""
     key, run_key = claim_of(uses, STAMP_HEADS)
-    if not key or NOT_CLAIMED.search(text or ""):
+    if not key or lost_claim(uses, key, text):
         return None
     blob = json.dumps(inp)
     if tool.endswith(("__execute_workflow", "__test_workflow")) and inp.get("workflowId") == STATUS_WF:
@@ -1263,7 +1400,9 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
         if resolve and rec.get("stamp") and down_now() and not any("differ" in p or "re-run failed" in p for p in probs):
             return None  # DH-DOWN: can't refresh; resolve only
         return "H4: inputs don't match the builder's stamp: " + "; ".join(probs) + "."
-    if tool in CARD_TOOLS and v.get("card_allowed") is False:
+    alarm = (v.get("alarm_card") or {}).get("question")
+    card = tool in CARD_TOOLS and not (alarm and alarm in blob)  # AH-ALARM-LEADS: allowed under any hold, as in H1
+    if card and v.get("card_allowed") is False:
         return f"H4: {key}'s verdict says card_allowed false; no card this run."
     if hq:  # TG-HANDOFF: a head's [X→Y] HQ card must be one its verdict asked for (no hand-off on unverified numbers)
         want = {str(c.get("name")).strip() for c in v.get("hq_cards") or [] if isinstance(c, dict)}
@@ -1275,7 +1414,7 @@ def h4(tool, inp, uses, dirs=None, today=None, text="", fetcher=None):
         if extra:
             return (f"H4 (TG-HANDOFF): HQ hand-off card(s) {[n[:80] for n in extra]} are not, word for word, in "
                     f"{key}'s verdict hq_cards; post only the verdict's cards by their exact name.")
-    if (meta or tool in CARD_TOOLS) and head in TRUTH_HEADS:  # AH-TRUTH, checked from inputs.json, not the verdict
+    if (meta or card) and head in TRUTH_HEADS:  # AH-TRUTH, checked from inputs.json, not the verdict
         import truth_gate
         tg = truth_gate.gate(inputs, truth_gate.HEAD_CHECKS[head])
         if tg["blocked"]:
@@ -1295,7 +1434,7 @@ def h4_new_cards(tool, inp, uses, text="", **kw):
     """H4 on newly created HQ cards (dreaming 269, live 23 Dec 2026). Only cards that hand work to another deciding head
     (Ads, Show, Close) must come from the verdict. The head prompts tell a run to write "[Head\u2192Andy] DRAFT" cards and to
     tell the Data head about a wrong or missing number, and run-card notes quote tags: those pass."""
-    if tool != "mcp__Asana__create_tasks":
+    if tool not in HQ_TOOLS:
         return None
     names = [n for n in tagged_names(inp)[0] if not HANDOFF_FREE.match(n)]
     return h4(tool, {"tasks": [{"name": n} for n in names]}, uses, text=text, **kw) if names else None
@@ -1335,7 +1474,7 @@ LETTER_DIR = "/mnt/project-files/swarm/letters"
 def h3(tool, inp, uses, letter_dir=LETTER_DIR, month=None, text=""):
     """H3: the CEO letter run can't finish until last month's letter passes swarm.py lint with the numbers' mood."""
     key, run_key = claim_of(uses, {"ceo-letter"})
-    if not key or NOT_CLAIMED.search(text or ""):
+    if not key or lost_claim(uses, key, text):
         return None
     if month is None and re.fullmatch(r"\d{4}-\d{2}", run_key):
         month = run_key
@@ -1370,7 +1509,7 @@ REFUSALS = "/mnt/project-files/swarm/hook-refusals.jsonl"
 def h7(tool, inp, uses, review_dir=HR_DIR, today=None, text=""):
     """H7: the head review run can't finish until its scores file exists and its scorecard passes head_review lint."""
     key, run_key = claim_of(uses, {HR_KEY})
-    if not key or NOT_CLAIMED.search(text or ""):
+    if not key or lost_claim(uses, key, text):
         return None
     if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
         return None
@@ -1419,7 +1558,9 @@ def log_refusal(uses, tool, reason, path=REFUSALS):
 
 # H5 / H6: swarm sentinel dispatcher and head event runs (house-rules/scripts/sentinel.py SW-DISPATCH, SW-EVENTRUN)
 EXEC_HOOK = "swarm-meta-exec"
+EXEC_WF = "23Jw80ESPSQMr2mn"  # the n8n workflow behind that address
 EXEC_PAUSE = re.compile(r"action\W{1,8}pause\b")
+HTTP_CALL = re.compile(r"\b(curl|urlopen|requests)\b")
 DISPATCH_KEY = "sentinel-dispatch"
 DISPATCH_TABLE = "6GPk1KYojJStCTsx"  # swarm_dispatch
 EVENT_HEADS = {"ads-head-event": "ads-head", "show-head-event": "show-head", "close-head-event": "close-head",
@@ -1461,13 +1602,13 @@ def h5(tool, inp, uses):
 def h6(tool, inp, uses, text=""):
     """H6 (SW-EVENTRUN): a head event run reads its Slite memory first and leaves a projection line before it ends."""
     key, _ = claim_of(uses, EVENT_HEADS)
-    if not key or NOT_CLAIMED.search(text or ""):
+    if not key or lost_claim(uses, key, text):
         return None
     head = EVENT_HEADS[key]
     blob = json.dumps(inp)
     if head != "ads-head" and EXEC_HOOK in blob:
         return "H6: only the Ads head calls the Meta executor. Put the ask on a card for Andy."
-    if head == "close-head" and (SEND_TOOLS.match(tool) or (tool == "mcp__GoHighLevel__execute_operation"
+    if head == "close-head" and (SEND_TOOLS.match(tool) or (tool == "mcp__GoHighLevel__execute_operation" and not GHL_READ.match(str(inp.get("operationId") or ""))
                                                           and re.search(r"message|email|sms", blob, re.I))):
         return "H6 (CH-SEND): the Close head never messages leads, clients or closers. Draft it on a card for Andy."
     if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
@@ -1506,7 +1647,7 @@ def h8(tool, inp, uses, text=""):
     if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
         return None
     key, _ = claim_of(uses, set(HEAD_DIRS) | set(EVENT_HEADS))
-    if not key or NOT_CLAIMED.search(text or ""):
+    if not key or lost_claim(uses, key, text):
         return None
     head = EVENT_HEADS.get(key, key)
     ran = [i.get("command") or "" for n, i in uses if n == "Bash" and "sentinel.py rerun-check" in (i.get("command") or "")]
@@ -1524,9 +1665,9 @@ STUCK_HEADS = {"ads-head": "ads-head", "show-head": "show-head", "close-head": "
                "ads-head-event": "ads-head", "show-head-event": "show-head", "close-head-event": "close-head"}
 
 
-# These reach the hook for H10 alone (settings.json matcher, 23 Dec 2026), except create_tasks, which also runs H4's
+# These reach the hook for H10 alone (settings.json matcher, 23 Dec 2026), except the HQ_TOOLS, which also run H4's
 # hand-off check since 23 Dec 2026 (dreaming 269, Andy "do all").
-H10_ONLY = re.compile(r"^mcp__Asana__(create_tasks|create_project)$|^mcp__n8n(-[0-9a-f]+)?__add_data_table_rows$")
+H10_ONLY = re.compile(r"^mcp__Asana__(create_tasks|create_project|update_tasks|create_task_from_template)$|^mcp__n8n(-[0-9a-f]+)?__add_data_table_rows$")
 
 
 def _datafix():
@@ -1588,7 +1729,7 @@ def h10(tool, inp, uses, dirs=None, today=None, text="", now=None):
         return None
     key = claim_of(uses, STUCK_HEADS)[0]
     head = STUCK_HEADS.get(key)
-    if not head or NOT_CLAIMED.search(text or ""):
+    if not head or lost_claim(uses, key, text):
         return None
     if key in EVENT_HEADS and not any(n == "Bash" and ("datafix.py check" in (i.get("command") or "")
                                                        or head.replace("-", "_") + ".py" in (i.get("command") or "")) for n, i in uses):
@@ -1596,7 +1737,9 @@ def h10(tool, inp, uses, dirs=None, today=None, text="", now=None):
     body = ((inp.get("inputs") or {}).get("webhookData") or {}).get("body") or {}
     status = (tool.endswith("__execute_workflow") and inp.get("workflowId") == STATUS_WF
               and body.get("kind") in ("plan", "update", "eod") and not body.get("test"))
-    if status and body.get("kind") == "update" and any(EXEC_HOOK in json.dumps(i) for _, i in uses):
+    if status and body.get("kind") == "update" and any(
+            EXEC_HOOK in json.dumps(i) and EXEC_PAUSE.search(json.dumps(i))
+            and (n.endswith(("__execute_workflow", "__test_workflow")) or n == "Bash" and HTTP_CALL.search(i.get("command") or "")) for n, i in uses):
         return None  # reporting an ad change that already ran
     closing = tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True
     if not (status or closing or tool in ("mcp__Asana__create_tasks", "mcp__Asana__create_project")):
@@ -1629,7 +1772,7 @@ def h9(tool, inp, uses, text=""):
     if not (tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True):
         return None
     key, _ = claim_of(uses, set(HEAD_DIRS) | set(EVENT_HEADS))
-    if not key or NOT_CLAIMED.search(text or ""):
+    if not key or lost_claim(uses, key, text):
         return None
     head = EVENT_HEADS.get(key, key)
     if re.search(r"HR-FOLLOW ok " + re.escape(head) + r"\b", text or ""):
@@ -1645,7 +1788,7 @@ def k4(tool, inp, uses, text=""):
         return None
     sw = _swarm()
     key, _ = claim_of(uses, set(sw.MUST_READ_KEYS))
-    if not key or NOT_CLAIMED.search(text or ""):
+    if not key or lost_claim(uses, key, text):
         return None
     seat = sw.MUST_READ_KEYS[key]
     missing = sw.missing_reads(seat, [i.get("noteId") for n, i in uses if n == "mcp__Slite__get-note"])
@@ -1705,7 +1848,7 @@ def tc1(tool, inp, critic_dir=None):
             elif o.get("kind") == "frame":
                 named.append(o.get("ref") or "")
     elif tool == "mcp__claude-artifacts__publish_files":
-        files = [f.get("path") for f in inp.get("files") or [] if _design_file(f.get("path") or f.get("as"))]
+        files = [f.get("path") for f in inp.get("files") or [] if _design_file(f.get("path")) or _design_file(f.get("as"))]
     elif tool == "mcp__claude-artifacts__publish_version":
         inline.append(inp.get("content") or "")
     elif tool == "mcp__claude-artifacts__edit_version":
@@ -1777,14 +1920,14 @@ def tc1(tool, inp, critic_dir=None):
 BG_PROJECT = 'Project: "BG Marketing"'
 RULEBOOK = "PffmHXaX1wLJeE"
 MEMORY_WRITES = {"mcp__memory__memory_write", "mcp__memory__memory_str_replace", "mcp__memory__memory_append"}
-REPO_UPDATE = re.compile(r"\bgit\s+(-C\s+\S+\s+)?push\b|\bgh\s+api\b[^\n]*/pulls/\d+/merge\b|/pulls/\d+/merge\b[^\n]*\bgh\s+api\b")
+REPO_UPDATE = re.compile(r"\bgit\s+(-C\s+\S+\s+)?push\b|\bgh\s+pr\s+merge\b|\bgh\s+api\b[^\n]*/pulls/\d+/merge\b|/pulls/\d+/merge\b[^\n]*\bgh\s+api\b")
 
 
-def cl1(tool, inp, uses, text):
+def cl1(tool, inp, uses, text, marks=None):
     """CL1: every update made in BG Marketing is shared with the clone (bg-clone) before the thread resolves."""
     if tool != "mcp__hearthbot__set_thread_resolved" or inp.get("resolved") is not True or BG_PROJECT not in text:
         return None
-    routine = ROUTINE_MARK in text
+    routine = ROUTINE_MARK in (text if marks is None else marks)
     updated = []
     for n, i in uses:
         if n == "Bash" and REPO_UPDATE.search(i.get("command") or ""):
@@ -1795,11 +1938,11 @@ def cl1(tool, inp, uses, text):
             updated.append("Mac change")
         elif n in MEMORY_WRITES and not routine:
             updated.append("memory")
+        elif n in ("mcp__n8n__send_to_claude_project", "mcp__BG_bridge__send_to_claude_project") and i.get("to_project") == "bg-clone":
+            updated = []
     if not updated:
         return None
-    if any(n in ("mcp__n8n__send_to_claude_project", "mcp__BG_bridge__send_to_claude_project") and i.get("to_project") == "bg-clone" for n, i in uses):
-        return None
-    return ("CL1: this session updated " + ", ".join(sorted(set(updated))) + ". Andy (16 Dec): share every "
+    return ("CL1: this session updated " + ", ".join(sorted(set(updated))) + " and has not told the clone since. Andy (16 Dec): share every "
             "update with the clone to install. Call send_to_claude_project (from bg-marketing, to bg-clone) with "
             "what changed, the memory text itself (the clone can't read our memory or /mnt/project-files), the "
             "commit or PR to pull and the install steps, then resolve.")
@@ -1866,17 +2009,44 @@ def guarded(fn):
         return None
 
 
-def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False, made=None, picked=False):
+GIT_WORD = r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'\\;&|()])+"""
+GIT_COMMIT = re.compile(r"(?:^|[;&|]\s*|\s)git((?:\s+(?:-[cC]\s+" + GIT_WORD + r"|-(?![cC]\s)" + GIT_WORD + r"))*)\s+commit\b")
+
+
+def commit_repo(cmd, at, cwd):
+    """The repo root the `git commit` matched by `at` runs in: cwd, moved by each earlier cd and by its own -C."""
+    # a cd in a closed ( ) or in a heredoc body does not move the commit
+    before = re.sub(r"<<-?\s*['\"]?(\w+).*?\n\s*\1\b|\([^()]*\)", " ", cmd[:at.start()], flags=re.S)
+    repo, seen = os.path.abspath(cwd), dict(os.environ)
+
+    def path(word):
+        return os.path.expanduser(re.sub(r"\$\{?(\w+)\}?", lambda m: seen.get(m[1], m[0]), shlex.split(word)[0]))
+
+    for name, word in re.findall(r"(?:^|[;&|(\n]|\bexport\s)\s*(\w+)=(" + GIT_WORD + ")", before):
+        seen[name] = path(word)
+    for word in re.findall(r"(?:^|[;&|(\n])\s*cd\s+(" + GIT_WORD + ")", before):
+        there = os.path.join(repo, path(word))
+        repo = there if os.path.isdir(there) else repo  # cd "$(git rev-parse ...)" can't be read: stay
+    for word in re.findall(r"\s-C\s+(" + GIT_WORD + ")", at.group(1)):
+        repo = os.path.join(repo, path(word))
+    top = subprocess.run(["git", "-C", repo, "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    return top or repo
+
+
+def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False, made=None, picked=False, marks=None):
     """Return a block reason, or None to allow."""
     if H10_ONLY.match(tool):
         return h4_new_cards(tool, inp, uses, text) or h10(tool, inp, uses, text=text)
-    routine = ROUTINE_MARK in text
-    reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards))
+    if tool in ("Edit", "Write") or tool in MEMORY_WRITES:  # W3 alone: text in a file is no ad change or message
+        return w3(tool, inp, text)
+    marks = text if marks is None else marks
+    routine = ROUTINE_MARK in marks
+    reason = (s1(tool, inp, uses) or t1(tool, inp, uses) or d1(tool, inp, uses, text, list(cards), marks)
               or r1(tool, inp, uses) or h1(tool, inp, uses) or h2(tool, inp, uses, text=text) or k4(tool, inp, uses, text=text) or k5(tool, inp)
               or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h11(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or h8(tool, inp, uses, text=text) or h9(tool, inp, uses, text=text)
               or h10(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
-              or ob1(tool, inp, uses) or ak1(tool, inp, said, picked) or sc1(tool, inp, uses) or cl1(tool, inp, uses, text) or dc1(tool, inp) or tc1(tool, inp)
+              or ob1(tool, inp, uses) or ak1(tool, inp, said, picked) or sc1(tool, inp, uses) or cl1(tool, inp, uses, text, marks) or dc1(tool, inp) or tc1(tool, inp)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     reason = reason or guarded(lambda: guard_rules.check_guards(tool, inp, uses, text, made))
     if reason:
@@ -1905,12 +2075,12 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
     if tool == "mcp__hearthbot__set_thread_resolved" and inp.get("resolved") is True:
         wrote = [i for n, i in uses if n in SLITE_WRITES]
         logged = any(n == "mcp__Slite__append-blocks" and LOG_ROW.match(i.get("sliteml") or "")
-                     for n, i in uses)
+                     and i.get("noteId") not in (SHARED_MEMORY, *HEAD_MEMORY.values()) for n, i in uses)
         if any(not LOG_ROW.match(i.get("sliteml") or "") for i in wrote) and not logged:
             return ("K1: this session changed Slite but wrote no KB Change Log row. append-blocks on "
                     "this month's KB Change Log: one paragraph 'YYYY-MM-DD · what changed (ids) · why "
                     "· source/approval'. Then resolve.")
-        if routine:
+        if routine or inp.get("thread_id"):
             return None
         reports = [json.dumps(i) for n, i in uses if n == "mcp__hearthbot__message_coordinator"]
         if not any("Lessons:" in r and "Board:" in r for r in reports):
@@ -1933,8 +2103,8 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
                     "page only when none exists; start it with the AI card (Page template v2) and add its "
                     "line to the index in the same turn.")
         return None
-    if SEND_TOOLS.match(tool) or (tool == "mcp__GoHighLevel__execute_operation"
-                                  and GHL_SEND.search(json.dumps(inp))):
+    if (SEND_TOOLS.match(tool) and "__Slack__" not in tool) or (tool == "mcp__GoHighLevel__execute_operation"
+                                  and GHL_SEND.search(_op(inp))):
         if said:  # A1 (dreaming 236): a real wake from Andy/Louis, never the prompt snapshot's example text
             return None
         return ("A1: no message from Andy or Louis in this session, so nothing goes out to a lead or "
@@ -1947,16 +2117,22 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
                     "\"shared browser\". Open your own new window, do the work, close it. Rewrite the "
                     "message without it.")
     if tool in ("mcp__hearthbot__post_message", "mcp__hearthbot__edit_message"):
-        msg = inp.get("text") or ""
+        msg = (inp.get("text") or "").replace("\u2019", "'")
         m = NEG_CLAIM.search(msg)
         if m and not CHECK_NAMED.search(msg):
             return (f"K2: the message says \"{m.group(0)}\" without naming the check behind it. Read the end "
                     "state first (live list, recent records, journey/landing URL, portal) and name it "
                     "(\"checked ...\", read-back, execution id), or write \"unchecked\" in that sentence.")
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "house-rules", "scripts"))
+        import copy_rules
+        if copy_rules.offers_own_check(msg):
+            return ("SOR-CHECK-G92: the message ends by offering to look something up. Look it up now with the connected tool "
+                    "and post the result; if no tool here can read it, say which access is missing. If it is "
+                    "not a read (it messages someone or changes something), name that action in the question instead.")
         return None
-    if tool == "Bash" and re.search(r"(^|[;&|]\s*|\s)git\s+(-C\s+\S+\s+)?commit\b", inp.get("command") or ""):
-        m = re.search(r"git\s+-C\s+(\S+)", inp["command"])
-        repo = m.group(1) if m else cwd
+    commit = GIT_COMMIT.search(inp.get("command") or "") if tool == "Bash" else None
+    if commit:
+        repo = commit_repo(inp["command"], commit, cwd)
         script = os.path.join(repo, "tools", "check.sh")
         if not os.path.exists(script):
             return None
@@ -1980,7 +2156,7 @@ OB1_HOURS = 24
 OB1_LIST = 50  # a campaign goes to a whole list, so checking a handful of people doesn't cover it
 OB1_SEND = re.compile(r"^mcp__(Project_Blue__(send_message|send_group_message|enroll_contact_in_flow)"
                       r"|Gmail__(send_message|forward))$")  # Gmail reply = answering someone who wrote
-GHL_MSG = re.compile(r"\bsend[-_ a-z]*(message|sms|email)", re.I)  # not GHL_SEND, which also matches message reads
+GHL_MSG = re.compile(r"\bsend[-_ a-z]*(message|sms|email)", re.I)
 GHL_ENROLL = re.compile(r"add[-_ ]?contact[-_ ]?to[-_ ]?(workflow|campaign)", re.I)
 GHL_CAMPAIGN = re.compile(r"(schedule|send|resume)[-_ ]?(email[-_ ]?)?campaign", re.I)
 RECIPIENT_KEY = re.compile(r"^(contact_?ids?|to|to_?numbers?|phone(_?number)?|emails?|email_?(to|cc|bcc)|recipients?|numbers?|cc|bcc)$", re.I)
@@ -2135,7 +2311,7 @@ def main():
             picked = False
         reason = check(tool, data.get("tool_input") or {}, uses, text,
                        cwd=data.get("cwd") or ".", cards=cards, turn=turn, usage=usage, said=said, thread=thread, made=made,
-                       picked=picked)
+                       picked=picked, marks=session_marks(data.get("transcript_path")))
         if guard_rules is None and not reason and crash.NO_UNDO.search(tool):
             raise RuntimeError("guard_rules.py did not load")
     except Exception as e:

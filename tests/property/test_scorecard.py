@@ -7,17 +7,13 @@
   SC-VOLUME  (Andy 22 Dec 2026 "all", dreaming 262, eval F-069) cash and showed calls decide, CPBC is context: no
              "scale candidate" without 10 bookings plus cash or 3 showed calls; an ad that is off says paused.
 """
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import n8n_node  # noqa: E402
 
 WF = "eTLE9He5RPz2Mwak"
-needs_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
 SETS = ["NOFILM-T1", "NOFILM-T2", "PLAN-T1", "CA10", "US09R", "SCALE", "RERUN", "LAL02", "TEST", "AE04"]
 CODES = st.from_regex(r"[A-Z]{1,2}[0-9]{1,2}", fullmatch=True)
 
@@ -34,7 +30,7 @@ def fw_keys(out):
     return {r["key"] for r in out if r["level"] == "framework"}
 
 
-@needs_node
+@n8n_node.needs_node
 class ScDerive(unittest.TestCase):
     @settings(max_examples=60, deadline=None)
     @given(st.sampled_from(SETS), CODES, st.sampled_from(["red block", "plaque keep trading", "navy crypto"]))
@@ -63,7 +59,7 @@ def ad_row(out):
     return [r for r in out if r["level"] == "ad"][0]
 
 
-@needs_node
+@n8n_node.needs_node
 class ScVolume(unittest.TestCase):
     def test_k3b(self):
         """The 21 Dec mistake: $221, 3 bookings, 1 showed, $0 cash, paused, yet read as a scale candidate at $74."""
@@ -89,7 +85,3 @@ class ScVolume(unittest.TestCase):
         out = run(["X | F1 y | 1"], status={"error": {"message": "x"}})
         self.assertIn("AD STATUS NOT READ", out[0]["note"])
         self.assertFalse(any(r["verdict"].startswith("paused") for r in out))
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-check a rendered master before the judge sees it (was SKILL.md section 4 prose).
+"""Self-check a rendered master before the judge sees it.
 
 Usage: python3 check_render.py master.mp4 [--beat 0.4] [--config render_config.json] [--words render_words.json]
 Checks:
@@ -25,17 +25,28 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from check_brief import find  # noqa: E402
+from ref_compare import sha256  # noqa: E402
+
 LUFS_TARGET, LUFS_TOL = -14.0, 0.5
 WIN, SEARCH, DIP_DB, DIP_FLOOR_DB, SILENCE_DB = 0.05, 0.25, 3.0, 6.0, -45.0
 MIN_WORD_S = 0.06
+SILENT_DB = -60.0  # quieter than this is no sound at all, so it says nothing about his speaking level
 PAUSE_DB, PAUSE_MIN, PAUSE_MAX, END_MAX, QUIET_MAX, SHORT_FORM_S = 20.0, 0.12, 0.3, 0.5, 0.10, 90.0
 
 
 def probe(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                          "stream=width,height,codec_name,profile,color_primaries,color_transfer,color_space",
+                          "stream=width,height,codec_name,profile,color_primaries,color_transfer,color_space:stream_side_data=rotation",
                           "-of", "json", path], capture_output=True, text=True, check=True).stdout
     return json.loads(out)["streams"][0]
+
+
+def upright(stream):
+    """(width, height) as shown: a phone clip is stored sideways with a rotation."""
+    w, h = stream["width"], stream["height"]
+    return (h, w) if any(d.get("rotation", 0) % 180 for d in stream.get("side_data_list", [])) else (w, h)
 
 
 def lufs(path):
@@ -46,8 +57,11 @@ def lufs(path):
 
 
 def pcm(path, sr=16000):
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
-                         capture_output=True, check=True).stdout
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+                       capture_output=True)
+    if b"does not contain any stream" not in (r.stderr or b""):  # no sound track = no samples
+        r.check_returncode()
+    raw = r.stdout
     samples = array.array("h", raw[:len(raw) // 2 * 2])  # 2 bytes a sample; a tuple of ints took about 40
     if sys.byteorder == "big":
         samples.byteswap()
@@ -96,7 +110,10 @@ def pauses(samples, sr, hop=0.01):
         env.append(20 * math.log10(r / 32768) if r > 0 else -120.0)
     if not env:
         return []
-    level = sorted(env)[int(len(env) * 0.9) - (len(env) >= 10)]  # loud speech, not the single loudest click
+    heard = sorted(db for db in env if db > SILENT_DB)
+    if not heard:
+        return [(0.0, round(len(env) * hop, 2))]
+    level = heard[int(len(heard) * 0.9) - (len(heard) >= 10)]  # loud speech, not the single loudest click
     out, start = [], None
     for i, db in enumerate(env + [0.0]):
         if db < level - PAUSE_DB:
@@ -124,8 +141,8 @@ def pace_gate(found, dur, beat=None):
     return not bad, "; ".join(bad) or f"longest pause {top:.2f}s, {quiet:.0%} quiet"
 
 
-def ref_gate(cfg, master, report):
-    """Pure: (ok, detail) for the copy-of-reference gate. report = parsed .ref_compare.json or None."""
+def ref_gate(cfg, master, report, sha=None):
+    """Pure: (ok, detail) for the copy-of-reference gate. report = parsed .ref_compare.json or None; sha = the master's now."""
     ref = cfg.get("reference")
     if not ref:
         return True, "no reference"
@@ -134,6 +151,8 @@ def ref_gate(cfg, master, report):
     if os.path.abspath(report.get("ours", "")) != os.path.abspath(master) or \
             os.path.basename(report.get("reference", "")) != os.path.basename(ref):
         return False, "ref_compare report is for another master or reference"
+    if sha and report.get("sha256") != sha:
+        return False, "the master changed after ref_compare: run ref_compare.py again"
     if not report.get("passed"):
         return False, "unnamed mismatches: " + ", ".join(m[0] for m in report.get("mismatches", []))
     return True, "matched" + (f" (named: {', '.join(report['named_ok'])})" if report.get("named_ok") else "")
@@ -150,21 +169,23 @@ def run(master, config=None, words=None, beat=None):
                                capture_output=True, text=True).stdout.strip() or 0)
     results.append(("duration (quote this, not an estimate)", dur > 0, f"{dur:.2f} s"))
     i = lufs(master)
-    results.append(("loudness -14+/-0.5 LUFS", i is not None and abs(i - LUFS_TARGET) <= LUFS_TOL, f"{i} LUFS"))
-    if 0 < dur < SHORT_FORM_S:
+    results.append(("loudness -14+/-0.5 LUFS", i is not None and abs(i - LUFS_TARGET) <= LUFS_TOL,
+                    "no sound track" if i is None else f"{i} LUFS"))
+    if i is not None and 0 < dur < SHORT_FORM_S:
         samples, sr = pcm(master)
+        samples.frombytes(bytes(2 * max(0, int(dur * sr) - len(samples))))  # a sound track that ends early ends in silence
         ok, detail = pace_gate(pauses(samples, sr), dur, beat)
         results.append(("no dead air (R-106)", ok, detail))
     if config:
         cfg = json.load(open(config))
         base = os.path.dirname(os.path.abspath(config))
-        src = cfg["src"] if os.path.isabs(cfg["src"]) else os.path.join(base, cfg["src"])
-        ss = probe(src)
-        up = ss["width"] < 1080 or ss["height"] < 1920  # upscaling allowed (Andy 20 Dec 2026: "no we can upscale")
-        results.append(("source size (upscale allowed)", True, f"source {ss['width']}x{ss['height']}" + (" upscaled" if up else "")))
+        src = find(cfg["src"], base)
+        w, h = upright(probe(src))
+        up = w < 1080 or h < 1920  # upscaling allowed (Andy 20 Dec 2026: "no we can upscale")
+        results.append(("source size (upscale allowed)", True, f"source {w}x{h}" + (" upscaled" if up else "")))
         bad = check_dips(src, cfg["segments"])
         rp = master + ".ref_compare.json"
-        ok, detail = ref_gate(cfg, master, json.load(open(rp)) if os.path.exists(rp) else None)
+        ok, detail = ref_gate(cfg, master, json.load(open(rp)) if os.path.exists(rp) else None, sha256(master))
         results.append(("copy of reference compared (picture + sound)", ok, detail))
         results.append(("cuts at audio dips", not bad, "; ".join(bad) or f"{len(cfg['segments']) - 1} joins ({len(cut_points(cfg['segments']))} cut points) ok"))
     if words:

@@ -42,13 +42,13 @@ BLOCKED = {
     "SF Mono": "Apple licence: UI mockups only",
     "New York": "Apple licence: UI mockups only",
     "Helvetica Neue": "commercial Linotype font with no licence on file (freefonts.co copies are unlicensed); "
-                      "use TeX Gyre Heros Bold, or buy it and add it to FONTS",
-    "Helvetica": "commercial Linotype font with no licence on file; use TeX Gyre Heros",
+                      "use TeXGyreHeros, or buy it and add it to FONTS",
+    "Helvetica": "commercial Linotype font with no licence on file; use TeXGyreHeros",
 }
 MIN_CONTRAST = 4.5     # color-theory: WCAG AA for text; burned-in captions get no "large text" discount
 ACCENT = "&H0000D4FF"  # *keyword* yellow (#FFD400)
 
-# Hook title looks (check_brief.LOOKS). V1 native white box, V2 plain bold white, V3 outline listicle,
+# Hook title looks (check_brief.py refuses any other). V1 native white box, V2 plain bold white, V3 outline listicle,
 # V4 condensed caps (*word* = yellow). "legacy" = the old yellow box, only to re-render old drafts.
 # (face, size, primary, outline/box, back, scaleX, scaleY, spacing, borderstyle, outline, shadow)
 HOOK_LOOKS = {
@@ -124,14 +124,39 @@ def check(cfg):
     return errors
 
 
+def probe(ass):
+    """The same styles with one line each at 0 s, holding every character that style shows, whenever it shows it."""
+    head, _, events = ass.partition("[Events]")
+    used, fields = {}, []
+    for line in events.splitlines():
+        if line.startswith("Format:"):
+            fields = [f.strip() for f in line[7:].split(",")]
+        elif line.startswith("Dialogue:"):
+            d = dict(zip(fields, line[9:].split(",", len(fields) - 1)))
+            used.setdefault(d["Style"].strip(), set()).update(re.sub(r"\{[^}]*\}|\\[Nnh]|\s", "", d["Text"]))
+    return head + "[Events]\nFormat: Layer, Start, End, Style, Text\n" + "".join(
+        f"Dialogue: 0,0:00:00.00,0:00:01.00,{style},A{''.join(sorted(chars))}\n" for style, chars in used.items())
+
+
 def fallbacks(ass_path, fontsdir):
-    """Faces libass would swap for another font (D-F2). Renders one frame of the .ass at debug log level."""
+    """Faces libass would swap for another font (D-F2). Renders one frame of probe() at debug log level."""
     import subprocess
-    r = subprocess.run(["ffmpeg", "-v", "debug", "-f", "lavfi", "-i", "color=c=black:s=1080x1920:d=0.1",
-                        "-vf", f"subtitles={ass_path}:fontsdir={fontsdir}", "-frames:v", "1", "-f", "null", "-"],
-                       capture_output=True, text=True)
-    out = []
-    for want, got in re.findall(r"fontselect: \((.+?), \d+, \d+\) -> [^,]+, \d+, (\S+)", r.stderr):
+    import tempfile
+    with open(ass_path, encoding="utf-8") as f, tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "probe.ass")
+        with open(p, "w", encoding="utf-8") as out_file:
+            out_file.write(probe(f.read()))
+        r = subprocess.run(["ffmpeg", "-v", "debug", "-f", "lavfi", "-i", "color=c=black:s=1080x1920:d=0.1",
+                            "-vf", f"subtitles={p}:fontsdir={fontsdir}", "-frames:v", "1", "-f", "null", "-"],
+                           capture_output=True, text=True)
+    out = [f"no installed font has the character {chr(int(c, 16))} (D-F2)"
+           for c in re.findall(r"failed to find any fallback with glyph 0x([0-9A-Fa-f]+)", r.stderr)]
+    if re.search(r"-> [^,]+, \d+, Unifont", r.stderr):
+        out.append("an emoji would render in blocky pixels: only the bitmap font Unifont has it here; use another emoji (D-F2)")
+    first = {}  # a face's later lines are only the font libass borrows an emoji from
+    for face, want, got in re.findall(r"fontselect: (\((.+?), \d+, \d+\)) -> [^,]+, \d+, (\S+)", r.stderr):
+        first.setdefault(face, (want, got))
+    for want, got in first.values():
         key = lambda x: re.sub(r"[^a-z0-9]", "", x.lower())
         if not key(got).startswith(key(want)):
             out.append(f"font {want!r} not found, libass used {got!r} (D-F2; run design_rules.py install)")
@@ -156,6 +181,10 @@ def install(dest):
 
 def main(argv):
     if len(argv) >= 3 and argv[1] == "check":
+        alias = next((a for a in ALIASES if argv[2].lower().startswith(a.lower())), None)
+        if alias:
+            print(f"write {ALIASES[alias]!r}; libass reads the Windows font name")
+            return 1
         fam, state = family(argv[2])
         print({"ok": f"ok: {fam} ({FONTS.get(fam, ('',))[0]})", "blocked": f"blocked: {BLOCKED.get(fam)}",
                None: f"unknown: not in {sorted(FONTS)}"}[state])

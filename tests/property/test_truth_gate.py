@@ -7,16 +7,13 @@ The replay fixture is the live Ads record of 13 Dec 10:39 PM ET that carded paus
 on tracker CPBC while Callix showed 9, 16 and 14 bookings where the tracker had 1, 5 and 4.
 """
 import copy
-import datetime as dt
 import json
 import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
+from property import ROOT  # noqa: E402
 import ads_head as ah  # noqa: E402
 import show_head as sh  # noqa: E402
 import truth_gate as tg  # noqa: E402
@@ -155,7 +152,6 @@ class Properties(unittest.TestCase):
         self.assertEqual(v["hq_cards"], [])
 
 
-
 class ReviewFixes(unittest.TestCase):
     """Opus review of PR 62 (14 Dec): no tolerance on a row, strict cash, missing 7d counts, held cross-head cards."""
 
@@ -197,6 +193,3 @@ class ReviewFixes(unittest.TestCase):
         v = ah.decide(inp)
         held = {h["id"] for h in v["held"]}
         self.assertFalse([h for h in v["handoff"] if h["id"] in held], v["handoff"])
-
-if __name__ == "__main__":
-    unittest.main()

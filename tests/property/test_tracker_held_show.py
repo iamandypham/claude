@@ -3,21 +3,16 @@
 Show head, 21 Dec 2026: "a held demo loses its show when the follow-up is made by moving the event". The closer moves the
 same Calendly event to book the follow-up; the sync then wrote the new date and 'pending', so the show was lost.
 """
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "tests"))
 import n8n_node  # noqa: E402
 
 WF = "GQvBxNetZZm9cLi0"
 TAB = "Tracker (per booking)"
 NOW = 1797886800000  # 21 Dec 2026, 4:00 PM ET
 EM = "zztest@example.com"
-needs_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
 
 
 def row(call, outcome="pending", moves=0, note="", email=EM):
@@ -42,7 +37,6 @@ def run(rows, meetings=(), data=(), dry=False):
     if dry:
         inp["planned"] = list(data)
     out = n8n_node.run(n8n_node.code(WF, "Held call keeps show"), nodes, input_items=[inp], now_ms=NOW)[0]
-    out = out.get("json", out)
     target = out["planned"] if dry else out["body"]["data"]
     return {d["range"].split("!")[1]: d["values"][0] for d in target}, out
 
@@ -50,7 +44,7 @@ def run(rows, meetings=(), data=(), dry=False):
 MOVE = write("H27:J27", "2026-12-22", 1, "pending")
 
 
-@needs_node
+@n8n_node.needs_node
 class HeldCallKeepsShow(unittest.TestCase):
     def test_held_call_moved_as_follow_up_stays_showed(self):
         w, out = run([row("2026-12-21")], [recording("2026-12-21", 45)], [MOVE])
@@ -106,7 +100,3 @@ class HeldCallKeepsShow(unittest.TestCase):
             self.assertGreaterEqual(mins, 12)
             again, _ = run([row(call, "showed")], meetings, [other] + ([planned] if planned == MOVE else []))
             self.assertEqual(again, {"C99": ["Meta direct"]})
-
-
-if __name__ == "__main__":
-    unittest.main()

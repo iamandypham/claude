@@ -4,26 +4,18 @@ Our Calendly bridge deletes the GHL appointment on a cancel, so the cleaner (GHL
 those leads still got "hey, hopping on the call now" (21 Dec 2026, two leads). It now reads the cancels from Calendly and
 clears a lead only when no other call is coming: moves, a second booking, a GHL appointment or an incomplete read keep them.
 """
-import datetime as dt
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import n8n_node  # noqa: E402
+from n8n_node import iso  # noqa: E402
 
 WF = "qjUo7nbZ0ougKRuc"
 NOW = 1_798_000_000_000
 H = 3_600_000
 DFY = "https://api.calendly.com/event_types/d075ce07-7d5a-418b-9cca-c47e5733db3e"
 ONE = "https://api.calendly.com/event_types/e2141bcd-b6b8-4e74-9776-532e0f829ca8"
-needs_node = unittest.skipUnless(n8n_node.node_available(), "node.js not installed")
-
-
-def iso(ms):
-    return dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def event(n, status, hours, etype=DFY, reason=None):
@@ -57,7 +49,7 @@ hours = st.integers(-300, 300)
 A = "a@lead.test"
 
 
-@needs_node
+@n8n_node.needs_node
 class CancelledDemoLeavesTheWorkflow(unittest.TestCase):
     @settings(max_examples=80, deadline=None)
     @given(hours)
@@ -117,7 +109,3 @@ class CancelledDemoLeavesTheWorkflow(unittest.TestCase):
         ghl = [{"id": "p", "contactId": "past", "startTime": iso(NOW - 5 * H), "appointmentStatus": "confirmed"},
                {"id": "f", "contactId": "future", "startTime": iso(NOW + 5 * H), "appointmentStatus": "confirmed"}]
         self.assertEqual(cleaner([], {}, ghl_events=ghl)[0], ["past"])
-
-
-if __name__ == "__main__":
-    unittest.main()

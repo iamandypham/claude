@@ -1,16 +1,15 @@
 """The page check: opens a page like a visitor and names what breaks (Andy 24 Dec 2026: "better design")."""
 import contextlib
-import importlib.util
 import io
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-spec = importlib.util.spec_from_file_location("page_look", os.path.join(ROOT, ".claude/skills/taste-critic/scripts/page_look.py"))
-P = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(P)
+sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "taste-critic", "scripts"))
+import page_look as P  # noqa: E402
 HEAD = "<!doctype html><meta name=viewport content='width=device-width'><style>body{margin:0;font:18px sans-serif}button{height:48px;font-size:18px;background:#1d5bff;color:#fff}%s</style>"
 GOOD = HEAD % "" + "<h1>See where members leave</h1><p>Answer six questions.</p><button>Start the check</button>"
 BAD = (HEAD % ".w{width:900px}.s{font-size:11px;color:#bbb}.l{border-left:4px solid red}h1 em{color:red}.t{letter-spacing:2px;text-transform:uppercase;font-size:12px}"

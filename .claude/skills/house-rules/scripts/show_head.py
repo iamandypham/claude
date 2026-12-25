@@ -116,6 +116,19 @@ def showed_history(calls, day, back=(2, 1)):
     return [showed(window(calls, day - dt.timedelta(days=7 + k), day - dt.timedelta(days=k))) for k in back]
 
 
+def _card_keys(run_dir):
+    try:
+        with open(os.path.join(run_dir, "verdict.json")) as f:
+            return [c.get("key") for c in json.load(f).get("hq_cards") or []]
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def joint_asked(inp, key):
+    """SW-JOINT: an earlier run already asked for this week's card; once answered it is no longer in open_cards."""
+    return inp.get("_head") == "show" and any(key in k for k in swarm.volume_history(RUNS_DIR, inp["date"], _card_keys, 7))
+
+
 def decide(inp):
     day = dt.date.fromisoformat(inp["date"])
     calls = inp.get("calls", [])
@@ -152,10 +165,8 @@ def decide(inp):
                            "name": swarm.card_name("show-head", "ads-head", key,
                                                    f"{name} shows {r:.0%} on {n} decided calls (14d); judge it on "
                                                    "cost per showed call")})
-    unknown = [c for c in window(calls, day - dt.timedelta(days=14), day)
-               if ads_math.outcome_class(c.get("outcome")) == "unknown"]
-    if unknown:
-        flags.append(f"SH-UNKNOWN: {len(unknown)} past calls in 14d have no outcome; mark them")
+    if n_unknown:
+        flags.append(f"SH-UNKNOWN: {n_unknown} past calls in 14d have no outcome; mark them")
     showed_7d, cash_7d = showed(last7), inp.get("cash_7d")
     if showed_7d < swarm.SHOWED_GOAL_7D:
         flags.append(f"SH-VOLUME: {showed_7d} showed calls in 7d, goal {swarm.SHOWED_GOAL_7D}")
@@ -183,7 +194,7 @@ def decide(inp):
     if joint and hold:
         # Review 14 Dec: the joint card reads tracker CPBC; on untrusted data it is held like every other move.
         held.append({"rule": "SW-JOINT", "key": joint["key"], "held_because": hold})
-    elif joint:
+    elif joint and not joint_asked(inp, joint["key"]):
         wanted.append(joint)
     n7 = len(decided(last7))
     andy = (rate is not None and rate < swarm.SHOW_GOAL and n7 >= ANDY_MIN_DECIDED
@@ -266,17 +277,18 @@ def pm_problems(pm, want_day=None):
 
 def pm_summary(pm):
     """SH-PM breakdown: outcome counts, SR-2 show rate, show rate of held calls, and splits by set, cause, lead-time
-    band, reply after booking and cancel owner. Moved and pending calls are listed, never counted as decided."""
+    band, reply after booking and cancel owner. A moved call counts as cancelled in every rate (SR-2, head
+    rules section 4); pending calls are listed, never counted."""
     calls = [c for c in pm.get("calls", []) if isinstance(c, dict)]
     count = {o: sum(c.get("outcome") == o for c in calls) for o in PM_OUTCOMES}
-    s, n, x = count["showed"], count["no-show"], count["cancelled"]
+    s, n, x = count["showed"], count["no-show"], count["cancelled"] + count["moved"]
 
     def split(key):
         groups = {}
         for c in calls:
-            if c.get("outcome") in ("showed", "no-show", "cancelled"):
+            if c.get("outcome") in ("showed", "no-show", "cancelled", "moved"):
                 g = groups.setdefault(str(key(c)), {"showed": 0, "no-show": 0, "cancelled": 0})
-                g[c["outcome"]] += 1
+                g["cancelled" if c["outcome"] == "moved" else c["outcome"]] += 1
         for g in groups.values():
             held = g["showed"] + g["no-show"]
             g["show_rate"] = round(g["showed"] / (held + g["cancelled"]), 4)
@@ -289,19 +301,19 @@ def pm_summary(pm):
         if c.get("outcome") == "cancelled" and c.get("cancel_source") in PM_CANCEL_SOURCES:
             owner[PM_CANCEL_SOURCES[c["cancel_source"]]] += 1
     flags = []
-    silent = [c.get("lead", "?") for c in calls if c.get("outcome") == "no-show" and c.get("replied_after_booking") is False]
+    silent = [str(c.get("lead") or "?") for c in calls if c.get("outcome") == "no-show" and c.get("replied_after_booking") is False]
     if silent:
         flags.append(f"SH-PM-SILENT: {len(silent)} no-show(s) never replied after booking ({', '.join(silent)}): "
                      "confirm-or-release is the lever")
-    ours = [c.get("lead", "?") for c in missed if c.get("cause_code") in ("time_mixup", "closer_late")
+    ours = [str(c.get("lead") or "?") for c in missed if c.get("cause_code") in ("time_mixup", "closer_late")
             or c.get("cancel_source") == "our_error"]
     if ours:
         flags.append(f"SH-PM-OURS: {len(ours)} miss(es) were our own error ({', '.join(ours)})")
-    far = [c.get("lead", "?") for c in missed if isinstance(c.get("booked_hours_ahead"), (int, float))
+    far = [str(c.get("lead") or "?") for c in missed if isinstance(c.get("booked_hours_ahead"), (int, float))
            and c["booked_hours_ahead"] >= 72]
     if far:
         flags.append(f"SH-PM-WINDOW: {len(far)} miss(es) booked 72h+ ahead ({', '.join(far)})")
-    nofit = [c.get("lead", "?") for c in missed if c.get("cause_code") in ("not_fit", "under_5k")]
+    nofit = [str(c.get("lead") or "?") for c in missed if c.get("cause_code") in ("not_fit", "under_5k")]
     if nofit:
         flags.append(f"SH-PM-FIT: {len(nofit)} miss(es) should not have been on the calendar ({', '.join(nofit)})")
     if count["pending"]:
@@ -310,7 +322,7 @@ def pm_summary(pm):
         "day": pm.get("day"), "counts": count,
         "show_rate": None if s + n + x == 0 else round(s / (s + n + x), 4),
         "held_show_rate": None if s + n == 0 else round(s / (s + n), 4),
-        "by_set": split(lambda c: c.get("set")), "by_cause": split(lambda c: c.get("cause_code") or "showed"),
+        "by_set": split(lambda c: c.get("set")), "by_cause": split(lambda c: c.get("cause_code") or c["outcome"]),
         "by_lead_time": split(lambda c: _band(c["booked_hours_ahead"])
                               if isinstance(c.get("booked_hours_ahead"), (int, float)) else "unknown"),
         "by_reply": split(lambda c: "replied" if c.get("replied_after_booking") else "silent"),
@@ -324,20 +336,17 @@ def main(argv):
         return 2
     with open(argv[2]) as f:
         data = json.load(f)
-    if argv[1] == "postmortem":
-        summary = pm_summary(data)
-        out = json.dumps(summary, indent=1)
-        if len(argv) > 3:
-            with open(argv[3], "w") as f:
-                f.write(out + "\n")
-        print(out)
-        return 1 if summary["problems"] else 0
-    out = json.dumps(decide(data), indent=1)
+    pm = argv[1] == "postmortem"
+    if pm and (not isinstance(data, dict) or not isinstance(data.get("calls"), list)):
+        print(pm_problems(data)[0])
+        return 1
+    result = pm_summary(data) if pm else decide(data)
+    out = json.dumps(result, indent=1)
     if len(argv) > 3:
         with open(argv[3], "w") as f:
             f.write(out + "\n")
     print(out)
-    return 0
+    return 1 if pm and result["problems"] else 0
 
 
 if __name__ == "__main__":

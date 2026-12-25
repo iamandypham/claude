@@ -1,14 +1,9 @@
 """COPY-REF (dreaming 200, Andy 11 Dec 2026): a copy of a reference (ad or page) is only shown after a measured
 compare, picture and sound, with every mismatch fixed or named. Evals F-054, F-055, F-056."""
-import os
-import sys
 import unittest
 
 from hypothesis import given, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "claude-editor", "scripts"))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import page_compare  # noqa: E402
 import ref_compare  # noqa: E402
 from check_render import ref_gate  # noqa: E402
@@ -66,7 +61,3 @@ class Page(unittest.TestCase):
 
     def test_missing_block_fails(self):
         self.assertTrue(page_compare.compare({}, {"vsl": {"width_pct": 50, "font_px": 40, "height_px": 100, "top_px": 0}}))
-
-
-if __name__ == "__main__":
-    unittest.main()

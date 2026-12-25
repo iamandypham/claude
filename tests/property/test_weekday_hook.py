@@ -1,14 +1,10 @@
 """Property tests for the weekday hook (.claude/hooks/weekday_check.py): fixes F-001 and F-011
 ("October 10th is Saturday, bro"; 13/20/27 Oct labelled Mondays)."""
 import datetime as dt
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "hooks"))
 import weekday_check as wc  # noqa: E402
 
 DAY_NAMES = [["Mon", "Monday"], ["Tue", "Tues", "Tuesday"], ["Wed", "Wednesday"], ["Thu", "Thurs", "Thursday"],
@@ -46,7 +42,3 @@ class WeekdayHook(unittest.TestCase):
         wrong = data.draw(written(d, (d.weekday() + 1) % 7))
         for wrapped in ('"%s"' % wrong, "`%s`" % wrong, "~~%s~~" % wrong, "> %s" % wrong):
             self.assertEqual(wc.problems(wrapped, d), [], wrapped)
-
-
-if __name__ == "__main__":
-    unittest.main()

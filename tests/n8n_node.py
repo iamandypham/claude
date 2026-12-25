@@ -1,9 +1,11 @@
 """Run a Code node copied from n8n (tests/fixtures/n8n/<workflow>.json) through node.js."""
 import atexit
+import datetime as dt
 import json
 import os
 import shutil
 import subprocess
+import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.join(HERE, "fixtures", "n8n")
@@ -20,6 +22,11 @@ def node_available():
     return shutil.which("node") is not None
 
 
+def iso(ms, frac=""):
+    """Unix ms as UTC text; pass frac=".000" for the services that send milliseconds."""
+    return dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S") + frac + "Z"
+
+
 def fixture(workflow_id):
     with open(os.path.join(FIX, workflow_id + ".json")) as f:
         return json.load(f)
@@ -31,6 +38,10 @@ def code(workflow_id, node_name):
 
 def luxon_available():
     return os.path.isdir(os.path.join(HERE, "node_modules", "luxon"))
+
+
+needs_node = unittest.skipUnless(node_available(), "node.js not installed")
+needs_luxon = unittest.skipUnless(node_available() and luxon_available(), "node.js or luxon missing: npm install --prefix tests")
 
 
 def run(js, nodes=None, input_items=None, now_ms=None, static=None, execution=None, full=False):

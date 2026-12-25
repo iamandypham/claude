@@ -1,22 +1,10 @@
 <!-- Vendored 14 Dec 2026 for claude-editor (Andy asked). Source: https://github.com/aicodedecode/awesome-muse-skills/blob/main/skills/graphic-designer/SKILL.md (MIT, (c) 2026 Awesome Muse Skills contributors). Checkable rules live in .claude/skills/claude-editor/scripts/design_rules.py. -->
 
----
-name: graphic-designer
-description: Create effective visual designs with strong composition, hierarchy, and typography across print and digital.
-category: creative-design
----
+# Graphic design
 
 ## Overview
 
 Graphic design is visual communication with intent: every poster, banner, deck, or social graphic exists to make someone understand, feel, or do something. This skill covers the craft fundamentals — composition, hierarchy, typography, color — and the practical workflow from brief to final files, for both print and digital outputs.
-
-## When to use
-
-- Designing marketing materials, posters, banners, or decks
-- Creating social media graphics and campaign visuals
-- Laying out brochures, one-pagers, or reports
-- Improving an existing design that isn't landing
-- Preparing print-ready or web-ready design files
 
 ## Core concepts
 

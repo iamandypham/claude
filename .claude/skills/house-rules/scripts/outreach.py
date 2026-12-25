@@ -6,11 +6,13 @@ Buyers are matched by email, phone AND name (Callix payments miss some buyers; C
 
 OB1 (dreaming 259, Andy "all" 22 Dec): hook OB1 blocks a bulk lead send unless this check passed for the people in it.
 usage: outreach.py check CONTACTS.json BUYERS.json RESULT.json
-  CONTACTS  list, or {"contacts": [...]}: id (or contactId), email, phone, name, tags, dnd, stage, appointments (ISO dates).
-            Read them live from GHL the same day. A row without tags or dnd is held: it was never checked.
+  CONTACTS  list, or {"contacts": [...]}: id (or contactId), email, phone, name, tags, dnd, dndSettings, stage, appointments (ISO dates).
+            Read them live from GHL the same day. A row missing name, tags, dnd, dndSettings, stage or appointments is held:
+            it was never checked. Read and empty is fine ("", [] or {}).
   BUYERS    list of {source, email, phone, name}. source is "cs_dashboard" (CS Dashboard Clients tab) or "payments"
             (Callix linked + unlinked). Both sources are required, at least 10 rows each.
   RESULT    where to write who may be sent to and who is held, with reasons. Lead data: never inside this repo.
+            Texts off only: held by id and phone, on "send" with the email alone (Andy 16 Dec: a STOP never stops email).
 Use full literal paths, so the hook can find RESULT.
 """
 import datetime as dt
@@ -18,13 +20,19 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from zoneinfo import ZoneInfo
 
 SUPPRESS_TAGS = {"unsubscribed", "reactivation-do-not-send", "blast-suppress", "suppress-optout-dnd",
                  "suppress-negative-reply", "do-not-contact", "bf-gmail-stop", "jay-remove-from-blasts",
-                 "blast-exclude-hiring", "setter-dq"}  # hiring + setter-dq: 3 job applicants got the 21 Dec Christmas text
-CUSTOMER_TAGS = {"customer-dfy", "closed-dfy", "customer-lt", "blast-exclude-customer"}
+                 "blast-exclude-hiring", "setter-dq",
+                 "do-not-sms", "dnc", "spam-complaint", "andy-no-outbound", "smsvid-optout",
+                 "crm-react-blast-negative"}  # hiring + setter-dq: 3 job applicants got the 21 Dec Christmas text
+TEXT_STOP_TAGS = {"sms-stop", "dialer-off"}  # what the reply opt-out writes for a booked lead's STOP
+CUSTOMER_TAGS = {"customer-dfy", "customer dfy", "closed-dfy", "customer-lt", "blast-exclude-customer", "software-client",
+                 "client", "customer"}
 WON_STAGES = {"won"}
+TEXTS_OFF = "texts off"
 
 
 def norm_email(e):
@@ -32,12 +40,14 @@ def norm_email(e):
 
 
 def norm_phone(p):
-    d = re.sub(r"\D", "", p or "")
+    s = re.sub(r"\.0$", "", str(p or ""))  # a sheet export can give 15551234567.0
+    d = re.sub(r"\D", "", re.sub(r"(?i)(?<=\d)[\s,;.(/-]*(ext|x|#).*", "", s))
     return d[-10:] if len(d) >= 10 else ""
 
 
 def norm_name(n):
-    w = re.sub(r"[^a-z0-9 ]", " ", (n or "").casefold()).split()
+    n = "".join(c for c in unicodedata.normalize("NFKD", n or "") if not unicodedata.combining(c))
+    w = re.sub(r"[^a-z0-9 ]", " ", n.casefold()).split()
     return " ".join(w) if len(w) >= 2 else ""  # a first name alone is too weak to match a buyer
 
 
@@ -54,13 +64,18 @@ def buyer_index(buyers):
 
 def exclusion_reasons(contact, buyers_idx, today):
     """Every reason this contact must not be messaged; empty list = OK to send.
-    contact: email, phone, name, tags (list), dnd (bool), stage (GHL opportunity stage), appointments (ISO dates)."""
+    contact: email, phone, name, tags (list), dnd (bool), dndSettings (GHL, per channel), stage (GHL opportunity stage),
+    appointments (ISO dates)."""
     why = []
     tags = {str(t).strip().lower() for t in contact.get("tags") or []}
     if tags & SUPPRESS_TAGS:
         why.append("suppression tag: " + ", ".join(sorted(tags & SUPPRESS_TAGS)))
-    if contact.get("dnd") is True:
+    off = {k.lower() for k, v in (contact.get("dndSettings") or {}).items()
+           if str((v or {}).get("status")).lower() in ("active", "permanent")}
+    if contact.get("dnd") is True or off & {"all", "email"}:
         why.append("dnd")
+    if tags & TEXT_STOP_TAGS or off & {"sms", "imessage"}:
+        why.append(TEXTS_OFF)
     if tags & CUSTOMER_TAGS:
         why.append("customer tag: " + ", ".join(sorted(tags & CUSTOMER_TAGS)))
     if str(contact.get("stage") or "").strip().lower() in WON_STAGES:
@@ -73,15 +88,6 @@ def exclusion_reasons(contact, buyers_idx, today):
             why.append("has a booked call")  # never message anyone with a booked call
             break
     return why
-
-
-def split(contacts, buyers, today):
-    idx = buyer_index(buyers)
-    send, held = [], []
-    for c in contacts:
-        r = exclusion_reasons(c, idx, today)
-        (held if r else send).append((c, r))
-    return [c for c, _ in send], held
 
 
 BUYER_SOURCES = ("cs_dashboard", "payments")
@@ -101,8 +107,13 @@ def check(contacts, buyers, now):
         why = exclusion_reasons(c, idx, today)
         if not isinstance(c.get("tags"), list) or not isinstance(c.get("dnd"), bool):
             why.append("tags or dnd not read")
+        if not isinstance(c.get("dndSettings"), dict) or not isinstance(c.get("appointments"), list) or not {"stage", "name"} <= c.keys():
+            why.append("dndSettings, appointments, stage or name not read")
         if not any(row.values()):
             why.append("no id, email or phone")
+        if why == [TEXTS_OFF] and row["email"]:
+            send.append({"id": "", "email": row["email"], "phone": ""})
+            row["email"] = ""
         (held if why else send).append(dict(row, reasons=why) if why else row)
     return {"rule": "OB1", "checked_at": now.isoformat(), "buyers": counts, "send": send, "held": held}
 

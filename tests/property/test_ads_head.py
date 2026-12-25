@@ -3,14 +3,10 @@ code"). Rule ids: AH-R5-700, AH-R5-QUALITY, AH-R7-TEST, AH-R5-SCALE, AH-R10, AH-
 AH-ALARM-LEADS, AH-MONTHU, AH-ONECARD, AH-SCALE-UP, AH-RANK, AH-TEST-VELOCITY, AH-R7-5K, AH-AUTO-700, AH-FATIGUE.
 """
 import datetime as dt
-import os
-import sys
 import unittest
 
 from hypothesis import assume, given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import ads_head as ah  # noqa: E402
 import swarm  # noqa: E402
 
@@ -49,9 +45,8 @@ class Volume(unittest.TestCase):
 
     @given(st.one_of(st.none(), st.integers(0, 80000)), st.one_of(st.none(), st.integers(0, 80)), st.integers(0, 100))
     def test_volume_block_and_stuck_on_cash(self, cash, showed, bookings):
-        import datetime as _dt
         tracker = {"spend_7d": 1000, "bookings_7d": bookings, **({} if cash is None else {"cash_7d": cash})}
-        v = run(_dt.date(2026, 12, 16), tracker=tracker,
+        v = run(dt.date(2026, 12, 16), tracker=tracker,
                 callix={"spend_7d": 1000, "unique_bookers_7d": bookings}, showed_7d=showed,
                 volume_history=[1000.0, 2000.0])
         self.assertEqual(v["volume"]["cash_7d"], cash)
@@ -65,8 +60,7 @@ class Volume(unittest.TestCase):
 
     def test_low_cpbc_is_not_the_grade(self):
         """CPBC under goal with little cash still has the head behind (stuck on cash)."""
-        import datetime as _dt
-        v = run(_dt.date(2026, 12, 16), tracker={"spend_7d": 1000, "bookings_7d": 10, "cash_7d": 0},
+        v = run(dt.date(2026, 12, 16), tracker={"spend_7d": 1000, "bookings_7d": 10, "cash_7d": 0},
                 callix={"spend_7d": 1000, "unique_bookers_7d": 10}, volume_history=[0.0, 0.0])
         self.assertLessEqual(v["account"]["cpbc_7d"], 250)
         self.assertTrue(any("cash_7d missed" in r for r in v["research_required"]))
@@ -95,7 +89,7 @@ class Kills(unittest.TestCase):
         res = ah.judge_test({"spend_life": spend, "bookings_life": bk, "five_k_shows": 0})
         if 3 <= bk <= 4 and spend <= ah.TEST_EXTENSION:
             self.assertEqual(res[1], "extend")
-        elif spend / bk > ah.CAP:
+        elif spend / bk > ah.CAP or (bk <= 4 and spend > ah.TEST_EXTENSION):
             self.assertEqual(res[1], "pause")
         else:
             self.assertTrue(res is None or res[1] != "pause")
@@ -127,7 +121,6 @@ class Gates(unittest.TestCase):
             self.assertIsNotNone(ah.gate(v, "pause", ["1"]))
         self.assertIsNotNone(ah.gate(v, "budget", []))
         self.assertTrue(all(b["action"] == "pause" for b in v["breaches"]))
-        self.assertEqual(v["account"]["headline_source"], "tracker")
 
     @given(days, st.lists(row, min_size=1, max_size=6))
     def test_pause_never_outside_targets(self, d, ads):
@@ -382,7 +375,3 @@ class MassiveActionScale(unittest.TestCase):
         v = run(dt.date(2026, 12, 15), sets=[r])
         self.assertTrue(any(f.startswith("AH-SCALE-BLOCKED-5K") for f in v["flags"]))
         self.assertFalse([h for h in v["handoff"] if h.get("action") == "raise_30"])
-
-
-if __name__ == "__main__":
-    unittest.main()

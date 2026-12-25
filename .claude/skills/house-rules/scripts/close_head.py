@@ -8,7 +8,7 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
               PAID_MIN ($2K) or more by that prospect after the call. Callix call stage never counts (late payers stay
               no_close; avatar audit 3 Dec).
   CH-RATE     close rate on held calls dated in the WINDOW days before the run date, overall, per closer and per lead
-              tier ("clean" = none of the 4 red flags of close-model-dec11, "flagged" = any), plus the 30 days before.
+              tier ("clean" = none of the 4 red flags of close-model-dec11, "flagged" = any, "ungraded" = no grade), plus the 30 days before.
   CH-GRADE    shared grade (review 14 Dec): cash per booked call (cash from calls in the window / booked calls in the
               window) and cash per held call; implied cash ROAS = show x close x cash per deal / CPBC, now and at the
               14% and 20% marks.
@@ -19,7 +19,7 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
   CH-COVER    recorded share of held calls per closer (14 days). A closer under COVER_MIN with 3+ held calls = a
               [Close→Data] card: those calls are invisible to grading (Jay's notetaker missed 83 meetings).
   CH-NEAR     near-miss = closable (showed, trading fit, money stated before price; timing is an objection, CH-CLOSABLE), unpaid, call within
-              NEAR_DAYS, not marked final no, and no recorded follow-up call. Listed with its stopper. Re-close messages
+              NEAR_DAYS, not marked final no, and the person paid no $2K+ on any call (unpaid_fit). Listed with its stopper. Re-close messages
               are never sent by the head: they go in the sales team's 9:55 AM ET reminder (CH-REMIND).
   CH-LEVERS   per closer, on closable calls in the window (20+, SW-SAMPLE): rate of each lever from the deep dive and Dec read:
               objection isolated, pitch tied to discovery, link or deposit live on the call, decider on the call, and
@@ -29,7 +29,7 @@ Evidence behind each rule: close-rate deep dive 9 Dec, closer ranking 9 Dec, Cal
               calls only); under RUBRIC_MIN on 20+ graded calls joins that closer's coaching draft.
   CH-DECIDER  decider absent on 30%+ of closable unpaid calls (20+) = a [Close→Show] card: confirm the decider
               attends at confirmation (Show owns pre-call messages).
-  CH-FIT      qualified share (held calls with no red flag) under the 70% KPI on 30+ held calls = a [Close→Ads] card.
+  CH-FIT      qualified share (graded held calls with no red flag) under the 70% KPI on 30+ held calls = a [Close→Ads] card.
   CH-DECIDE   open decisions 7+ days old = MORNING ASK lines (the $1K deposit was decided 19 Dec: rule RIF-DEPOSIT).
   CH-INPUT    every call must say showed (true/false) and every call with cash of $2K+ must carry a payment_id
               (Callix / Whop / Stripe); otherwise check() refuses the input (audit 14 Dec: a missing field inflated
@@ -109,7 +109,7 @@ OPERATOR_LEVER = "shown_agreement"  # only on $20K+/mo operator calls
 # Fields the n8n builder owns in each call of the stamped close record (CH-TRUTH): a grade can never change these.
 BUILDER_CALL_KEYS = frozenset({"call_id", "call_date", "showed", "closer", "recorded", "callix_call_id", "cash",
                                "payment_id", "payment_ids", "followup_recorded", "prospect_matched", "rubric_score",
-                               "recorded_via", "fathom_recording_id"})  # CR-FATHOM (16 Dec): Fathom-only calls count
+                               "recorded_via", "fathom_recording_id", "payer"})  # CR-FATHOM (16 Dec): Fathom-only calls count
 
 
 def merge_judgment(inp):
@@ -201,6 +201,8 @@ def rep_rates(calls):
 
 
 def tier(c):
+    if c.get("red_flags") is None:
+        return "ungraded"
     return "flagged" if c.get("red_flags") else "clean"
 
 
@@ -209,6 +211,19 @@ def closable(c):
     objection"): held + fit + able to pay. Timing, partner and trust are objections (the stopper), never
     disqualifiers, so wants_now is not read here."""
     return bool(c.get("showed") is True and c.get("fit") and c.get("money_stated"))
+
+
+def unpaid_fit(c):
+    """CH-NEAR / CH-TRACK: belongs on the re-close list. "payer" (builder) = this person paid $2K+ on any call; a record
+    without it can't rule out a payment on a later call, so a followed-up call stays off."""
+    return closable(c) and matched(c) and not is_paid(c) and not c.get("final_no") \
+        and not c.get("payer", c.get("followup_recorded"))
+
+
+def stopper(c):
+    if float(c.get("cash") or 0.0) > 0:  # on the list = under PAID_MIN
+        return f"deposit ${float(c['cash']):,.0f} paid, balance open"
+    return c.get("stopper") or "unknown"
 
 
 def by(calls, key):
@@ -226,19 +241,23 @@ def implied_roas(show, close, cash_per_deal, cpbc):
 
 def projection_reclose(n, cash_per_deal):
     deals = n * RECLOSE_RATE
+    basis = ""
+    if cash_per_deal is None:
+        cash_per_deal = swarm.KPIS["close-head"]["cash_per_deal"][0]
+        basis = f"; no deal in {WINDOW} days, so cash per deal is the ${cash_per_deal:,.0f} goal"
     return {"metric": "cash from near-misses", "short": f"+{deals:.1f} deals / ~${deals * cash_per_deal:,.0f} in 7 days",
             "long": f"+{deals * 1.5:.1f} deals / ~${deals * 1.5 * cash_per_deal:,.0f} in 30 days", "horizon_days": 30,
             "confidence": "low",
             "because": f"{n} closable calls said yes to the fit but never paid; a dated re-close usually recovers some "
-                       f"(estimate {RECLOSE_RATE:.0%}, no measured base yet)"}
+                       f"(estimate {RECLOSE_RATE:.0%}, no measured base yet){basis}"}
 
 
-def projection_coach(closer, lever, now, held_30d):
+def projection_coach(closer, now, because, held_30d):
     lift = 0.02
-    return {"metric": f"close rate ({closer})", "short": f"{now:.0%} lever rate; close rate flat in 7 days (coaching lag)",
+    return {"metric": f"close rate ({closer})", "short": f"{now}; close rate flat in 7 days (coaching lag)",
             "long": f"+{lift:.0%} close rate over 30 days (~{held_30d * lift:.1f} more deals)", "horizon_days": 30,
             "confidence": "low",
-            "because": f"{lever} separated buyers from non-buyers in the 9 Dec deep dive and 10 Dec read"}
+            "because": because}
 
 
 def cash_of(calls):
@@ -391,22 +410,21 @@ def decide(inp):
     near = []
     for c in calls:
         age = (day - d(c["call_date"])).days
-        if 0 <= age <= NEAR_DAYS and closable(c) and matched(c) and not is_paid(c) and not c.get("final_no") \
-                and not c.get("followup_recorded"):
+        if 0 <= age <= NEAR_DAYS and unpaid_fit(c):
             near.append({"call_id": c.get("call_id"), "call_date": c["call_date"], "closer": c.get("closer"),
-                         "stopper": c.get("stopper") or "unknown", "followup_dated": bool(c.get("followup_dated"))})
+                         "stopper": stopper(c), "followup_dated": bool(c.get("followup_dated"))})
     # CH-TRACK: an unpaid good-fit call of any age goes on the list, not only the last NEAR_DAYS (18 were lost, 24 Dec)
-    older = [{"call_id": c.get("call_id"), "call_date": c["call_date"], "closer": c.get("closer"), "stopper": c.get("stopper") or "unknown"}
-             for c in calls if (day - d(c["call_date"])).days > NEAR_DAYS and closable(c) and matched(c) and not is_paid(c)
-             and not c.get("final_no")]
+    older = [{"call_id": c.get("call_id"), "call_date": c["call_date"], "closer": c.get("closer"), "stopper": stopper(c)}
+             for c in calls if (day - d(c["call_date"])).days > NEAR_DAYS and unpaid_fit(c)]
     near.sort(key=lambda x: x["call_date"], reverse=True)
     older.sort(key=lambda x: x["call_date"], reverse=True)
     if near:
         moves.append({"move": "re-close drafts", "gated": False, "n": len(near),
-                      "projection": projection_reclose(len(near), cpd or 0.0)})
+                      "projection": projection_reclose(len(near), cpd)})
 
     # CH-LEVERS + CH-RUBRIC (coaching drafts, never sent by the head)
-    levers = {}
+    levers, first = {}, {}  # first: a closer's first weak spot = (rate now, why) for the forecast
+    evidence = "{} separated buyers from non-buyers in the 9 Dec deep dive and 10 Dec read"
     for name, cs in by([c for c in hw if closable(c)], lambda c: c.get("closer") or "unknown").items():
         row = {"closable": len(cs)}
         for lv in LEVERS:
@@ -414,10 +432,12 @@ def decide(inp):
             row[lv] = None if not seen else round(sum(bool(c[lv]) for c in seen) / len(seen), 4)
             if len(seen) >= LEVER_N and row[lv] < LEVER_MIN:
                 coaching.setdefault(name, []).append(f"{lv} {row[lv]:.0%} on {len(seen)} closable calls")
+                first.setdefault(name, (f"{row[lv]:.0%} lever rate", evidence.format(lv)))
         ops = [c for c in cs if c.get("operator_20k") and c.get(OPERATOR_LEVER) is not None]
         row[OPERATOR_LEVER] = None if not ops else round(sum(bool(c[OPERATOR_LEVER]) for c in ops) / len(ops), 4)
         if len(ops) >= LEVER_N and row[OPERATOR_LEVER] < LEVER_MIN:  # SW-SAMPLE (was any 1 call)
             coaching.setdefault(name, []).append(f"{OPERATOR_LEVER} {row[OPERATOR_LEVER]:.0%} on {len(ops)} $20K+ operator calls")
+            first.setdefault(name, (f"{row[OPERATOR_LEVER]:.0%} lever rate", evidence.format(OPERATOR_LEVER)))
         levers[name] = row
     rubric = {}
     for name, cs in by(hw, lambda c: c.get("closer") or "unknown").items():
@@ -425,6 +445,8 @@ def decide(inp):
         rubric[name] = {"graded": len(g), "avg": round(sum(g) / len(g), 1) if g else None}
         if len(g) >= LEVER_N and sum(g) / len(g) < RUBRIC_MIN:
             coaching.setdefault(name, []).append(f"pre-price rubric avg {sum(g) / len(g):.0f}/100 on {len(g)} calls")
+            first.setdefault(name, (f"pre-price score {sum(g) / len(g):.0f}/100",
+                                    f"the score is under {RUBRIC_MIN:.0f}/100; the lift is an estimate, no measured base yet"))
     held_moves = []
     for name in list(coaching):
         cov = coverage.get(name)
@@ -435,10 +457,9 @@ def decide(inp):
             del coaching[name]
     for name, items in sorted(coaching.items()):
         held_n = len([c for c in hw if (c.get("closer") or "unknown") == name])
-        first = items[0].split(" ")[0]
         asks.append(f"Coaching draft for {name} (Andy or Louis decides if and how it reaches them): " + "; ".join(items))
         moves.append({"move": f"coaching draft {name}", "gated": True,
-                      "projection": projection_coach(name, first, levers.get(name, {}).get(first) or 0.0, held_n)})
+                      "projection": projection_coach(name, *first[name], held_n)})
 
     # CH-DECIDER
     lost = [c for c in hw if matched(c) and closable(c) and not is_paid(c) and c.get("decider_on_call") is not None]
@@ -454,17 +475,18 @@ def decide(inp):
     qualified = None
     rec = [c for c in hw if c.get("recorded")]
     rec_share = len(rec) / len(hw) if hw else 0.0
-    if rec:
-        qualified = round(sum(tier(c) == "clean" for c in rec) / len(rec), 4)
-        if len(rec) >= FIT_MIN_HELD and qualified < swarm.KPIS["close-head"]["qualified_share"][0] \
+    graded = [c for c in rec if tier(c) != "ungraded"]
+    if graded:
+        qualified = round(sum(tier(c) == "clean" for c in graded) / len(graded), 4)
+        if len(graded) >= FIT_MIN_HELD and qualified < swarm.KPIS["close-head"]["qualified_share"][0] \
                 and rec_share < COVER_MIN:
             held_moves.append({"rule": "CH-PARTIAL", "closer": "all",
                                "held_because": [f"CH-FIT on {rec_share:.0%} recorded held calls (need {COVER_MIN:.0%})"]})
-        elif len(rec) >= FIT_MIN_HELD and qualified < swarm.KPIS["close-head"]["qualified_share"][0]:
+        elif len(graded) >= FIT_MIN_HELD and qualified < swarm.KPIS["close-head"]["qualified_share"][0]:
             key = f"fit-{week}"
             wanted.append({"key": key, "section": "ads-head", "from": "close-head", "to": "ads-head",
                            "name": swarm.card_name("close-head", "ads-head", key,
-                                                   f"only {qualified:.0%} of {len(hw)} held calls had no red flag (goal "
+                                                   f"only {qualified:.0%} of {len(graded)} graded held calls had no red flag (goal "
                                                    "70%); which ads bring flagged leads?")})
 
     # CH-DECIDE
@@ -499,7 +521,7 @@ def decide(inp):
         hold.append(f"CH-MATCH: builder cash is {(inp.get('freshness') or {}).get('cash', 'missing')}, not verified")
     if unmatched_share > UNMATCHED_MAX:
         hold.append(f"CH-MATCH: {len(unmatched)} of {len(hw)} held calls (30d) have no payment match")
-    if near and hold:
+    if (near or older) and hold:
         held_moves.append({"rule": "CH-REMIND", "held_because": hold})
     if hold:  # review 14 Dec: hand-offs to other heads (fit, decider) are moves too; only Data-bound cards go out
         for card in [w for w in wanted if w.get("to") != "data-head"]:
@@ -538,13 +560,39 @@ def lead_key(row):
     return "fathom-" + m.group(1) if m else str(row.get("lead_key") or "").strip()
 
 
+def deposit_only(note):
+    """CH-PAID on a "paid" note: the first amount is under PAID_MIN, or it says deposit with no amount."""
+    if note.startswith("paid in full"):
+        return False
+    m = re.search(r"\$\s?(\d[\d,]*(?:\.\d+)?)(k\b)?", note)
+    if not m:
+        return "deposit" in note
+    return float(m.group(1).replace(",", "")) * (1000 if m.group(2) else 1) < PAID_MIN
+
+
+SILENCE = re.compile(
+    r"\bghost|\bsilen(?:t|ce)\b|\bwent (?:quiet|cold|dark)\b|\bno[- ]show|\bmoney until\b"
+    r"|\bunre(?:sponsive|achable)\b|\bleft (?:\w+ )?on read\b|\bignor(?:ed|es|ing)\b|\bno (?:word|reaction)\b"
+    r"|^(?:reply|answer|response)\b(?!(?: was)?:? ?\")|\bstopped (?:reply|answer|respond)"
+    r"|\b(?:no|never|(?<!do )not|(?:did|does|has|have|is|was|wo|ca)n'?t) (?:\w+ ){0,2}"
+    r"(?:repl|answer|respon(?!sib)|pick\w* up|hear\w* back|(?:call|text|wrote|get|got)\w* back)")
+
+
+def said_no(note):
+    """CH-TRACK: a "no: <their words>" note, with no silence wording outside the quoted words."""
+    m = re.match(r"no:\s*(\S.{4,}|(?:stop|nah|nope|pass)\W*$)", re.sub("[\u201c\u201d]", '"', note).replace("\u2019", "'"))
+    return bool(m) and not SILENCE.search(re.sub(r'"[^"]*"', '""', m.group(1)))
+
+
 def lead_state(row, today):
     """CH-TRACK: (state, why) of a lead's deciding row; state is paid, no, dated or next."""
     st, note = str(row.get("status") or "").strip().lower(), str(row.get("note") or "").strip().lower()
     if st == "stopped":  # silence is not a no, and "paid" needs its payment
-        if re.match(r"paid\b", note) and re.search(r"\bpay_\w{6}|\bx57\w{8}|payment_id\s*\w{6}|\brow \d", note):
+        if re.match(r"paid\b", note) and re.search(r"\b(?:pay|pi|ch|py)_\w{6}|\bx57\w{8}|payment_id\s*\w{6}|\brow \d", note):
+            if deposit_only(note):
+                return "next", 'deposit paid, balance open: no sales text, add a "cancelled" row with note "call YYYY-MM-DD"'
             return "paid", ""
-        if re.match(r"no:\s*\S.{4,}", note) and not re.match(r"no:\s*(no )?(reply|answer|response|money until)", note):
+        if said_no(note):
             return "no", ""
         return "next", 'stopped without proof: note "paid: <payment id>" or "no: <their words>"'
     call = re.match(r"call (\d{4}-\d{2}-\d{2})", note)
@@ -561,21 +609,27 @@ def lead_state(row, today):
 
 def track(rows, today, flagged=()):
     """CH-TRACK: every tracked lead once, with a state; "next" lists clean leads first, then oldest row first."""
-    newest, final = {}, {}
+    newest, final, unproved = {}, {}, {}
+    # a call_id row with no link and a later row with the Fathom link are one lead
+    link = {str(r.get("lead_key") or "").strip(): lead_key(r) for r in rows
+            if str(r.get("lead_key") or "").strip() and lead_key(r).startswith("fathom-")}
     for r in rows:
-        k = lead_key(r)
+        k = link.get(lead_key(r), lead_key(r))
         if not k or "zztest" in (str(r.get("lead_key")) + str(r.get("who"))).lower():  # a test row can carry a call link
             continue
         if str(r.get("status") or "").strip().lower() == "stopped":
-            if k not in final or int(r["id"]) > int(final[k]["id"]):
-                final[k] = r  # paid or no is final, as in the 9:55 AM reminder
+            stops = final if lead_state(r, today)[0] in ("paid", "no") else unproved
+            if k not in stops or int(r["id"]) > int(stops[k]["id"]):
+                stops[k] = r  # a proven paid or no is final
         if k not in newest or int(r["id"]) > int(newest[k]["id"]):
             newest[k] = r
-    flagged = set(flagged)
+    flagged = {link.get(k, k) for k in flagged}
     leads = []
     for k, r in newest.items():
+        if k in unproved and str(r.get("status") or "").strip().lower() == "queued":
+            r = unproved[k]  # the 9:55 AM reminder never posts a lead with a stopped row, so this text has no date
         state, why = lead_state(final.get(k, r), today)
-        leads.append({"lead_key": k, "state": state, "why": why, "flagged": k in flagged, "row": int(r["id"]),
+        leads.append({"lead_key": k, "state": state, "why": why, "flagged": k in flagged, "row": int(newest[k]["id"]),
                       "unpaid_lead": bool(re.match(r"fathom-|[0-9a-f]{12}$", k))})  # hex = call_id, no recording
     mine = [x for x in leads if x["unpaid_lead"]]
     n = {s: sum(x["state"] == s for x in mine) for s in ("paid", "no", "dated", "next")}

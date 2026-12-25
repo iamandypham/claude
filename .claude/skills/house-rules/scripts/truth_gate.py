@@ -32,25 +32,19 @@ head to judge something on these numbers. Reading, scoreboards, status lines and
                (Callix per-ad journeys) before anything else. The Data head treats the card as its top fix.
 
 The thresholds are estimates (set 14 Dec 2026, not tuned on history); change them here with a test, never in a prompt.
-
-Usage: truth_gate.py check <inputs.json>      print the gate (blocked, reasons, coverage) for an Ads-shaped record
 """
-import json
-import sys
+import swarm
 
 HEALTH_MIN = 70          # 100 - 2 high issues (DH-SCORE); estimate
 COVER_MIN = 0.80         # tracker must credit at least 80% of Callix's per-set bookings; estimate
 ACCOUNT_GAP = 0.10       # 7d bookings / spend tolerance between tracker and Callix (same as AH-VERIFY 10%)
 UNKNOWN_MAX = 0.20       # same as AH-VERIFY-UNKNOWN20
 FRESH_KEYS = ("spend", "bookings", "meta_status")
-WINDOWS = ("14d", "life", "30d", "7d")
 
 
 def _gap(a, b):
     a, b = float(a or 0), float(b or 0)
-    if a == b:
-        return 0.0
-    return float("inf") if not max(a, b) else abs(a - b) / max(a, b)
+    return 0.0 if a == b else abs(a - b) / max(a, b)
 
 
 def coverage(sets, window="14d"):
@@ -172,21 +166,9 @@ def data_card(head, date, reasons, held, open_cards, week_key, card_name):
     ask = ("reconcile before the " + LABEL.get(head, head) + " head can move: " + "; ".join(why))[:300]
     card = {"key": key, "section": "joint", "from": head, "to": "data-head",
             "name": card_name(head, "data-head", key, ask)}
-    open_keys = set()
-    for n in open_cards or []:
-        if "] " in n and ":" in n.split("] ", 1)[1]:
-            open_keys.add(n.split("] ", 1)[1].split(":", 1)[0].strip())
-    return [] if key in open_keys else [card]
-
-
-def main(argv):
-    if len(argv) != 3 or argv[1] != "check":
-        print(__doc__.split("Usage:")[1].strip())
-        return 2
-    with open(argv[2]) as f:
-        print(json.dumps(gate(json.load(f)), indent=1))
-    return 0
+    return swarm.new_cards([card], open_cards or [])
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    print(__doc__.strip())
+    print("Library module: the head scripts and hook H4 import it.")

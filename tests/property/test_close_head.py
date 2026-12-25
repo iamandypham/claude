@@ -3,14 +3,10 @@ Rule ids: CH-PAID, CH-RATE, CH-GRADE, CH-COVER, CH-NEAR, CH-LEVERS, CH-RUBRIC, C
 CH-REMIND, CH-REPRATE, CH-RULES, CH-RULES-AUDIENCE.
 """
 import datetime as dt
-import os
-import sys
 import unittest
 
 from hypothesis import given, settings, strategies as st
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import close_head as ch  # noqa: E402
 import swarm  # noqa: E402
 
@@ -371,6 +367,8 @@ class Rules(unittest.TestCase):
         self.assertEqual((t["deposits_taken"], t["deposit_dollars"], t["malformed"]), (1, 1000.0, 1))
         self.assertEqual(t["claimed_no_record"], 2)  # b reuses pay_1, f has no record; c ("$1,000") is no claim
         self.assertEqual(v["rules_in_force"]["bad_rules"], ["RIF-X"])
+        marked = [c["call_id"] for c in v["rules_in_force"]["rules"]["RIF-DEPOSIT"]["applied_calls"] if c["deposit"]]
+        self.assertEqual(marked, ["a"])
 
     def test_future_calls_are_not_checked(self):
         c = {"call_date": "2026-12-20", "closer": "Jay", "showed": True, "cash": 0.0,
@@ -402,7 +400,3 @@ class Rules(unittest.TestCase):
         self.assertEqual((r["total"]["run"], r["total"]["missed"], r["total"]["unquoted"]), (0, 1, 1))
         late = ch.decide({"date": "2027-01-05", "calls": [c], **VERIFIED, "rules": [RULE]})
         self.assertTrue(any("RIF-DEPOSIT" in a and "kill number" in a for a in late["morning_asks"]))
-
-
-if __name__ == "__main__":
-    unittest.main()
