@@ -233,6 +233,24 @@ def passing(critic_dir=None):
     return [(p, r) for p, r in records(critic_dir) if not problems(r)]
 
 
+SHOW_GAP = 2  # dreaming 274, Andy "All" 25 Dec 2026: a draft one point under the winner needed a card just to be seen
+
+
+def showable(shas, critic_dir=None):
+    """Records covering any of these fingerprints that Andy may look at in a message though ours totals up to SHOW_GAP under the winner: an independent judge said
+    ship, and the missed total is the only problem. Never enough to publish (that takes passing())."""
+    out = []
+    for p, r in records(critic_dir):
+        if not judged(r) or not shas & set(covered(r).values()):
+            continue
+        probs = problems(r)
+        if len(probs) == 1 and probs[0].startswith("TC-BAR: ours totals"):
+            w, o = totals(r)
+            if w - o <= SHOW_GAP:
+                out.append((p, r))
+    return out
+
+
 def _entry(path):
     path = os.path.abspath(path)
     return {"path": path, "sha256": fingerprint(path)}

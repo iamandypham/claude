@@ -175,7 +175,8 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       window already works and a thread published a 24/48h cap). An n8n workflow update/publish/restore or a GHL
       workflow write is blocked while the latest message from Andy or Louis has no ask in it (no question mark, no
       ask verb like "can you", "make", "fix", "change", "yes", "go"). Confirm the ask in one line first; his reply
-      unblocks it. Sessions with no message from Andy or Louis (routines, briefs) are not affected.
+      unblocks it. "All", "both" or numbers count as a yes when Claude's last message asked which numbered items to
+      apply (picked_numbers, dreaming 273). Sessions with no message from Andy or Louis (routines, briefs) are not affected.
   SC1 SCALE takes proven ads only (dreaming 228; lesson 13 Dec 10:42 PM: 4 untested statics launched into SCALE).
       An ad create/load/swap that names a SCALE set must carry "test pass: <ad id>" (the passing test record of
       that creative); new creative goes to a TEST set.
@@ -191,7 +192,8 @@ what to do instead. Rule ids match the project instructions / Slite rulebook Pff
       Higgsfield meta_ads_write needs a passing record from taste-critic/scripts/taste_critic.py in
       /mnt/project-files/design/critic: winner scored first, ours >= winner total and 4+ on real and legible, no hard
       fails, side-by-side sheet built, and the exact bytes (sha256) or the published id/url covered. Charts and
-      evidence screenshots pass with an explicit `exempt` record.
+      evidence screenshots pass with an explicit `exempt` record. A file attached to a message (shown, not published)
+      may total up to 2 under the winner if the judge said ship and the message gives both totals (dreaming 274).
   R1  Meta writes never go through Grokbot (dreaming 215, tightened by 237; lessons 11 Dec Dmytrii swap
       sat 85 min on a Grokbot job, 15 Dec Grokbot held approved changes for its own card). A Grokbot
       operate/ask job that changes Meta ads, ad sets, creatives or budgets is always blocked: use a guarded
@@ -628,6 +630,69 @@ def principal_info(path):
     return said, thread
 
 
+PICK_ASK = re.compile(r"\bwhich(?: \w{1,20}){1,5} should (?:i|we) apply\b([^\n?]{0,80})\?", re.I)
+PICK_REST = {"both", "all", "none", "neither", "or", "and", "of", "them"}  # "apply last?" or "apply to ads?" is another question
+PICK_ITEM = re.compile(r"(?m)^[*\s-]{0,4}(\d{1,4})[.)]\**(?=\s)")
+PICK_ALL = {"all", "both", "all of them", "both of them", "all of these", "both of these"}
+SHOWN_TOOLS = {"mcp__hearthbot__post_widget", "mcp__hearthbot__request_decision", "mcp__hearthbot__edit_message"}
+
+
+def offered_numbers(ask):
+    """The item numbers in a message that asks "Which of these should I apply: 271, 272, both or neither?", else empty."""
+    m = PICK_ASK.search(ask)
+    if not m or ask.count("?") != 1 or set(re.findall(r"[a-z]+", m.group(1).lower())) - PICK_REST:
+        return set()
+    return set(PICK_ITEM.findall(ask))
+
+
+def only_picks(said, offered):
+    """True when the message is nothing but "all"/"both" or offered numbers. Any other word or symbol is a remark."""
+    if not offered or len(said) > 60 or re.search(r"[^\w\s,.&+#]|\d\.\d", said):
+        return False
+    words = re.findall(r"[^\W\d_]+", said.lower())
+    nums = set(re.findall(r"\d+", said))
+    if not nums:
+        return " ".join(words) in PICK_ALL
+    return nums <= offered and set(words) <= {"just", "only", "and"}
+
+
+def picked_numbers(path):
+    """AK1 (dreaming 273): True when the latest message from Andy or Louis only picks from a numbered list and the last thing
+    Claude showed him before it was a message asking which of those numbers to apply. A blocked post never reached him, a
+    card or an edit after the ask makes it unclear what he answered, and relayed words don't count."""
+    picked, asked, sent = False, "", {}
+    if not path or not os.path.exists(path):
+        return picked
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if "mcp__hearthbot__" not in line and "tool_result" not in line and "<wake " not in line:
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            msg = obj.get("message") if isinstance(obj, dict) else None
+            if not isinstance(msg, dict) or obj.get("type") not in ("user", "assistant"):
+                continue
+            c = msg.get("content")
+            for b in c if isinstance(c, list) else [{"type": "text", "text": c}]:
+                if not isinstance(b, dict):
+                    continue
+                if b.get("type") == "tool_use" and b.get("name") in SHOWN_TOOLS:
+                    asked, sent = "", {k: "" for k in sent}  # also an ask sent in the same step
+                elif b.get("type") == "tool_use" and b.get("name") == "mcp__hearthbot__post_message":
+                    sent[str(b.get("id"))] = str((b.get("input") or {}).get("text") or "")
+                elif b.get("type") == "tool_result" and str(b.get("tool_use_id")) in sent:
+                    text = sent.pop(str(b["tool_use_id"]))
+                    if not b.get("is_error") and "message_id" in json.dumps(b.get("content")):
+                        asked = text
+                elif obj["type"] == "user" and b.get("type") == "text" and "<wake " in str(b.get("text") or ""):
+                    for m in PRINCIPAL_MSG.finditer(b["text"]):
+                        human = re.match(r'<message[^>]*\bfrom="human"', m.group(0))
+                        picked = bool(human) and only_picks((m.group(1) or "").strip(), offered_numbers(asked))
+    return picked
+
+
 def w1b(tool, inp, turn, said, thread):
     if tool != "mcp__hearthbot__post_message" or not inp.get("last_message") or not thread:
         return None
@@ -651,13 +716,13 @@ ASK = re.compile(r"\?|\b(please|pls|can (you|we|u)|could (you|we)|would you|let'
 LIVE_WRITE = re.compile(r"^mcp__n8n(-[0-9a-f]+)?__(update_workflow|publish_workflow|restore_workflow_version)$")
 
 
-def ak1(tool, inp, said):
+def ak1(tool, inp, said, picked=False):
     live = LIVE_WRITE.match(tool) or (tool == "mcp__GoHighLevel__execute_operation"
                                       and re.search(r"workflow", json.dumps(inp), re.I)
                                       and re.search(r"create|update|publish|put|post|patch", json.dumps(inp), re.I))
     if not live:
         return None
-    if said is None or ASK.search(said):
+    if said is None or picked or ASK.search(said):
         return None
     return ("AK1: Andy's last message (\"" + said[:80] + "\") reads as a statement, not an ask. Confirm in one line "
             "what you'd change and wait for his yes before changing a live system (read-ask-literally).")
@@ -1659,6 +1724,12 @@ def tc1(tool, inp, critic_dir=None):
     good = tc.passing(critic_dir)
     shas = {s for _, r in good for s in tc.covered(r).values()}
     missing = [f for f in files if tc.fingerprint(f) not in shas]
+    if missing and tool in ("mcp__hearthbot__post_message", "mcp__hearthbot__edit_message"):  # looking, not publishing (274)
+        for _, r in tc.showable({tc.fingerprint(f) for f in missing}, critic_dir):
+            w, o = tc.totals(r)
+            if re.search(rf"(?<![$\d.]){o}( (out )?of \d\d)? against {w}\b(?![%.]\d|%)", str(inp.get("text") or "")):
+                shas |= set(tc.covered(r).values())
+        missing = [f for f in files if tc.fingerprint(f) not in shas]
     missing += ["the inline page content" for c in inline if tc.text_sha(c) not in shas]
     targets = [t for _, r in good for t in r.get("target") or [] if isinstance(t, str) and len(t) >= 6]
     for blob in named:
@@ -1688,7 +1759,8 @@ def tc1(tool, inp, critic_dir=None):
             "--reference WINNER --source WHERE --winner BIG_NAME_OR_RESULT --graphics HIGGSFIELD_JOB_IDS [--mobile 360PX_SHOT] [--covers FILES] [--target ID]. The scores come from "
             "the independent consultant, never from you (Andy 24 Dec): .claude/skills/consultant/scripts/consultant.py new "
             "--topic design, reveal with --winner, then taste_critic.py judge RECORD JOB, check and sheet. It must say ship, "
-            "and ours must total >= the winner and score 4+ on real and legible, 3+ on original. Edited after "
+            "and ours must total >= the winner and score 4+ on real and legible, 3+ on original. To only show Andy the file in a "
+            "message, up to 2 under is fine when the message gives both totals, ours first (\"25 of 30 against 26\"). Edited after "
             "scoring = stale, re-score. A chart, data table or evidence screenshot is not design: taste_critic.py "
             "exempt FILE --why \"...\".")
 
@@ -1785,7 +1857,7 @@ def guarded(fn):
         return None
 
 
-def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False, made=None):
+def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=None, usage=None, said=None, thread=False, made=None, picked=False):
     """Return a block reason, or None to allow."""
     if H10_ONLY.match(tool):
         return h4_new_cards(tool, inp, uses, text) or h10(tool, inp, uses, text=text)
@@ -1795,7 +1867,7 @@ def check(tool, inp, uses, text, run=subprocess.run, cwd=".", cards=(), turn=Non
               or h3(tool, inp, uses, text=text) or h7(tool, inp, uses, text=text) or h4(tool, inp, uses, text=text) or h1c(tool, inp, uses) or h11(tool, inp, uses) or h5(tool, inp, uses)
               or h6(tool, inp, uses, text=text) or h8(tool, inp, uses, text=text) or h9(tool, inp, uses, text=text)
               or h10(tool, inp, uses, text=text) or w1(tool, inp, uses, text) or w1b(tool, inp, turn, said, thread)
-              or ob1(tool, inp, uses) or ak1(tool, inp, said) or sc1(tool, inp, uses) or cl1(tool, inp, uses, text) or dc1(tool, inp) or tc1(tool, inp)
+              or ob1(tool, inp, uses) or ak1(tool, inp, said, picked) or sc1(tool, inp, uses) or cl1(tool, inp, uses, text) or dc1(tool, inp) or tc1(tool, inp)
               or w2(tool, inp, uses[:len(uses) - len(turn)] if turn else uses, turn) or w3(tool, inp, text))
     reason = reason or guarded(lambda: guard_rules.check_guards(tool, inp, uses, text, made))
     if reason:
@@ -2041,8 +2113,13 @@ def main():
         usage = own_usage(data.get("transcript_path")) if tool == "mcp__claude-code-remote__send_later" else None
         said, thread = principal_info(data.get("transcript_path"))
         made = guarded(lambda: guard_rules.known_flows(data.get("transcript_path"), tool))
+        try:  # only the tools AK1 covers; if it can't be read, his message is judged as before
+            picked = bool(LIVE_WRITE.match(tool) or "GoHighLevel" in tool) and picked_numbers(data.get("transcript_path"))
+        except Exception:
+            picked = False
         reason = check(tool, data.get("tool_input") or {}, uses, text,
-                       cwd=data.get("cwd") or ".", cards=cards, turn=turn, usage=usage, said=said, thread=thread, made=made)
+                       cwd=data.get("cwd") or ".", cards=cards, turn=turn, usage=usage, said=said, thread=thread, made=made,
+                       picked=picked)
         if guard_rules is None and not reason and crash.NO_UNDO.search(tool):
             raise RuntimeError("guard_rules.py did not load")
     except Exception as e:
