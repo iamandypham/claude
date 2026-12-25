@@ -5,6 +5,11 @@ set -e
 cd "$(dirname "$0")/.."
 python3 -c "import hypothesis" 2>/dev/null || { echo "FAIL: pip install -r tests/requirements.txt"; exit 1; }
 [ -d tests/node_modules/luxon ] || { echo "FAIL: npm install --prefix tests"; exit 1; }
+key=$(python3 tools/check_stamp.py key 2>/dev/null) || key=""
 python3 tools/lint_repo.py
 # One process per test file, one file per core: hook C1 gives this script 280 s.
-python3 tools/run_tests.py all
+bad=0
+python3 tools/run_tests.py all || bad=1
+# These exact files passed: hook C1 won't run it all again on commit.
+[ $bad = 0 ] && { python3 tools/check_stamp.py passed "$key" 2>/dev/null || true; }
+exit $bad

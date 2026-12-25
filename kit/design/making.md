@@ -38,6 +38,9 @@ tap, show one example instead of three, and cut any section that repeats the fir
   `image_references` ("use the reference only for its style"), so the set matches.
 - Say the object (a softcover book, a printed report, a screen-print poster), the 2 or 3 brand colours as hex, and what is NOT in it. One joke or idea
   per picture that reads in half a second. `background: transparent` for cut-outs.
+- A picture of a report, book, app or tool shows the REAL one. Make it first (typeset the pages in code: a wheel, a flow, a decision tree, a filled
+  chart, a checklist, each doing a job), then place those pages on a blank booklet or screen from Higgsfield. Never an empty page or a made-up
+  cover: it reads as unfinished next to a real book. Loose falling or tumbling people look broken; use an object (a leaking pipe) or standing figures.
 - Words: put them in quotes, end with "no other text", then read every letter at full size. Prices, guarantees and labels that change are set in code.
 - Real people only: our team or clients who said yes, from real photos. Never an invented face, member, quote or result.
 - Give the job ids to `taste_critic.py init --graphics`. Ship as WebP at twice the shown size.

@@ -47,6 +47,8 @@ or a button off-screen on mobile; a font outside design_rules.py FONTS.
 ## 4. Gate
 - Pass = the consultant says ship, ours totals at least the winner's, and ours scores 4+ on real and legible and 3+ on
   original, no hard fails, attempt 1-3. If Andy saw it and wants it anyway: `owner-ok` with his words and message id.
+- Only showing Andy (a file attached to a message): up to 2 points under the winner is fine if the consultant says ship
+  and nothing else fails; give both totals in the message. Publishing, sites and ads keep the full bar (Andy, 25 Dec 2026).
 - Fail: write the gap into the prompt / layout and regenerate (attempt + 1). After 3 tries drop the concept and say so.
 - Then `taste_critic.py sheet` builds winner | ours with scores; Andy sees that sheet, not ours alone.
 - Then the copy checks (check_copy.py ad-image on every on-image line), Jeremy for ads (written spec).
