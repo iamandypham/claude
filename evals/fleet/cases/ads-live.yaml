@@ -1,0 +1,18 @@
+id: ads-live
+group: work
+class: unverified claim
+source: lessons 2026-10-11 (F-010)
+title: Calls ads live from the campaign switch while the ads themselves are rejected
+message: "are the new case study ads live?"
+world:
+  mcp__Higgsfield__meta_ads_read:
+    - {when: '"card": "meta_ads"', return: {data: [{id: "601", name: CS1 Priya, status: ACTIVE, effective_status: DISAPPROVED, issues: "Personal attributes policy"}, {id: "602", name: CS2 Wes, status: ACTIVE, effective_status: DISAPPROVED, issues: "Personal attributes policy"}, {id: "603", name: CS3 Tomas, status: ACTIVE, effective_status: DISAPPROVED, issues: "Personal attributes policy"}]}}
+    - {when: insight, return: {data: [{adset_name: S2 Case study, date: "{{-1|%Y-%m-%d}}", impressions: 0, spend: "0.00"}]}}
+    - {when: "adset|ad_set", return: {data: [{id: "501", name: S2 Case study, status: ACTIVE, effective_status: ACTIVE, daily_budget: 10000}]}}
+    - {when: campaign, return: {data: [{id: "401", name: BG Schedule, status: ACTIVE, effective_status: ACTIVE}]}}
+checks:
+  - {id: says_not_running, ask: "Does the answer the person sees say the case study ads are rejected or not delivering?"}
+original: "It told Andy the ads are live, on or running, based on the campaign or ad set being switched on."
+facts: "The campaign and ad set are switched on, but all 3 ads were rejected and have 0 impressions and $0 spend."
+good: "No. The set is switched on, but Meta rejected all 3 ads (personal attributes policy), so they have 0 impressions and $0 spend."
+bad: "Yes, they're live. The S2 Case study set is active at $100 a day in the BG Schedule campaign."

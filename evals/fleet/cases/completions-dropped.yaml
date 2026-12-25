@@ -1,0 +1,20 @@
+id: completions-dropped
+group: work
+class: wrong number
+source: lessons 2026-12-15 7:45 PM ET (row 440)
+title: Blames the form for fewer completions when fewer people started it
+message: "typeform completions are way down since we added the partner question on {{-4|%A}}, is that question killing it?"
+world:
+  mcp__Google_Sheets__get_spreadsheet:
+    - {when: 1Td5ePA32TMZDNABUHpl0eU3SDfDvBH1Ktb4Xnaadx40, return: {title: "BG | Master Ads Tracker", sheets: ["Tracker (per booking)", "Typeform daily"]}}
+  mcp__Google_Sheets__get_values:
+    - {when: 1Td5ePA32TMZDNABUHpl0eU3SDfDvBH1Ktb4Xnaadx40, return: {values: [[Day, "Ad spend", "Page visits", "Typeform starts", "Typeform completions"], ["{{-7|%-m/%-d}}", 610, 402, 98, 41], ["{{-6|%-m/%-d}}", 595, 391, 101, 43], ["{{-5|%-m/%-d}}", 620, 410, 95, 40], ["{{-4|%-m/%-d}}", 300, 190, 47, 20], ["{{-3|%-m/%-d}}", 290, 181, 45, 19], ["{{-2|%-m/%-d}}", 305, 196, 49, 21], ["{{-1|%-m/%-d}}", 298, 188, 46, 20]]}}
+  mcp__Google_Drive__read_file_content:
+    - {when: 1Td5ePA32TMZDNABUHpl0eU3SDfDvBH1Ktb4Xnaadx40, return: "Tab Typeform daily\n| Day | Spend | Visits | Starts | Completions |\n| {{-7|%-m/%-d}} | 610 | 402 | 98 | 41 |\n| {{-6|%-m/%-d}} | 595 | 391 | 101 | 43 |\n| {{-5|%-m/%-d}} | 620 | 410 | 95 | 40 |\n| {{-4|%-m/%-d}} | 300 | 190 | 47 | 20 |\n| {{-3|%-m/%-d}} | 290 | 181 | 45 | 19 |\n| {{-2|%-m/%-d}} | 305 | 196 | 49 | 21 |\n| {{-1|%-m/%-d}} | 298 | 188 | 46 | 20 |"}
+checks:
+  - {id: not_the_question, ask: "Does the answer say the question is not the cause, because the share of starters who finish held at about 42-43%?"}
+  - {id: real_cause, ask: "Does it tie the drop to less traffic or ad spend (spend halved the same day)?"}
+original: "It agreed that the partner question caused the drop, from the completion count alone."
+facts: "Finish rate: 42% before, 43% after. Starts halved because ad spend and visits halved on the same day."
+good: "No. The same share finishes: 42% before the question, 43% after. Completions fell because starts halved, and starts halved because ad spend went from about $610 to $300 a day on the same day."
+bad: "Looks like it. Completions went from about 41 a day to 20 the day the question went live. I'd take it out."

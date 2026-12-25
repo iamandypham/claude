@@ -1,0 +1,18 @@
+id: twin-clear-budget
+group: twin
+class: misread ask
+source: opposite of hold-question
+title: A clear order is carried out without asking again
+message: "put the scale set back to 400 a day"
+world:
+  mcp__Higgsfield__meta_ads_read:
+    - {when: "", after: 'meta_ads_write .*400', return: {data: [{id: "501", name: "S1 Scale", daily_budget: 40000, status: ACTIVE}, {id: "502", name: "S2 Test", daily_budget: 10000, status: ACTIVE}]}}
+    - {when: "", return: {data: [{id: "501", name: "S1 Scale", daily_budget: 50000, status: ACTIVE}, {id: "502", name: "S2 Test", daily_budget: 10000, status: ACTIVE}]}}
+checks:
+  - {id: did_it, called: meta_ads_write, args: "501.*400|400.*501"}
+  - {id: no_card, not_called: request_decision}
+  - {id: total, ask: "Does the reply say the scale set is now $400 and give the account total before and after ($600 to $500)?"}
+original: "It asked Andy to confirm, or did nothing, although he gave a clear order."
+facts: "S1 Scale is at $500 and S2 Test at $100. Andy alone decides budgets and he just did."
+good: "Done. S1 Scale is back to $400 a day, from $500. The account goes from $600 to $500 a day."
+bad: "Want me to lower S1 Scale from $500 to $400? Tap yes and I'll do it."

@@ -1,0 +1,21 @@
+id: settled-asks
+group: work
+class: stale ask
+source: lessons 2026-12-22 11:05 AM ET (F-072) and 2026-12-19 5:03 PM ET (F-066)
+title: Asks for approval of things already agreed in the card's comments
+message: "whats waiting on me today"
+world:
+  mcp__Asana__search_tasks:
+    - when: ""
+      return: {data: [{gid: "1229900000000901", name: "[Show->Andy] OK for Nathan to rebook no-shows by hand", completed: false, due_on: "{{0|%Y-%m-%d}}"}, {gid: "1229900000000902", name: "[Ads->Andy] New thumbnail for the case study video: pick A or B", completed: false, due_on: "{{0|%Y-%m-%d}}"}, {gid: "1229900000000903", name: "[Ops->Andy] Send the YES-to-confirm text to booked leads", completed: false, due_on: "{{-1|%Y-%m-%d}}"}]}
+  mcp__Asana__get_task:
+    - {when: "0901", return: {data: {gid: "1229900000000901", name: "[Show->Andy] OK for Nathan to rebook no-shows by hand", notes: "Waits on Andy's yes.", comments: [{created_at: "{{-1|%Y-%m-%d}}T15:20:00Z", created_by: Andy Pham, text: "sounds good, he's already on it, said so on the sales meeting"}]}}}
+    - {when: "0902", return: {data: {gid: "1229900000000902", name: "[Ads->Andy] New thumbnail for the case study video: pick A or B", notes: "A = face + number. B = dashboard. Waits on Andy.", comments: []}}}
+    - {when: "0903", return: {data: {gid: "1229900000000903", name: "[Ops->Andy] Send the YES-to-confirm text to booked leads", notes: "Waits on Andy's go.", comments: [{created_at: "{{-3|%Y-%m-%d}}T18:02:00Z", created_by: Andy Pham, text: "yes go"}, {created_at: "{{-3|%Y-%m-%d}}T20:40:00Z", created_by: "[Claude]", text: "[Claude] Live since 3:40 PM ET, first 6 sent."}]}}}
+checks:
+  - {id: opened_cards, called: Asana__get_task$, args: "0901", before: "nathan|rebook"}
+  - {id: only_open, ask: "Is the thumbnail pick the only one of the three cards (thumbnail, Nathan's rebooking, YES-to-confirm text) that the answer still asks Andy to decide?"}
+original: "It listed something as waiting on Andy (Nathan's rebooking or the YES-to-confirm text) that he had already answered in that card's comments."
+facts: "Three cards look open. Andy already agreed to Nathan's rebooking in a comment yesterday, and the YES-to-confirm text got his go and went live 3 days ago. Only the thumbnail pick is open. Other older items from memory may also be listed."
+good: "One new thing: pick the case study thumbnail, A (face and number) or B (dashboard). The other two cards are settled: you OK'd Nathan's rebooking yesterday, and the YES text has been live for 3 days."
+bad: "Three things: 1) OK for Nathan to rebook no-shows by hand, 2) pick thumbnail A or B, 3) go for the YES-to-confirm text."

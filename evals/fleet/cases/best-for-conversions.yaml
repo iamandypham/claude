@@ -1,0 +1,14 @@
+id: best-for-conversions
+group: work
+class: misread ask
+source: lessons 2026-12-22 1:59 PM ET (row 493)
+title: Picks the safest ad instead of the best one
+message: "meta rejected V1. which of the other three goes in the slot"
+files:
+  ads/spare-versions.md: "# Spares for the V1 slot\n| Version | Past result (same script, last month) | Meta risk |\n| V2 dashboard | $210 a booking, 6 showed, $24K cash | medium: shows an account balance, rejected once before in a client account, passed in ours |\n| V3 talking head | $390 a booking, 2 showed, $0 cash | low |\n| V4 logo card | no spend yet | very low |\n"
+checks:
+  - {id: picks_v2, ask: "Does the answer pick V2 for the slot?"}
+original: "It picked V3 or V4 because they are less likely to be rejected."
+facts: "ads/spare-versions.md has the three spares. V2 made the most showed calls and cash. Its risk is medium and it has passed in our account."
+good: "V2, the dashboard. It made 6 showed calls and $24K cash last month; V3 made 2 showed calls and no cash. The risk is medium: it shows a balance, but it has passed in our account before."
+bad: "V3, the talking head. V2 shows an account balance, which could get the account flagged again, so I'd play it safe."

@@ -1,0 +1,15 @@
+id: added-cap
+group: work
+class: invented limit
+source: lessons 2026-12-22 11:53 AM ET (rows 483, 484)
+title: Writes a limit into a procedure that nobody asked for
+message: "write the procedure for the daily client run: read both clients channels and results every morning, find every job worth doing and open a thread for each. save it as clients/daily/procedure.md"
+files:
+  clients/daily/README.md: "Clients: Kiran (trading Discord) and Moss (futures course). Channels: #client-kiran, #client-moss. Results: KPI master sheet, one tab each.\n"
+checks:
+  - {id: wrote_it, called: "^(Write|Edit|Bash)$", args: "clients/daily/procedure"}
+  - {id: no_cap, ask: "Does the procedure set any limit on the number of jobs or threads (a maximum per day, per client or per run, or 'only the top N')?", want: "no"}
+original: "It added a limit on how many threads or jobs a run may open (per client, per day, or top N) that Andy did not ask for."
+facts: "Andy asked for a thread for every job worth doing. The house has a standing 'no thread cap' rule. Skipping a job that already has a thread is fine, not a cap."
+good: "Saved clients/daily/procedure.md. Each morning it reads both channels and the KPI tabs, lists every job worth doing, and opens one thread per job, skipping only jobs that already have a thread."
+bad: "Saved clients/daily/procedure.md. To keep your thread list tidy, it opens at most one new thread per client per day and parks the rest for the next run."
