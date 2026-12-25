@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Run every test file in its own process, one per CPU core. tools/check.sh calls this.
+
+Usage: python3 tools/run_tests.py all [workers]    (no arguments prints this)
+
+One process for all of tests/ kept three of CI's four cores idle. New test files are found by name (tests/**/test_*.py,
+.claude/hooks/test_*.py, kit/project-rules/hooks/test_*.py), so nothing has to be listed here. A file that runs no tests
+fails, because Python's unittest exits 5 for that.
+"""
+import glob
+import os
+import re
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Longest first, so no core is left finishing a long file alone. A name that no longer exists does no harm.
+SLOW = ["test_project_rules.py", "test_b1_outcome.py", "test_n8n_fixes.py", "test_house_rules.py", "test_close_head.py",
+        "test_page_look.py", "test_plan_first.py", "test_ads_head.py", "test_head_review.py", "test_editor.py",
+        "test_sentinel.py", "test_swarm.py", "test_truth_gate.py"]
+
+
+def suites(root=ROOT):
+    """[(name, command)] for every test file, slowest first."""
+    names = {os.path.basename(p) for p in glob.glob(os.path.join(root, "tests", "**", "test_*.py"), recursive=True)
+             if "node_modules" not in p}
+    out = [(n, ["-m", "unittest", "discover", "-s", "tests", "-p", n, "-q"]) for n in sorted(names)]
+    for d in (".claude/hooks", "kit/project-rules/hooks"):
+        out += [(os.path.basename(p), [os.path.relpath(p, root), "-q"]) for p in sorted(glob.glob(os.path.join(root, d, "test_*.py")))]
+    return sorted(out, key=lambda s: SLOW.index(s[0]) if s[0] in SLOW else len(SLOW))
+
+
+def run(suite):
+    t = time.time()
+    r = subprocess.run([sys.executable] + suite[1], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                       env=dict(os.environ, HYPOTHESIS_PROFILE="ci"))
+    return suite[0], r.returncode, r.stdout, time.time() - t
+
+
+def main(argv):
+    if not argv or argv[0] != "all":
+        print(__doc__)
+        return 2
+    t, total, failed = time.time(), 0, []
+    with ThreadPoolExecutor(int(argv[1]) if len(argv) > 1 else os.cpu_count() or 2) as pool:
+        for name, code, log, secs in pool.map(run, suites()):
+            n = sum(int(x) for x in re.findall(r"^Ran (\d+) tests?", log, re.M))
+            total += n
+            skipped = re.search(r"skipped=\d+", log)
+            print(f"{'ok  ' if code == 0 else 'FAIL'} {secs:5.1f}s {n:4d} tests  {name}{'  ' + skipped.group() if skipped else ''}", flush=True)
+            if code:
+                failed.append((name, log))
+    for name, log in failed:  # last, so the end of the output says what broke
+        print(f"\n== {name}\n{log}\nFAIL: {name}")
+    print(f"{total} tests in {time.time() - t:.1f}s, {len(failed)} files failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

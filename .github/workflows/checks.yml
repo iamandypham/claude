@@ -1,16 +1,30 @@
-name: checks
-on: [push, pull_request]
+name: ci-experiment
+on: push
 jobs:
-  check:
+  ffmpeg:
+    runs-on: ubuntu-latest
+    env: {GH_TOKEN: "${{ github.token }}"}
+    steps:
+      - run: nproc; lscpu | grep Model; python3 --version; node --version
+      - run: |
+          gh api "repos/BtbN/FFmpeg-Builds/releases?per_page=60" --jq '.[]|. as $r|.assets[]|select(.name|test("linux64-gpl-[78]"))|[$r.tag_name,.name,.size,.digest]|@tsv' | grep -v shared
+      - run: |
+          url=$(gh api "repos/BtbN/FFmpeg-Builds/releases?per_page=60" --jq '[.[]|select(.tag_name!="latest")|.assets[]|select(.name|test("linux64-gpl-8.0.tar.xz$"))][-1].browser_download_url'); echo $url
+          mkdir -p ~/ff; time curl -fsSL "$url" -o /tmp/f.tar.xz; time tar -xJf /tmp/f.tar.xz -C ~/ff --strip-components=2 --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'; ls -la ~/ff
+      - run: time (pip install --break-system-packages imageio-ffmpeg==0.6.0 -q)
+      - run: time sudo apt-get install -y -q --no-install-recommends ffmpeg >/dev/null
+  shard:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+        with: {python-version: "3.12"}
       - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
+        with: {node-version: "22"}
       - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
-      - run: pip install -r tests/requirements.txt && npm install --prefix tests --no-audit --no-fund
+      - name: deps side by side
+        run: pip install -q -r tests/requirements.txt & npm install --prefix tests --no-audit --no-fund & wait
       - run: sh tools/check.sh
+      - run: python3 tools/run_tests.py all 6
+      - run: python3 tools/run_tests.py all 8
+      - run: python3 tools/run_tests.py all 4
