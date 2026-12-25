@@ -5,7 +5,8 @@ that no passing record covers. Rubric and hard fails: kit/design/taste-critic.md
 
 usage:
   taste_critic.py init OURS --kind ad-static|page|graphic|video-graphic --reference WINNER_IMAGE --source WHERE --winner "BIG NAME OR RESULT"
-                  --graphics "HIGGSFIELD JOB IDS" (or "none: real photos of the client", only when real material does the job)
+                  --graphics "HIGGSFIELD JOB IDS" (or "none: real photos of the client", only when real material does the job; "none: words only" for
+                  an ad or graphic with no picture in it, measured from the pixels, ours and the winner's)
                   [--mobile SHOT_360PX] [--covers FILE ...] [--target ID_OR_URL ...] [--attempt N]
       Writes a record to the critic folder with every file's sha256 and empty scores; prints its path.
       OURS is the image the critic looks at (render, page screenshot, video still). --covers adds every file that
@@ -126,6 +127,88 @@ JOB_ID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 REAL_ART = re.compile(r"none:.*\b(photos?|screenshots?|footage|recording|scans?|logos?)\b", re.I)
 
 
+WORDS_ONLY = re.compile(r"none: words only\b", re.I)
+
+
+def words_only(path, letters=True):
+    """None when the image is nothing but lettering in one colour on one flat colour, else what gives it away. letters=False
+    skips the shape check and allows soft edges, for a winner saved too small to keep its letters apart."""
+    from PIL import Image
+    if not path.lower().endswith(IMAGE_EXT):
+        return "it isn't a still image"
+    im = Image.open(path).convert("RGB")
+    n = im.width * im.height
+    colours = sorted(im.getcolors(n), reverse=True)
+    bg = colours[0][1]
+    dist = lambda a, b: sum((x - y) ** 2 for x, y in zip(a, b)) ** .5
+    ink = max((c for c in colours if dist(c[1], bg) > 100), default=(0, None))[1]
+    if not ink:
+        return "no lettering stands out from the background"
+    axis, length = [i - b for i, b in zip(ink, bg)], dist(ink, bg)
+    odd = near = 0
+    for count, c in colours:
+        t = min(1, max(0, sum((x - b) * a for x, b, a in zip(c, bg, axis)) / length ** 2))
+        if dist(c, [b + t * a for b, a in zip(bg, axis)]) > 30:
+            odd += count
+        elif .1 < t < .9:
+            near += count
+    if odd > n * (.0005 if letters else .005):  # a face or an emoji on a tweet card is 0.1% or more
+        return f"{odd / n:.2%} of it is in other colours"
+    if near > n * (.1 if letters else .2):
+        return f"{near / n:.0%} of it is shading"
+    if not letters:
+        return None
+    side = [im.getchannel(i) for i in range(3)]
+    k = max(range(3), key=lambda i: abs(axis[i]))
+    mid = (bg[k] + ink[k]) / 2
+    mask = side[k].point(lambda v: 255 if (v > mid) == (ink[k] > bg[k]) else 0).tobytes()
+    boxes, above = [], []  # joined shapes: a letter is small, a drawn box, chart or phone is not
+    root = {}
+
+    def find(i):
+        while root[i] != i:
+            i = root[i]
+        return i
+    for y in range(im.height):
+        row = []
+        for m in re.finditer(b"\xff+", mask[y * im.width:(y + 1) * im.width]):
+            a, b = m.span()
+            i = len(boxes)
+            boxes.append([a, y, b, y + 1])
+            root[i] = i
+            for a2, b2, j in above:
+                if a2 < b and a < b2:
+                    j, h = find(j), find(i)
+                    if j != h:
+                        root[h] = j
+                        p, q = boxes[j], boxes[h]
+                        boxes[j] = [min(p[0], q[0]), min(p[1], q[1]), max(p[2], q[2]), max(p[3], q[3])]
+            row.append((a, b, i))
+        above = row
+    big = [b for i, b in enumerate(boxes) if root[i] == i and (b[2] - b[0] > im.width * .35 or b[3] - b[1] > im.height * .35)]
+    return f"a shape {big[0][2] - big[0][0]} x {big[0][3] - big[0][1]} px is too big to be a letter" if big else None
+
+
+def art_problem(rec):
+    """Why the --graphics answer doesn't hold (None = it does)."""
+    art = str(rec.get("graphics") or "")
+    if JOB_ID.search(art) or REAL_ART.match(art):
+        return None
+    if not WORDS_ONLY.match(art):
+        return ("the pictures are made in Higgsfield (init --graphics: its job ids), never drawn out of boxes in code. Real photos, screenshots "
+                "or footage instead? --graphics \"none: which real material\". No picture at all, like the winner? \"none: words only\"")
+    if rec.get("kind") not in ("ad-static", "graphic"):
+        return "\"none: words only\" is for ads and graphics; a page or video needs pictures"
+    ref, sheet_ = ((rec.get(k) or {}).get("path") for k in ("reference", "sheet"))
+    for path in covered(rec):
+        if path == sheet_ or not os.path.exists(path):
+            continue
+        why = words_only(path, letters=path != ref)
+        if why:
+            return f"\"words only\" doesn't hold for {path}: {why}" + (" (the winner must be words only too)" if path == ref else "")
+    return None
+
+
 def covered(rec):
     """{path: sha} of every file this record lets through (ours, extra covers, mobile shot, sheet, the winner)."""
     out = dict(rec.get("covers") or {})
@@ -169,9 +252,9 @@ def problems(rec):
     if judged(rec) and not re.search(r"\d|[A-Z]\w", str(ref.get("winner") or "")):
         out.append("TC-WINNER: we only rip from high performers: say why this one is (init --winner: the big name behind it or "
                    "the result it got). A page that only looks nice doesn't count; Jeremy AI can name some")
-    if judged(rec) and not (JOB_ID.search(str(rec.get("graphics") or "")) or REAL_ART.match(str(rec.get("graphics") or ""))):
-        out.append("TC-GRAPHICS: the pictures are made in Higgsfield (init --graphics: its job ids), never drawn out of boxes in "
-                   "code. Real photos, screenshots or footage instead? --graphics \"none: which real material\"")
+    art = art_problem(rec) if judged(rec) else None
+    if art:
+        out.append(f"TC-GRAPHICS: {art}")
     if not str(ref.get("path") or "").lower().endswith(IMAGE_EXT):
         out.append("TC-REF: the winner must be an image file the critic looked at")
     if not str(asset.get("path") or "").lower().endswith(IMAGE_EXT):
@@ -378,7 +461,7 @@ def main(argv):
     i.add_argument("--kind", required=True, choices=KINDS)
     i.add_argument("--reference", required=True)
     i.add_argument("--source", required=True)
-    i.add_argument("--graphics", required=True, help="Higgsfield job ids of the pictures in it, or 'none: which real material'")
+    i.add_argument("--graphics", required=True, help="Higgsfield job ids of the pictures in it, or 'none: which real material', or 'none: words only'")
     i.add_argument("--winner", required=True, help="why it counts as a winner: the big name behind it or the result it got")
     i.add_argument("--mobile")
     i.add_argument("--covers", nargs="*")

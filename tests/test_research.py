@@ -206,6 +206,13 @@ class Research(unittest.TestCase):
         code, out = self.run_("check", "--small", p)
         self.assertEqual((code, "CAN'T READ" in out), (1, True))
 
+    def test_a_pictures_bytes_are_not_links(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "shot.png")
+            with open(f, "wb") as h:
+                h.write(b"\x89PNG](nope.md) href='gone.html'")
+            self.assertEqual(R.missing_files([f]), [])
+
     def test_help_pages_are_not_social(self):
         self.assertFalse(R.social("https://docs.discord.com/a") or R.social("https://developers.facebook.com/a") or R.social("https://support.discord.com/a"))
 

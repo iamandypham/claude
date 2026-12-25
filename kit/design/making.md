@@ -52,11 +52,12 @@ copies its own named page, chosen for how its visitors arrive. Never start from 
 
 1. **Pick the winner and open it** (Mac mini Chrome when the site refuses the cloud), desktop and phone. Measure its order, headline pattern, fonts, form,
    button, length. A big name can run several opt-ins: take the one whose traffic matches (a comment-keyword reel, an ad, a video link).
-2. **Make the real guide first,** from the client's own material. One idea and one working diagram a page: a map, a flow, a scale, a ladder,
+2. **Use the client's real guide.** It's the file their opt-in email links to (GoHighLevel custom values `hvco_name_N` and `hvco_drive_link_N`).
+   Its pages go in the mock-ups unedited, and the headline promises only what it says. None, or a new one asked for? Make it, from their own material: one idea and one working diagram a page: a map, a flow, a scale, a ladder,
    a decision tree, a dot count, a fill-in card. The same worked numbers run through every page. Include a day it fails, and "yours" boxes.
 3. **Shape it for where it's read.** Off a phone link: 540 x 720 pages, words 21 px or more. A letter page is 6 px text on a phone.
    `guide_kit.py pages GUIDE.html` finds cut, overlapping and tiny words, and makes the PDF and the pictures.
-4. **Cover and mock-ups from Higgsfield:** one picture of the idea itself, words set in code. `guide_kit.py spread` puts real pages on a blank booklet.
+4. **Cover for a guide we made, from Higgsfield:** one picture of the idea itself, words set in code. `guide_kit.py spread` puts real pages on a blank booklet.
 5. **Build the page on the winner's order,** showing crops of the real guide pages. Every number, quote and photo is the client's own.
    What we can't confirm with the client goes on a short list for the owner, not on the page.
 6. **Check it like a visitor:** `page_look.py`, then click through every step with a wrong entry and a right one. A preview says nothing was sent.

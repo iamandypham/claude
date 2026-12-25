@@ -244,6 +244,20 @@ def save(session, st):
         json.dump(st, f)
 
 
+def alone(session):
+    """Hold this session's state until the process ends. Calls sent together run their hooks at the same time, and one that had loaded
+    the state before a plan was posted saved the old copy over it, so the plan was asked for twice (25 Dec 2026)."""
+    path = state_path(session) + ".lock"
+    try:
+        import fcntl
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        f = open(path, "w")
+        fcntl.flock(f, fcntl.LOCK_EX)
+        return f
+    except (ImportError, OSError):
+        return None
+
+
 def items(text):
     """Top-level list items (or table rows) of a section, each with the lines under it."""
     rows = [(ITEM.match(ln), ln) for ln in text.split("\n")]
@@ -580,6 +594,7 @@ def main():
         return 0
     try:
         data = json.loads(raw)
+        held = alone(data.get("session_id"))  # noqa: F841 (kept until exit)
         if data.get("hook_event_name") == "UserPromptSubmit":
             crashed, early = crash_note(data.get("session_id")), waiting(data)
             now = on_prompt(data.get("session_id"), data.get("prompt") or "")
