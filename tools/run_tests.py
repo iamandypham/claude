@@ -25,7 +25,7 @@ SLOW = ["test_project_rules.py", "test_house_rules.py", "test_n8n_fixes.py", "te
         "test_truth_gate.py", "test_head_review.py"]
 # Files so long that one of them alone would set the time of the whole run. Each is cut in PIECES by dealing out its tests.
 CUT = SLOW[:6]
-PIECES = 3
+PIECES = 4
 
 
 def suites(root=ROOT):

@@ -2,7 +2,7 @@ name: checks
 # A PR commit is checked once, by its pull_request run. Pushes are checked on the default branch only.
 on:
   push:
-    branches: [claude/gifted-volta-huilgn, claude/ci-win-timing-2]
+    branches: [claude/gifted-volta-huilgn, claude/ci-win-timing-3]
   pull_request:
 jobs:
   check:
@@ -11,7 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/3", "2/3", "3/3"]
+        shard: ["1/4", "2/4", "3/4", "4/4"]
+        cache: [yes, no]
     env:
       SHARD: ${{ matrix.shard }}  # tools/run_tests.py runs this third of the tests
     steps:
@@ -37,4 +38,10 @@ jobs:
           pip install -q -r tests/requirements.txt & b=$!
           npm install --prefix tests --no-audit --no-fund & c=$!
           wait $a; wait $b; wait $c
+      - uses: actions/cache@v4
+        if: matrix.cache
+        with:
+          path: .hypothesis
+          key: hyp-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: hyp-${{ strategy.job-index }}-
       - run: sh tools/check.sh
