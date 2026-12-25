@@ -17,6 +17,7 @@ Looking nice is not a reason. No idea who? Ask Jeremy AI for names, then open th
 - Graphic / video graphic: a top post or reel in the niche (url, views).
 Record where it came from (`--source`) and why it is a winner (`--winner`).
 Ours needs pictures of the same class: made in Higgsfield (`--graphics`, job ids), or real photos, screenshots or footage.
+A winner that is plain words on one flat colour: `--graphics "none: words only"`, measured from both images' pixels. A small face or emoji fails it.
 
 ## 2. Render ours as the viewer sees it
 - Photo-real ad formats (newspaper, whiteboard, notepad, phone screen, desk, plaque): Higgsfield gpt_image_2_6, 4:5,
