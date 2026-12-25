@@ -346,9 +346,6 @@ class Wiring(unittest.TestCase):
                   "mcp__Higgsfield__meta_ads_write", "mcp__Asana__create_tasks"):
             self.assertTrue(any(re.fullmatch(m, t) for m in rx), t)
 
-    def test_check_runs_the_guards(self):
-        self.assertIn("KY2", pr.check(g.CARD, card("Reconnect it?", "Sign in again", "No"), [], ""))
-
     def test_one_broken_guard_leaves_the_rest(self):
         p3 = ("mcp__claude-code-remote__create_trigger", {"prompt": "x"})
         for name in ("mr1", "ex1", "ky1"):

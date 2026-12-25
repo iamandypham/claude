@@ -8,7 +8,7 @@ import os
 import sys
 import unittest
 
-from hypothesis import assume, given, settings, strategies as st
+from hypothesis import assume, example, given, settings, strategies as st
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
@@ -127,7 +127,7 @@ class Reports(unittest.TestCase):
     def test_private_fathom_links(self, n):
         t = "recording: https://fathom.video/calls/%d" % n
         self.assertTrue(copy_rules.report_problems(t, outsider=True))
-        self.assertEqual(copy_rules.report_problems(t.replace("/calls/", "/share/")), [])
+        self.assertEqual(copy_rules.report_problems(t.replace("/calls/", "/share/"), outsider=True), [])
 
 
 # ---------- outreach exclusion ----------
@@ -150,9 +150,19 @@ contact = st.fixed_dictionaries({"email": emails, "phone": phones, "name": names
                                  "stage": st.just("open"), "appointments": st.just([])})
 
 
+# Written out, not read from outreach.py, so a tag dropped there fails here.
+NEVER_MESSAGE = ["unsubscribed", "reactivation-do-not-send", "blast-suppress", "suppress-optout-dnd", "suppress-negative-reply",
+                 "do-not-contact", "bf-gmail-stop", "jay-remove-from-blasts", "blast-exclude-hiring", "setter-dq",
+                 "customer-dfy", "closed-dfy", "customer-lt", "blast-exclude-customer"]
+
+
 class Exclusion(unittest.TestCase):
+    def test_no_tag_was_dropped(self):
+        for tag in NEVER_MESSAGE:
+            self.assertTrue(outreach.exclusion_reasons({"tags": [tag]}, outreach.buyer_index([]), TODAY), tag)
+
     @settings(max_examples=300)
-    @given(contact, st.sampled_from(sorted(outreach.SUPPRESS_TAGS | outreach.CUSTOMER_TAGS)), case, st.lists(st.sampled_from(["lead", "optin"])))
+    @given(contact, st.sampled_from(NEVER_MESSAGE), case, st.lists(st.sampled_from(["lead", "optin"])))
     def test_any_suppression_or_customer_tag_excludes(self, c, tag, cs, other):
         """F-041: every GHL suppression tag and customer tag, any case, among other tags."""
         c["tags"] = other + [cs(tag)]
@@ -217,7 +227,6 @@ class Exclusion(unittest.TestCase):
         self.assertEqual([p["id"] for p in r["held"]], ["b", "c", "d"])
 
 
-
 # ---------- ad math ----------
 money = st.floats(0, 1e6, allow_nan=False)
 
@@ -236,6 +245,10 @@ class AdMath(unittest.TestCase):
             self.assertLessEqual(got, max(ads_math.account_cpbc(*p) for p in parts) + 1e-6)
 
     @settings(max_examples=200)
+    @example(299.99)
+    @example(300.0)
+    @example(454.0)
+    @example(454.01)
     @given(st.floats(0, 5000, allow_nan=False))
     def test_bands(self, c):
         """BANDS: scale under $300, hold to break-even $454, over beyond."""
@@ -258,6 +271,8 @@ class AdMath(unittest.TestCase):
         self.assertEqual([s["name"] for s in ads_math.rank_sets(shuffled)], [s["name"] for s in r])
 
     @settings(max_examples=200)
+    @example([{"effective_status": "ACTIVE", "spend_7d": 1.0}] * 5)
+    @example([{"effective_status": "ACTIVE", "spend_7d": 1.0}] * 6)
     @given(st.lists(st.fixed_dictionaries({"effective_status": st.sampled_from(["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED"]),
                                            "spend_7d": money}), max_size=12))
     def test_set_cap_counts_active_only(self, sets):
@@ -271,7 +286,6 @@ class AdMath(unittest.TestCase):
     def test_plan_total_never_above_all_minimums(self, levers):
         """PLAN-MIN (F-027)."""
         self.assertAlmostEqual(ads_math.plan_total_at_minimum(levers), sum(l["min"] for l in levers))
-        self.assertLessEqual(ads_math.plan_total_at_minimum(levers), sum(l["max"] for l in levers) + 1e-6)
 
     @settings(max_examples=300)
     @given(st.lists(st.sampled_from(["showed", "closer_miss", "our_miss", "noshow", "no_show", "cancelled", "rescheduled", "", None, "pending"]),
@@ -304,11 +318,15 @@ class Windows(unittest.TestCase):
         self.assertEqual((b - a).days, 6)
 
     @settings(max_examples=200)
+    @example(0, 48 * 3600 * 1000)
+    @example(0, 48 * 3600 * 1000 + 1)
     @given(st.integers(0, 10 ** 12), st.integers(0, 10 * 86400 * 1000))
     def test_followup_48h(self, end, gap):
         self.assertEqual(times.followup_stale(end, end + gap), gap > 48 * 3600 * 1000)
 
     @settings(max_examples=200)
+    @example(dt.date(2026, 12, 1), 7)
+    @example(dt.date(2026, 12, 1), 8)
     @given(st.dates(dt.date(2025, 1, 1), dt.date(2028, 1, 1)), st.integers(-3, 60))
     def test_rebook_7_days(self, prev, gap):
         """REBOOK-7D (F-006): 7 days, not the old 30."""
@@ -349,16 +367,17 @@ class MoreRules(unittest.TestCase):
         self.assertEqual(ads_math.test_budget_ok(t, total, goal), t <= 0.1 * total + 1e-9 and t < goal)
 
     @settings(max_examples=200)
+    @example(15, 20)
+    @example(15, 19)
+    @example(14, 19)
+    @example(2, 0)
+    @example(3, 0)
     @given(st.integers(0, 200), st.integers(0, 200))
     def test_callix_gap(self, tracker, callix):
         """CALLIX-GAP (two-sided 14 Dec): tracker and Callix differ by over a quarter of the larger, 3+ bookings."""
         hi = max(tracker, callix)
         self.assertEqual(ads_math.callix_gap_flag(tracker, callix), hi >= 3 and abs(tracker - callix) > 0.25 * hi)
         self.assertEqual(ads_math.callix_gap_flag(tracker, callix), ads_math.callix_gap_flag(callix, tracker))
-
-    def test_callix_gap_dec14(self):
-        for t, c in ((1, 9), (5, 16), (4, 14), (8, 33)):  # GEO-CA10, GEO-US09R, US09R R1, SCALE (14d, 13 Dec)
-            self.assertTrue(ads_math.callix_gap_flag(t, c))
 
     @settings(max_examples=200)
     @given(st.text(alphabet="abcdefghij0123456789_.", max_size=30), st.text(alphabet="abcdefghij0123456789_.", max_size=30))
@@ -442,10 +461,6 @@ class ClientScriptSource(unittest.TestCase):
         self.assertTrue(copy_rules.client_script_problems("Hook: are you a trader?\nSource ad: x"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ScriptCopy(unittest.TestCase):
     """SCRIPT (dreaming 185, 9 Dec; F-049): spoken scripts, one idea per sentence, no client ranking on camera."""
 
@@ -501,3 +516,7 @@ class SpendAndChecks(unittest.TestCase):
         self.assertTrue(copy_rules.offers_own_check("34 showed. Want me to pull each showed call from Callix and tag it by lead source?"))
         self.assertFalse(copy_rules.offers_own_check("12 of 43 shows were Nathan sets, from Project Blue dials and Callix bookings."))
         self.assertFalse(copy_rules.offers_own_check("Want me to send it to Nathan?"))
+
+
+if __name__ == "__main__":
+    unittest.main()

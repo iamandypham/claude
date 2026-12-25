@@ -152,15 +152,14 @@ class DecideOutcome(unittest.TestCase):
             self.assertNotEqual(decide(s)["decision"], "NOSHOW", sorted(doubt))
 
     @settings(max_examples=150, deadline=None)
-    @given(scenario(), st.sampled_from(["cancel", "rescheduled"]))
+    @given(scenario(pass_="final", clean=True), st.sampled_from(["cancel", "rescheduled"]))
     def test_reschedule_is_cancelled_not_noshow(self, s, how):
-        """SR-1: a final-pass call the lead cancelled or Calendly rescheduled is CANCELLED (or UNSURE), never NOSHOW."""
-        s["a"]["pass"] = "final"
+        """SR-1: a final-pass call the lead cancelled or Calendly rescheduled is CANCELLED, never NOSHOW."""
         if how == "cancel":
             s["msgs"].append(sms("so sorry, need to cancel", s["a"]["startMs"] - 2 * 60 * MIN))
         else:
             s["calendly"] = {"resource": {"status": "canceled", "rescheduled": True}}
-        self.assertIn(decide(s)["decision"], {"CANCELLED", "UNSURE", "SHOWED"})
+        self.assertEqual(decide(s)["decision"], "CANCELLED")
 
     @settings(max_examples=150, deadline=None)
     @given(scenario(pass_="final", clean=True), st.sampled_from(RESCHED_1213), st.integers(5, 23 * 60))
@@ -261,7 +260,7 @@ class PhoneCallGuard(unittest.TestCase):
         self.assertIn("PHONE", after["flags"][-1])
 
     @settings(max_examples=200, deadline=None)
-    @given(scenario(clean=True), st.sampled_from([(5, 599, True), (-11, 1500, True), (91, 1500, True), (5, 1500, False)]))
+    @given(scenario(clean=True), st.sampled_from([(5, 599, True), (-30, 1200, True), (91, 1500, True), (5, 1500, False)]))
     def test_other_dials_leave_a_real_noshow_alone(self, s, case):
         """A short dial, one outside the slot, or a long call with someone else does not hide a real no-show."""
         at_min, secs, same = case

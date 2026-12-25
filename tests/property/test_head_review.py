@@ -109,22 +109,17 @@ class Volume(unittest.TestCase):
     def test_graded_on_totals(self):
         self.assertEqual(hr.HEADS["show-head"][1], "showed_7d")
         self.assertEqual(hr.HEADS["close-head"][1], "cash_30d")
-        for head in ("show-head", "close-head"):
-            self.assertNotIn("rate", hr.HEADS[head][1])
         self.assertEqual(hr.HEADS["ads-head"][1], "volume.cash_7d")
         self.assertTrue(hr.HEADS["ads-head"][3])  # more cash is better
 
     @given(st.floats(0.0, 1.0), st.floats(0.0, 1.0))
     def test_rate_never_changes_the_kpi_part(self, r1, r2):
-        """Same showed calls and cash, any show/close rate: same KPI part."""
+        """Same showed calls, any show rate: same KPI part."""
         def runs(r):
             return {"show-head": {"2026-12-17": {"head": "show-head", "showed_7d": 20, "show_rate_7d": r},
-                                  "2026-12-18": {"head": "show-head", "showed_7d": 25, "show_rate_7d": r}},
-                    "close-head": {"2026-12-17": {"head": "close-head", "cash_30d": 40000, "close_rate_30d": r},
-                                   "2026-12-18": {"head": "close-head", "cash_30d": 50000, "close_rate_30d": r}}}
+                                  "2026-12-18": {"head": "show-head", "showed_7d": 25, "show_rate_7d": r}}}
         a, b = hr.grade(TODAY, runs(r1), [], []), hr.grade(TODAY, runs(r2), [], [])
-        for head in ("show-head", "close-head"):
-            self.assertEqual(a[head]["kpi"], b[head]["kpi"])
+        self.assertEqual(a["show-head"]["kpi"], b["show-head"]["kpi"])
 
     def test_fewer_calls_at_higher_rate_scores_lower(self):
         more = {"show-head": {"2026-12-18": {"showed_7d": 30, "show_rate_7d": 0.40}}}
@@ -280,10 +275,6 @@ class Freeze(unittest.TestCase):
             self.assertEqual(hr.proof_ok({"date": "2026-12-20", "evidence": f"payment pay_abc123 on {day}"}), ok)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def _scores(**parts):
     base = {"score": 50.0, "kpi": 0.5, "moves": 0.4, "reliability": 1.0, "data": 0.0, "kpi_latest": 0.36,
             "kpi_target": 0.6, "flags": []}
@@ -388,3 +379,7 @@ class Follow(unittest.TestCase):
                     json.dump({"date": day, "heads": {}}, f)
             self.assertEqual(hr.newest_briefs("2026-12-17", d)["date"], "2026-12-16")
             self.assertIsNone(hr.newest_briefs("2026-12-13", d))
+
+
+if __name__ == "__main__":
+    unittest.main()

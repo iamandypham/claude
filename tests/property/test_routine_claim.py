@@ -81,7 +81,7 @@ class OneOwnerPerRun(unittest.TestCase):
         c.advance(1_798_000_000_000)
         c.advance(1_798_000_000_001)
         c.table.clear()
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(RuntimeError, "not found on re-read"):
             c.advance(1_798_000_000_002)
 
 

@@ -125,8 +125,9 @@ class Research(unittest.TestCase):
             R.pdf(b"%PDF-1.4 broken")
 
     def test_check_names_what_is_missing(self):
-        self.assertEqual(self.run_("check")[0], 1)
-        self.assertIn("social: 0 of 6", self.run_("check")[1])
+        code, out = self.run_("check")
+        self.assertEqual(code, 1)
+        self.assertIn("social: 0 of 6", out)
         self.assertEqual(self.run_("check", "--sources", "0", "--sites", "0", "--social", "0", "--places", "0", "--flops", "0", "--winners", "0")[0], 0)
         self.assertEqual(self.run_("check", "--small")[0], 0)
 

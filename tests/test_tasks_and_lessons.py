@@ -124,6 +124,7 @@ class Lessons(unittest.TestCase):
 
 
 class Repo(unittest.TestCase):
+    # GOOD TEST: caught real mistakes (agent text and skill docs over budget, several times). Don't purge.
     def test_repo_lint_clean(self):
         r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lint_repo.py")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout)

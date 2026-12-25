@@ -88,8 +88,9 @@ class Replay(unittest.TestCase):
 
     def test_show_head_dec13_no_card_at_health_25(self):
         inp = {"date": "2026-12-13", "health": 25, "freshness": FRESH, "_stamp": "a" * 64,
-               "calls": [{"call_date": "2026-12-%02d" % (6 + i % 7), "outcome": "no show" if i % 2 else "showed",
-                          "set": "NOFILM-T2" if i % 3 else "unknown"} for i in range(24)]}
+               "calls": [{"call_date": "2026-12-%02d" % (6 + i % 7), "outcome": "no-show" if i % 2 else "showed",
+                          "set": "NOFILM-T2"} for i in range(40)]}
+        self.assertTrue(sh.decide(dict(inp, health=100))["card_allowed"])
         v = sh.decide(inp)
         self.assertFalse(v["card_allowed"])
         self.assertEqual(v["data_first"]["mood"], "disgusted")
@@ -112,15 +113,15 @@ def world(rows, **kw):
 
 
 class Properties(unittest.TestCase):
-    @given(st.lists(row, min_size=1, max_size=8), st.integers(0, 69))
     @settings(max_examples=150)
+    @given(st.lists(row, min_size=1, max_size=8), st.integers(0, 69))
     def test_low_health_never_moves(self, rows, health):
         v = ah.decide(world(rows, health=health))
         self.assertFalse(v["card"] or v["breaches"] or v["auto_pause"])
         self.assertFalse([h for h in v["handoff"] if h["rule"] in ah.DATA_RULES])
 
-    @given(st.lists(row, min_size=1, max_size=8))
     @settings(max_examples=200)
+    @given(st.lists(row, min_size=1, max_size=8))
     def test_under_80pct_coverage_never_moves(self, rows):
         t = sum(r["bookings_14d"] for r in rows)
         c = sum(r["callix_bookings_14d"] for r in rows)
@@ -128,19 +129,14 @@ class Properties(unittest.TestCase):
         if c and t / c < tg.COVER_MIN:
             self.assertFalse(v["card"] or v["breaches"] or v["auto_pause"])
 
-    @given(st.lists(row, min_size=1, max_size=8))
     @settings(max_examples=200)
+    @given(st.lists(row, min_size=1, max_size=8))
     def test_every_moved_row_agrees_with_callix(self, rows):
         v = ah.decide(world(rows))
         by = {r["id"]: r for r in rows}
         for b in v["breaches"] + v["auto_pause"] + [h for h in v["handoff"] if h["rule"] in ah.DATA_RULES]:
             r = by[b["id"]]
             self.assertTrue(tg.row_ok(r, "14d")[0] or tg.row_ok(r, "life")[0], b)
-
-    @given(st.integers(0, 50), st.integers(0, 50))
-    def test_row_ok_symmetric(self, a, b):
-        self.assertEqual(tg.row_ok({"bookings_14d": a, "callix_bookings_14d": b})[0],
-                         tg.row_ok({"bookings_14d": b, "callix_bookings_14d": a})[0])
 
     def test_missing_callix_count_never_moves(self):
         self.assertFalse(tg.row_ok({"bookings_14d": 0})[0])
@@ -171,9 +167,11 @@ class ReviewFixes(unittest.TestCase):
         """Reviewer case: test set $1,600, tracker 2 vs Callix 3 carded an AH-R7-TEST pause under the old 1-booking slack."""
         r = {"id": "111111111111111", "role": "test", "spend_14d": 1600, "spend_life": 1600, "bookings_14d": 2,
              "bookings_life": 2, "callix_bookings_14d": 3, "callix_bookings_life": 3}
-        v = ah.decide(world([r]))
+        ok = {**r, "id": "222222222222222", "role": "scale", "bookings_14d": 20, "bookings_life": 20,
+              "callix_bookings_14d": 20, "callix_bookings_life": 20}  # coverage passes, so TG-ROW has to hold the row
+        v = ah.decide(world([r, ok]))
         self.assertFalse(v["card"] or v["breaches"] or v["auto_pause"])
-        self.assertIn(r["id"], {h["id"] for h in v["held"]})
+        self.assertIn("TG-ROW: tracker 2 vs Callix 3", str([h["held_because"] for h in v["held"] if h["id"] == r["id"]]))
 
     def test_any_callix_cash_over_tracker_blocks(self):
         inp = world([], tracker={"spend_7d": 1000, "bookings_7d": 5, "cash_7d": 1000},

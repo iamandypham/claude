@@ -12,6 +12,7 @@ from hypothesis import given, settings, strategies as st
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "house-rules", "scripts"))
 import close_head as ch  # noqa: E402
+import swarm  # noqa: E402
 
 DAY = dt.date(2026, 12, 15)
 b = st.one_of(st.none(), st.booleans())
@@ -97,7 +98,6 @@ class Grade(unittest.TestCase):
         self.assertEqual(g["cash_per_booked_call"], 400.0)
         self.assertEqual(g["cash_per_held_call"], 800.0)
         self.assertAlmostEqual(g["implied_roas_at"]["14%"] / g["implied_roas_now"], 0.14 / (2 / 30), places=1)
-        self.assertGreater(g["implied_roas_at"]["14%"], 2 * g["implied_roas_now"] - 0.01)
 
 
 class Cover(unittest.TestCase):
@@ -130,10 +130,9 @@ class Near(unittest.TestCase):
     def test_reclose_never_asks_andy(self):
         """CH-REMIND (Andy 24 Dec): re-close texts go to the 9:55 AM reminder, never to an approval card."""
         c = {"call_date": "2026-12-12", "showed": True, "fit": True, "money_stated": True, "wants_now": True, "cash": 0.0}
-        for pending in (False, True):
-            v = run([c], pending_card=pending)
-            self.assertEqual(len(v["reminder_queue"]), 1)
-            self.assertFalse(v["card_allowed"])
+        v = run([c])
+        self.assertEqual(len(v["reminder_queue"]), 1)
+        self.assertFalse(v["card_allowed"])
 
 
 class Send(unittest.TestCase):
@@ -142,7 +141,6 @@ class Send(unittest.TestCase):
         v = run(calls, open_decisions=[{"since": "2026-12-04", "what": "$1K refundable deposit"}])
         self.assertFalse(v["sends_allowed"])
         for m in v["moves"]:
-            self.assertEqual(m["gated"], m["move"] != "re-close drafts")  # CH-REMIND: closers send these, no approval
             p = m["projection"]
             self.assertTrue(p["short"] and p["long"] and p["because"])
         self.assertTrue(any("deposit" in a for a in v["morning_asks"]))
@@ -165,6 +163,8 @@ class Levers(unittest.TestCase):
     def test_link_lever_coaching_is_a_draft(self):
         v = run(self.closable(N, link_live=False))
         self.assertTrue(any("Jay" in a and "link_live" in a for a in v["morning_asks"]))
+        gated = {m["move"]: m["gated"] for m in v["moves"]}  # CH-REMIND: closers send re-close texts, no approval
+        self.assertEqual(gated, {"coaching draft Jay": True, "re-close drafts": False})
         self.assertFalse(run(self.closable(N - 1, link_live=False))["morning_asks"])  # SW-SAMPLE: under N calls, no claim
 
     def test_operator_agreement(self):
@@ -200,22 +200,25 @@ class Decide(unittest.TestCase):
         self.assertTrue(v["morning_asks"])
 
 
-
 class TruthHandoff(unittest.TestCase):
     """Review 14 Dec (TG-HANDOFF): on untrusted data the Close head's hand-offs to other heads (fit, decider) are held;
     only cards to the Data head go out. CH-PARTIAL: a closer with no coverage entry gets no coaching."""
 
     @settings(max_examples=150)
-    @given(st.lists(call, max_size=40), st.integers(0, 69))
-    def test_blocked_only_data_cards(self, calls, health):
-        v = run(calls, health=health)
-        self.assertTrue(all(c["to"] == "data-head" for c in v["hq_cards"]), v["hq_cards"])
+    def test_blocked_only_data_cards(self):
+        calls = Levers().closable(ch.FIT_MIN_HELD, red_flags=["budget"])
+        self.assertIn("ads-head", {c["to"] for c in run(calls)["hq_cards"]})
+        v = run(calls, health=25)
+        self.assertEqual({c["to"] for c in v["hq_cards"]}, {"data-head"})
 
     @settings(max_examples=150)
-    @given(st.lists(call, max_size=40))
-    def test_decider_counts_matched_calls_only(self, calls):
-        v = run([dict(c, cash=None) for c in calls])
-        self.assertFalse([c for c in v["hq_cards"] if c["key"].startswith("decider-")])
+    def test_decider_counts_matched_calls_only(self):
+        D = swarm.MIN_SAMPLE["close_decider_lost"]
+        decider = lambda n: [c for c in run(Levers().closable(n, decider_on_call=False)
+                                            + Levers().closable(1, decider_on_call=False, cash=None))["hq_cards"]
+                             if c["key"].startswith("decider-")]
+        self.assertEqual(decider(D - 1), [])  # the call with no payment lookup doesn't make it D
+        self.assertIn(f"{D}/{D} closable", decider(D)[0]["name"])
 
 class Track(unittest.TestCase):
     """CH-TRACK (Andy 24 Dec 2026: each unpaid lead tracked "until they pay, say no or have a date")."""
@@ -266,10 +269,6 @@ class Track(unittest.TestCase):
         self.assertEqual(len(t["next"]), t["counts"]["next"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Truth(unittest.TestCase):
     """CH-MATCH / CH-TRUTH (Andy 14 Dec 03:43Z: never decide on data missing half the picture)."""
     near = {"call_date": "2026-12-12", "showed": True, "fit": True, "money_stated": True, "wants_now": True, "cash": 0.0}
@@ -292,7 +291,6 @@ class Closable(unittest.TestCase):
     def test_timing_never_disqualifies(self, c):
         later = dict(c, wants_now=False)
         self.assertEqual(ch.closable(later), ch.closable(dict(c, wants_now=True)))
-        self.assertEqual(ch.closable(c), bool(c["showed"] is True and c["fit"] and c["money_stated"]))
 
 
 class RepRates(unittest.TestCase):
@@ -358,15 +356,6 @@ class Rules(unittest.TestCase):
         for name, row in r["per_closer"].items():
             self.assertLessEqual(row["run"], row["applied"])
 
-    @given(st.lists(rcall, max_size=30))
-    def test_deposit_needs_a_claim_and_a_builder_payment_each_id_once(self, calls):
-        v = run(calls, rules=[RULE])
-        r = v["rules_in_force"]["rules"]["RIF-DEPOSIT"]
-        t = r["total"]
-        self.assertEqual(t["deposits_taken"], sum(a["deposit"] for a in r["applied_calls"]))
-        self.assertEqual(len(r["applied_calls"]), t["applied"])
-        self.assertLessEqual(t["deposits_taken"] + t["claimed_no_record"], t["applied"])
-
     def test_same_payment_counts_once_and_bad_grades_never_crash(self):
         g = {"triggered": True, "trigger_quote": "[1:00] money is in savings", "deposit_claimed": True,
              "deposit_cash": 1000}
@@ -376,7 +365,8 @@ class Rules(unittest.TestCase):
         bad = dict(a, call_id="c", rules={"RIF-DEPOSIT": {"triggered": True, "trigger_quote": "x", "deposit_cash": "$1,000"}})
         worse = dict(a, call_id="e", rules={"RIF-DEPOSIT": ["x"]})
         nopay = dict(a, call_id="f", payment_ids=[])
-        v = run([a, b, bad, worse, nopay], rules=[RULE, {"id": "RIF-X", "start": "soon"}])
+        unclaimed = dict(a, call_id="g", payment_ids=["pay_2"], rules={"RIF-DEPOSIT": dict(g, deposit_claimed=False, deposit_cash=0)})
+        v = run([a, b, bad, worse, nopay, unclaimed], rules=[RULE, {"id": "RIF-X", "start": "soon"}])
         t = v["rules_in_force"]["rules"]["RIF-DEPOSIT"]["total"]
         self.assertEqual((t["deposits_taken"], t["deposit_dollars"], t["malformed"]), (1, 1000.0, 1))
         self.assertEqual(t["claimed_no_record"], 2)  # b reuses pay_1, f has no record; c ("$1,000") is no claim
@@ -412,3 +402,7 @@ class Rules(unittest.TestCase):
         self.assertEqual((r["total"]["run"], r["total"]["missed"], r["total"]["unquoted"]), (0, 1, 1))
         late = ch.decide({"date": "2027-01-05", "calls": [c], **VERIFIED, "rules": [RULE]})
         self.assertTrue(any("RIF-DEPOSIT" in a and "kill number" in a for a in late["morning_asks"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

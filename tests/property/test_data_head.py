@@ -494,10 +494,11 @@ class Builder(unittest.TestCase):
         day (8 days vs the tracker's 7), which faked a DH-SPEND gap ($12,456 vs $11,076) and a 7d DH-CASH gap."""
         today = [{"_id": "t", "amount": 6000, "prospectId": "x", "occurredAt": NOW - 3600e3, "status": "succeeded", "productName": "DFY Setup"}]
         yday = [{"_id": "y", "amount": 6000, "prospectId": "x", "occurredAt": NOW - 86400e3, "status": "succeeded", "productName": "DFY Setup"}]
-        self.assertEqual(self.heads(pays=today)["ads"]["callix"]["cash_7d"], 0)
-        self.assertEqual(self.heads(pays=today)["ads"]["callix"]["cash_mtd"], 0)
-        self.assertEqual(self.heads(pays=yday)["ads"]["callix"]["cash_7d"], 6000)
-        self.assertEqual(self.heads(pays=yday)["data"]["tracker"]["window"], ["2026-12-07", "2026-12-13"])
+        t = self.heads(pays=today)["ads"]["callix"]
+        self.assertEqual((t["cash_7d"], t["cash_mtd"]), (0, 0))
+        y = self.heads(pays=yday)
+        self.assertEqual(y["ads"]["callix"]["cash_7d"], 6000)
+        self.assertEqual(y["data"]["tracker"]["window"], ["2026-12-07", "2026-12-13"])
 
     def test_three_records_and_first_queue(self):
         r = self.run_build()
@@ -539,10 +540,6 @@ class Builder(unittest.TestCase):
                               static=static)
         self.assertEqual(served[0]["stamp"], "s34")
         self.assertEqual(served[0]["recent"], [f"s{k}" for k in range(34, 4, -1)])
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 # ---------- DH-5K: tracker col Q fill (fixture copy of live Code node) ----------
@@ -620,3 +617,7 @@ class ColQFillTyped(unittest.TestCase):
     def test_old_band_answers_still_mapped(self):
         out = self.plan([tf_item("a@x.test", LIQ_BANDS[3], "2026-12-01T00:00:00Z")], [["a@x.test"]])
         self.assertEqual(out[0]["body"]["data"][0]["values"], [["Y"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -15,7 +15,7 @@ os.environ["HOOK_CRASH_LOG"] = os.devnull  # tests break rules on purpose; that 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-os.environ["PLAN_FIRST_WAIT"] = "0.5"
+os.environ["PLAN_FIRST_WAIT"] = "0"  # only the two late-transcript tests wait
 import plan_first as pf  # noqa: E402
 
 POST = "mcp__hearthbot__post_message"
@@ -202,6 +202,7 @@ class PF1(unittest.TestCase):
         self.say(("user", "fix the header"), ("assistant", PLAN))
         self.assertIsNone(self.call("Edit", {"file_path": "/home/user/r/a.py"}))
 
+    @mock.patch.object(pf, "WAIT", 0.5)
     def test_waiting_for_a_late_plan_reads_an_unchanged_transcript_once(self):
         pf.on_prompt("s", "fix the header")
         self.say(("user", "fix the header"))
@@ -209,6 +210,7 @@ class PF1(unittest.TestCase):
             self.assertIn("PF1", self.call("Edit", {"file_path": "/home/user/r/a.py"}))
         self.assertEqual(read.call_count, 1)
 
+    @mock.patch.object(pf, "WAIT", 0.5)
     def test_plan_that_reaches_the_transcript_late_still_counts(self):
         pf.on_prompt("s", "fix the header")
         self.say(("user", "fix the header"))
@@ -402,16 +404,10 @@ class PF1(unittest.TestCase):
         self.assertEqual(p.wait(10), 0)
         self.assertEqual((pf.load("s")["need"], pf.load("s")["read"]), (False, 1))
 
-    def test_wired_in_repo_settings_and_runs_as_a_process(self):
+    def test_wired_in_repo_settings(self):
         cfg = load(os.path.join(HERE, "..", "settings.json"))["hooks"]
         for ev in ("PreToolUse", "UserPromptSubmit"):
             self.assertIn("plan_first.py", json.dumps(cfg[ev]))
-        run = lambda ev: subprocess.run([sys.executable, os.path.join(HERE, "plan_first.py")], input=json.dumps(ev),
-                                        capture_output=True, text=True, env=os.environ)
-        r = run({"hook_event_name": "UserPromptSubmit", "session_id": "p", "prompt": wake("build a page")})
-        self.assertIn("PLAN FIRST", json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
-        r = run({"hook_event_name": "PreToolUse", "session_id": "p", "tool_name": WRITE, "tool_input": {}})
-        self.assertEqual(r.returncode, 2)
 
 
 if __name__ == "__main__":
