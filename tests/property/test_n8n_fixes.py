@@ -1175,3 +1175,100 @@ class SwarmStatusRace(unittest.TestCase):
         me = swarm_row(5, posted=False)
         out = settle(me, [me])
         self.assertEqual((out["ok"], out["posted"], out["note"]), (False, False, "refused earlier"))
+
+
+BRIDGE, FORMATTER = "vJbD5SqvkKLlUdLA", "j5ON1VfuPkIEZoB8"
+NOW = 1_798_300_000_000
+OUR_EMAIL = "most discords lose january in december. me too, hopping on the call\nAndy Pham\nBusinessGrowR LLC"
+QUOTES = ["\n\nOn Wed, Dec 16, 2026 at 11:01 AM Andy Pham <a@example.com> wrote:\n> %s\n> unsubscribe",
+          "\n\nOn Wed, Dec 16, 2026 at 11:01 AM Andy Pham\n<a@example.com> wrote:\n\n> %s\n\n> unsubscribe",
+          "\n\nFrom: Andy Pham <a@example.com>\nSent: Wednesday\nTo: x\nSubject: y\n\n%s\nunsubscribe",
+          "\n\nAm Donnerstag, Dezember 17, 2026 schrieb Andy <a@example.com>:\n\n%s\nunsubscribe"]
+quoted = st.builds(lambda q, sig: sig + q % OUR_EMAIL.replace("\n", "\n> "), st.sampled_from(QUOTES),
+                   st.sampled_from(["", "\n\nSent from my iPhone", "\n\nGet Outlook for Android"]))
+own_words = st.sampled_from(["January", "January.", "me too", "nvm im in", "stop emailing me", "what does this cost", ">20k a month"])
+
+
+def bridge(convs, lists):
+    """The live bridge from GHL's conversation list to the reply it hands on: [] = dropped."""
+    kept = n8n_node.run(n8n_node.code(BRIDGE, "Filter fresh inbound"), input_items=[{"conversations": convs}], now_ms=NOW)
+    if not kept:
+        return []
+    items = [{"messages": {"messages": lists[k["conversation_id"]]}} for k in kept]
+    return n8n_node.run(n8n_node.code(BRIDGE, "Keep inbound email"), nodes={"Filter fresh inbound": kept},
+                        input_items=items, now_ms=NOW)
+
+
+def conv(cid, body, email="lead@example.com"):
+    return {"id": cid, "contactId": "c" + cid, "email": email, "lastMessageDirection": "inbound",
+            "lastMessageType": "TYPE_EMAIL", "lastMessageDate": NOW - 60_000, "lastMessageBody": body}
+
+
+def listed(cid, body, direction="inbound"):
+    return {"id": "m" + cid, "conversationId": cid, "type": 3, "direction": direction,
+            "dateAdded": n8n_node.iso(NOW - 60_000), "body": body}
+
+
+def working_deal(is_email, tags="", stage=None, status="open"):
+    """'move', 'create' or 'leave': what the formatter does with the Sales OS deal after a reply."""
+    opps = [{"id": "o1", "status": status, "pipelineId": "zd7BuJAB5oCboT0sqsiD", "pipelineStageId": stage}] if stage else []
+    out = n8n_node.run(n8n_node.code(FORMATTER, "Pick Working opp"), input_items=[{"opportunities": opps}],
+                       nodes={"Format Discord message1": [{"contact_id": "c1", "is_email": is_email}],
+                              "GHL Webhook (reply)": [{"body": {"tags": tags}}]})
+    return ("move" if out[0]["has_opp"] else "create") if out else "leave"
+
+
+@n8n_node.needs_node
+class EmailQuotePeel(unittest.TestCase):
+    """EMAIL-QUOTE-PEEL1 (26 Dec 2026): an email reply is judged on what the sender typed. Quoting our email, a phone
+    signature, or a word that is also in our email dropped real replies before anyone saw them."""
+
+    @settings(max_examples=100, deadline=None)
+    @given(own_words, quoted)
+    def test_a_quoted_reply_arrives_with_only_their_words(self, own, quote):
+        got = bridge([conv("1", own + quote)], {"1": [listed("1", OUR_EMAIL)]})
+        self.assertEqual([g["message_body"] for g in got], [own])
+
+    @settings(max_examples=60, deadline=None)
+    @given(quoted)
+    def test_our_own_text_never_arrives(self, quote):
+        for c in (conv("1", OUR_EMAIL), conv("1", quote.lstrip()), conv("1", "see you there", "x@businessgrowr.com")):
+            self.assertEqual(bridge([c], {"1": [listed("1", OUR_EMAIL)]}), [])
+
+    def test_a_dropped_candidate_does_not_hold_up_the_next(self):
+        ours = "most discords lose january in december and here is how we fix that"
+        got = bridge([conv("1", ours), conv("2", "January")], {"1": [listed("1", ours, "outbound")], "2": [listed("2", OUR_EMAIL)]})
+        self.assertEqual([g["contact_id"] for g in got], ["c2"])
+
+    def test_long_input_does_not_hang(self):
+        for body in ("On our side we have 900 members paying monthly " * 400, "On a\n" * 4000, "> " * 9000):
+            bridge([conv("1", body)], {"1": []})
+
+    @settings(max_examples=60, deadline=None)
+    @given(own_words.filter(lambda w: len(w) < 40), st.sampled_from(["email", "sms"]))
+    def test_formatter_keeps_a_short_email_reply(self, own, channel):
+        hook = {"body": {"channel": channel, "direction": "inbound", "message": {"type": 3 if channel == "email" else 2, "body": own}}}
+        out = n8n_node.run(n8n_node.code(FORMATTER, "Classify last outbound"), nodes={"GHL Webhook (reply)": [hook]},
+                           input_items=[{"messages": [listed("1", OUR_EMAIL)]}], now_ms=NOW)[0]
+        if channel == "email":
+            self.assertNotIn("hard_rule_drop", out)
+        elif own == "January":
+            self.assertEqual(out["hard_rule_drop"], "ECHO_LAST_OUTBOUND_30M")
+
+    def test_email_reply_never_moves_a_deal_back_or_opens_one_for_a_client(self):
+        ahead = ["a347b7a5-2f2d-452f-b93a-7fa159c83748", "30cd2bdc-636a-43bb-9c60-266e1731c3ac",
+                 "62d84252-6d9a-4338-8f44-72dd2f955cfb", "13545d26-9f80-408f-aed4-1b0abeadea8d"]
+        for stage in ahead:
+            self.assertEqual(working_deal(True, stage=stage), "leave")
+            self.assertEqual(working_deal(False, stage=stage), "move")
+        for tag in ("client", "customer", "customer-dfy", "customer dfy", "closed-lt", "software-client", "blast-exclude-customer"):
+            self.assertEqual(working_deal(True, tags="x, " + tag), "leave")
+        self.assertEqual(working_deal(True, stage="any", status="won"), "leave")
+        self.assertEqual(working_deal(True, stage="any"), "move")
+        self.assertEqual(working_deal(True), "create")
+
+    def test_email_search_also_reads_won_deals(self):
+        expr = n8n_node.fixture(FORMATTER)["expressions"]["Search BG Sales OS opp.url"][len("={{"):-len("}}")]
+        for is_email, want in ((True, ""), (False, "&status=open")):
+            got = n8n_node.run("return [{ json: { v: " + expr + " } }];", nodes={"Format Discord message1": [{"is_email": is_email}]})
+            self.assertEqual(got[0]["v"], want)
