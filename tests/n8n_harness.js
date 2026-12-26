@@ -1,7 +1,7 @@
 // Runs n8n Code-node source outside n8n, for tests. One JSON request per stdin line, one JSON reply per line.
 // Request: {"code", "nodes": {"Node name": [item.json]}, "input": [item.json], "nowMs", "staticData", "execution"}
 // Reply:   {"ok": true, "out": [item.json], "staticData": {...}} or {"ok": false, "error": "..."}
-// Stubs the parts of n8n our Code nodes use: $('Node').first()/all()/item, $input, DateTime (luxon),
+// Stubs the parts of n8n our Code nodes use: $('Node').first()/all()/item, $input, $json, DateTime (luxon),
 // $getWorkflowStaticData, $execution, and a fixed clock (Date.now, new Date(), luxon now) when nowMs is given.
 const readline = require('readline');
 const path = require('path');
@@ -35,8 +35,8 @@ rl.on('line', (line) => {
       luxon.Settings.now = () => (req.nowMs == null ? RealDate.now() : req.nowMs);
       DateTime = luxon.DateTime;
     }
-    const fn = new Function('$', '$input', 'DateTime', '$getWorkflowStaticData', '$execution', 'Date', 'require', req.code);
-    const out = fn($, wrap(req.input || []), DateTime, () => staticData, req.execution || { id: 'test', mode: 'production' }, D, safeRequire);
+    const fn = new Function('$', '$input', 'DateTime', '$getWorkflowStaticData', '$execution', 'Date', 'require', '$json', req.code);
+    const out = fn($, wrap(req.input || []), DateTime, () => staticData, req.execution || { id: 'test', mode: 'production' }, D, safeRequire, (req.input || [])[0]);
     reply = { ok: true, out: Array.isArray(out) ? out.map((i) => (i && typeof i === 'object' && 'json' in i ? i.json : i)) : out, staticData };
   } catch (e) {
     reply = { ok: false, error: String((e && e.stack) || e) };
