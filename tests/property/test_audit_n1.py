@@ -146,7 +146,8 @@ class ReplyOptOut(unittest.TestCase):
                 self.assertEqual((o["pass"], o["isBookedOrClient"]), (True, True))
 
     def test_email_stop_from_a_booked_lead_does_not_turn_off_call_texts(self):
-        self.assertFalse(self.reply("stop emailing me", ["booked"])["pass"])
+        o = self.reply("stop emailing me", ["booked"])
+        self.assertEqual((o["email_stop"], o["text_stop"]), (True, False))
 
     def test_object_shaped_message_is_read(self):
         self.assertTrue(self.reply("", message={"type": 2, "body": "STOP"})["pass"])

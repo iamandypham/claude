@@ -612,17 +612,19 @@ class NoReplyNotOptout(unittest.TestCase):
         self.assertTrue(optout(body, tags))
 
 
-def dnd_writes(body, tags):
+def dnd_writes(body, tags, channel="sms"):
     """BOOKED-NO-DND1: the JSON bodies the live HTTP nodes would PUT/POST for one inbound reply (None = no write)."""
     o = n8n_node.run(n8n_node.code("v8NF6W3cxRZjKeHN", "Normalize + classify"),
-                     input_items=[{"body": {"contact_id": "c1", "message_body": body, "direction": "inbound",
+                     input_items=[{"body": {"contact_id": "c1", "message_body": body, "direction": "inbound", "channel": channel,
                                             "tags": ",".join(tags)}}])[0]
     o = n8n_node.run(n8n_node.code("v8NF6W3cxRZjKeHN", "STOP from anyone"), input_items=[o])[0]
     if not o["pass"]:
         return None
-    nodes = {"Normalize + classify": [o], "Assert DNC": [o]}
+    nodes = {"Normalize + classify": [o], "STOP from anyone": [o], "Assert DNC": [o]}
     out = {}
     for name, expr in n8n_node.fixture("v8NF6W3cxRZjKeHN")["expressions"].items():
+        if name.startswith("Tag email-stop first") and not o["email_stop"]:
+            continue
         js = "return [{ json: { v: JSON.parse(" + expr[len("={{"):-len("}}")].strip() + ") } }];"
         out[name.split(".")[0]] = n8n_node.run(js, nodes=nodes, input_items=[o])[0]["v"]
     return out
@@ -642,8 +644,8 @@ def dnd_channels(writes):
 @n8n_node.needs_node
 class BookedNoDnd(unittest.TestCase):
     """BOOKED-NO-DND1 (Andy 16 Dec 2026: "Make DND impossible while they have a call booked with us"):
-    a booked lead or client is never put on email, call or master DND by our reply rule; an explicit STOP
-    stops texts only (carrier rule) and never adds do-not-contact."""
+    a booked lead or client is never put on call or master DND by our reply rule; an explicit STOP by text
+    stops texts only (carrier rule) and never adds do-not-contact. Email: see EmailStopBooked."""
 
     @settings(max_examples=60, deadline=None)
     @given(st.sampled_from(["stop", "STOP", "Stop texting me", "unsubscribe", "remove me", "opt out"]),
@@ -666,6 +668,97 @@ class BookedNoDnd(unittest.TestCase):
         w = dnd_writes("Not interested", [FENCE])
         self.assertEqual(dnd_channels(w), {"all", "email", "call", "sms"})
         self.assertIn("do-not-contact", w["Tag crm-react-blast-negative"]["tags"])
+
+
+@n8n_node.needs_node
+class EmailStopBooked(unittest.TestCase):
+    """EMAIL-STOP-BOOKED1 (Andy, 26 Dec 2026): a booked lead or client who asks for no more email is taken off email only.
+    The email-stop tag goes on before the DND, because GHL 460d3939 undoes email DND on booked leads without that tag."""
+
+    BOOKED = st.lists(st.sampled_from(BOOKED_TAGS), min_size=1, max_size=2)
+
+    def check(self, body, tags, channel, email, text):
+        w = dnd_writes(body, tags, channel)
+        if not email and not text:
+            self.assertIsNone(w, body)
+            return
+        self.assertIsNotNone(w, body)
+        self.assertEqual(dnd_channels(w), ({"email"} if email else set()) | ({"sms"} if text else set()), body)
+        want = (["sms-stop", "dialer-off"] if text else []) + (["email-stop"] if email else [])
+        self.assertEqual(w["Tag crm-react-blast-negative"]["tags"], want, body)
+        self.assertEqual("Tag email-stop first" in w, email, body)
+
+    @settings(max_examples=80, deadline=None)
+    @given(st.sampled_from(["stop emailing me", "Please stop the emails", "stop sending me emails", "Don\u2019t email me anymore",
+                            "do not email me", "take me off your email list", "unsubscribe me from your emails",
+                            "stop emailing me, text me instead", "dont email me. text me", "stop emailing me please stop"]),
+           case, BOOKED, st.sampled_from(["sms", "email", ""]))
+    def test_no_email_ask_turns_off_email_only(self, body, c, tags, channel):
+        self.check(c(body).replace("\u2019T", "\u2019t"), tags, channel, True, False)
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(["stop emailing and texting me", "stop texting and emailing me", "don't email or text me",
+                            "do not call or email me", "stop texting me and stop emailing me"]), BOOKED,
+           st.sampled_from(["sms", "email"]))
+    def test_both_named_turns_off_both(self, body, tags, channel):
+        self.check(body, tags, channel, True, True)
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(["did you stop emailing me?", "why did you stop emailing me", "don't stop emailing me",
+                            "you stopped emailing me", "Don't email me the contract, text it", "dont email it to that address",
+                            "what's your email?", "email me the zoom link", "I got no emails from you", "can't stop laughing"]),
+           BOOKED, st.sampled_from(["sms", "email"]))
+    def test_lookalikes_write_nothing(self, body, tags, channel):
+        self.check(body, tags, channel, False, False)
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.sampled_from(["unsubscribe", "STOP", "stop please", "remove me", "take me off your list", "opt out"]), BOOKED)
+    def test_plain_stop_means_the_channel_it_came_on(self, body, tags):
+        self.check(body, tags, "email", True, False)
+        self.check(body, tags, "sms", False, True)
+
+    def test_stop_by_email_that_names_texts_or_all_contact(self):
+        self.check("stop texting me", ["booked"], "email", False, True)
+        self.check("do not contact me", ["booked"], "email", True, True)
+        self.check("leave me alone", ["booked"], "email", True, True)
+
+    def test_wordings_the_review_found(self):
+        """(message, email off and texts off when sent by email, the same when sent by text): E, T, ET or - for nothing."""
+        for body, by_email, by_text in [
+                ("Do not contact me by email", "E", "E"), ("Don't contact me by email, text is fine", "E", "E"),
+                ("opt out of emails", "E", "E"), ("Please unsubscribe my email", "E", "E"), ("never email me again", "E", "E"),
+                ("I don't want any more emails", "E", "E"), ("Stop e-mailing me", "E", "E"), ("no more emails", "E", "E"),
+                ("I asked you to stop emailing me", "E", "E"), ("don't email me and call me instead", "E", "E"),
+                ("Unsubscribe and stop texting me", "ET", "T"), ("Remove me from your list and do not text me", "ET", "T"),
+                ("Do not email, text or call me", "ET", "ET"), ("do not text, call or email me", "ET", "ET"),
+                ("Stop the emails and the texts", "ET", "ET"), ("stop emailing me & texting me", "ET", "ET"),
+                ("Stop\n\nJohn Smith", "E", "T"), ("Hi Andy,\nplease stop", "E", "T"), ("Unsubcribe", "E", "T"),
+                ("don't call me, email me", "T", "T"), ("stop texting me. email is fine", "T", "T"),
+                ("don't email me a link, text it", "-", "-"), ("do not email me yet, I'm still filling out the form", "-", "-"),
+                ("Can I stop emails going to spam?", "-", "-"), ("don't send emails to my old address, use this one", "-", "-"),
+                ("did the team stop emailing me", "-", "-"), ("I didn't mean to unsubscribe", "-", "-"),
+                ("will you please stop emailing me", "E", "E"), ("I want to stop getting your emails", "E", "E"),
+                ("unsubscribe me from emails. also STOP", "E", "ET"), ("don't text or email me before 9", "T", "T"),
+                ("Why are you texting me stop texting me", "T", "T"), ("Have a good day and please take me off your list", "E", "T"),
+                ("I want to stop emailing my list manually", "-", "-"), ("we had to stop sending emails", "-", "-"),
+                ("People unsubscribe from my newsletter every week", "-", "-"), ("don't email me contracts, use pandadoc", "-", "-")]:
+            self.check(body, ["booked"], "email", "E" in by_email, "T" in by_email)
+            self.check(body, ["booked"], "sms", "E" in by_text, "T" in by_text)
+
+    def test_email_and_text_dnd_are_separate_writes(self):
+        """A refused SMS change (carrier-level opt-out) must not block the email one, so they never share a PUT."""
+        w = dnd_writes("don't email or text me", ["booked"], "email")
+        self.assertEqual(list(w["PUT GHL Email DNC"]["dndSettings"]), ["Email"])
+        self.assertEqual(list(w["PUT GHL SMS DNC"]["dndSettings"]), ["SMS"])
+
+    @settings(max_examples=40, deadline=None)
+    @given(st.sampled_from(["stop emailing me", "unsubscribe", "take me off your email list", "stop"]),
+           st.sampled_from(["sms", "email"]))
+    def test_unbooked_still_full_opt_out(self, body, channel):
+        w = dnd_writes(body, [], channel)
+        self.assertEqual(dnd_channels(w), {"all", "email", "call", "sms"})
+        self.assertIn("do-not-contact", w["Tag crm-react-blast-negative"]["tags"])
+        self.assertNotIn("Tag email-stop first", w)
 
 
 # ---------- Typeform -> GHL contact: ads-offer forms (ADS-OFFER-1216, Andy 16 Dec) ----------

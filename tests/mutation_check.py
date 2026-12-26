@@ -27,6 +27,8 @@ MUTATIONS = [
     ("DbWsLlIWeT1sdSzj", "Settle", "Number(r.id) < Number(me.id)", "Number(r.id) !== Number(me.id)", T + "test_n8n_fixes.SwarmStatusRace"),
     (NEG, "Normalize + classify", "const quietWhole = ['stop','unsubscribe','dnc'];\nconst quietHas", "const quietWhole = ['stop','unsubscribe','cancel','dnc','no','nah','nope'];\nconst quietHas", T + "test_n8n_fixes.NoReplyNotOptout"),
     (NEG, "Normalize + classify", "if (isBookedOrClient) isHardNeg = false;", "", T + "test_n8n_fixes.NoReplyNotOptout"),
+    (NEG, "STOP from anyone", "if (!ALL_OF_IT.test(tail)) return false;", "", T + "test_n8n_fixes.EmailStopBooked"),
+    (NEG, "STOP from anyone", "out[byEmail ? 'email' : 'text'] = true;", "out.text = true;", T + "test_n8n_fixes.EmailStopBooked"),
     (WHOP_E, "Phone match check (DFY)", "p.slice(-10) === want", "p.includes(want.slice(-7))", T + "test_n8n_fixes.WhopPhoneMatch"),
     (WHOP_E, "Whop phone (DFY)", "const cands = [d.customer_phone, ", "const cands = [", T + "test_n8n_fixes.WhopPhoneMatch"),
     (REACT_F, "Suppress: canonical SMS rule v1", "'closed-dfy', 'software-client']", "'closed-dfy']", T + "test_n8n_fixes.ReactivationClientSuppress"),
