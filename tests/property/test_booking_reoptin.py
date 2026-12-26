@@ -19,10 +19,11 @@ def contact(tags=(), dnd=None, flag=False, email="sam@example.org"):
     return {"id": "c1", "email": email, "tags": list(tags), "dnd": flag, "dndSettings": {k: {"status": v} for k, v in (dnd or {}).items()}}
 
 
-def decide(now, before=None, status="active", inv=None, test=False, mode="webhook"):
+def decide(now, before=None, status="active", inv=None, test=False, mode="webhook", found=None):
     return n8n_node.run(n8n_node.code(PV2, "Re-opt-in Decide"), input_items=[{"contact": now}], execution={"mode": mode}, nodes={
         "Verify": [{"test": test}], "Booking Still On? (Calendly)": [{"resource": {"status": status}}],
-        "Get Invitee (Calendly)": [{"resource": inv or {}}], "Contact At Booking": [{"contact": before} if before else {}]})[0]
+        "Get Invitee (Calendly)": [{"resource": inv or {}}], "Contact At Booking": [{"contact": before} if before else {}],
+        "Find Contact At Booking": [found if found is not None else {"contact": {"id": before["id"]} if before else None}]})[0]
 
 
 @n8n_node.needs_node
@@ -50,6 +51,31 @@ class BookingReoptin(unittest.TestCase):
     @given(old_tags, st.sampled_from(["andy-no-outbound", "spam-complaint", "Spam-Complaint"]))
     def test_andys_block_and_spam_complaints_stay(self, tags, never):
         self.assertFalse(decide(contact(tags + [never], {"SMS": "active"}))["clear"])
+
+    def test_a_failed_lookup_at_booking_clears_nothing(self):
+        c = contact(["unsubscribed"], {"SMS": "active"})
+        for found in ({"error": "timeout"}, {"contact": {"id": "c1"}}):  # search failed; found, but the read failed
+            self.assertFalse(decide(c, found=found)["clear"])
+        self.assertTrue(decide(c, found={"contact": None})["clear"])  # really no contact then
+
+    @settings(max_examples=60, deadline=None)
+    @given(old_tags, chans, st.booleans())
+    def test_blocked_leads_ghl_cleared_first_still_stay_off_blasts(self, tags, dnd, flag):
+        blocked = bool(tags or flag or any(v.lower() == "active" for v in dnd.values()))
+        out = decide(contact(["booked"]), contact(tags, dnd, flag))
+        self.assertEqual((out["clear"], out["tagOnly"]), (False, blocked), out)
+        self.assertIn("blast-suppress", out["keepOffTags"])
+
+    def test_call_emails_only_needs_an_email_opt_out(self):  # qjUo7nbZ0ougKRuc turns email off after the call for this tag
+        self.assertEqual(decide(contact(["sms-stop"], {"SMS": "active"}))["keepOffTags"], ["blast-suppress"])
+        self.assertIn("call-emails-only", decide(contact([], {"Email": "active"}))["keepOffTags"])
+
+    def test_untagged_complaint_and_new_inbound_block_stay(self):
+        c = contact([], {"Email": "active"})
+        c["dndSettings"]["Email"]["message"] = "Marked as spam complaint"
+        self.assertFalse(decide(c, c)["clear"])
+        old = contact(["unsubscribed"])
+        self.assertFalse(decide({**old, "inboundDndSettings": {"all": {"status": "active"}}}, old)["clear"])
 
     def test_permanent_sms_is_left_out_so_email_still_clears(self):
         out = decide(contact(["unsubscribed"], {"SMS": "permanent", "Email": "permanent"}))
