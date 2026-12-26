@@ -41,6 +41,9 @@ FONTS = {
     "Source Serif 4": ("SIL OFL", [
         "https://raw.githubusercontent.com/google/fonts/main/ofl/sourceserif4/SourceSerif4%5Bopsz%2Cwght%5D.ttf"],
         "serif title-box look of IG Edits / CapCut hook titles (variable font, use weight 400)"),
+    "Hanken Grotesk": ("SIL OFL", [
+        "https://raw.githubusercontent.com/google/fonts/main/ofl/hankengrotesk/HankenGrotesk%5Bwght%5D.ttf"],
+        "calm sans for client web pages (variable font), first used on ATrain's page"),
 }
 # The fonts we take out of a zip: {file: (offset of its zip entry, entry length, CRC-32 of the font)}. The offsets let
 # install() fetch 2 MB instead of the 34 MB zip; the CRC tells whether the installed file is whole. New release =
