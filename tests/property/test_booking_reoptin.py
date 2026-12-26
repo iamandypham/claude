@@ -7,7 +7,7 @@ import n8n_node
 
 PV2 = "GzG0PLDi52ILc2r1"
 CLEAR = ["unsubscribed", "reactivation-do-not-send", "suppress-optout-dnd", "suppress-negative-reply", "do-not-contact",
-         "do-not-sms", "dnc", "smsvid-optout", "crm-react-blast-negative", "sms-stop"]
+         "do-not-sms", "dnc", "smsvid-optout", "crm-react-blast-negative", "sms-stop", "email-stop"]
 OTHER = ["booked", "blast-suppress", "dialer-off", "jay-remove-from-blasts", "lt5k"]
 # GHL Version 2021-07-28 answers 422 to lowercase channel names, so the exact spelling is the test (run 762949).
 CH = {"sms": "SMS", "email": "Email", "call": "Call", "whatsapp": "WhatsApp", "fb": "FB"}
